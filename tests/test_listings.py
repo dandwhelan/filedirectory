@@ -9,6 +9,7 @@ import json
 import threading
 import unittest
 import zipfile
+from collections import Counter
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -176,9 +177,9 @@ class StoreTests(_PiiTestBase):
         self.assertIn("HR and staff files", sick["also"])
         self.assertEqual((rows["BMW_Invoice2024.pdf"]["status"], rows["BMW_Invoice2024.pdf"]["severity"]), (3, 1))
         top = listings.folders(self.conn, lid, {})["folders"]
-        self.assertEqual([(f["name"], f["files"], f["bytes"]) for f in top], [("Share", 2, 150)])
+        self.assertEqual([(f["name"], sum(f["counts"]), f["bytes"]) for f in top], [("Share", 2, 150)])
         copied = listings.folders(self.conn, lid, {"status": "1,2"})["folders"]
-        self.assertEqual(copied[0]["files"], 1)
+        self.assertEqual(copied[0]["counts"], [1, 0, 0, 0, 0])
         self.assertEqual(len(listings.files(self.conn, lid, {"q": "sick_"})["files"]), 1)
         self.assertEqual(len(listings.files(self.conn, lid, {"q": "%"})["files"]), 0)
 
@@ -196,7 +197,7 @@ class StoreTests(_PiiTestBase):
         self.assertIsNone(listings.folders(self.conn, lid, {})["folders"][0]["review"])
         self.assertEqual(len(listings.review_log(self.conn, lid)["reviews"]), 2)
 
-    def test_ticked_folders_limit_everything_but_the_tree(self):
+    def test_ticked_folders_limit_everything(self):
         self.src.write_text("Path,Size,Status\nA\\one.pdf,1,\nA\\B\\two.pdf,2,Copied\nA\\B\\C\\cv.pdf,4,\nD\\four.pdf,8,\n")
         lid = self.load()
         def names():
@@ -205,8 +206,14 @@ class StoreTests(_PiiTestBase):
             return sum(s["bytes"] for s in listings.summary(self.conn, lid, {})["severities"])
         listings.set_ticks(self.conn, lid, {"ticks": {"": False, "A\\B": True, "A\\B\\C": False}})
         self.assertEqual((names(), total()), (["two.pdf"], 2))
-        tree = listings.folders(self.conn, lid, {})["folders"]
-        self.assertEqual([(f["name"], f["bytes"]) for f in tree], [("A", 7), ("D", 8)])
+        tree = listings.folders(self.conn, lid, {})["folders"]  # an unticked folder shows what it would bring back
+        self.assertEqual([(f["name"], f["bytes"], f["state"]) for f in tree], [("A", 2, "mixed"), ("D", 8, "off")])
+        self.assertEqual(sum(c[4] for c in listings.cells(self.conn, lid, {})["cells"]), 2)
+        a, d = tree
+        self.assertEqual([f["name"] for f in listings.files(self.conn, lid, {"folder": str(d["seq"]), "direct": "1"})["files"]],
+                         ["four.pdf"])  # you can still look inside it
+        node = listings.folder_map(self.conn, lid, {"folder": str(a["seq"])})["node"]
+        self.assertEqual((sum(node["bytes"]), node["own"], [c["name"] for c in node["children"]]), (2, None, ["B"]))
         self.assertEqual(listings.hot_folders(self.conn, lid, {})["folders"], [])
         text = b"".join(listings.export_csv(self.conn, lid, {})).decode("utf-8-sig")
         self.assertEqual([r[0] for r in csv.reader(io.StringIO(text))], ["Folder", "A\\B"])
@@ -222,12 +229,59 @@ class StoreTests(_PiiTestBase):
         with self.assertRaises(ListingError):
             listings.set_ticks(self.conn, lid, {"ticks": {"A": "yes"}})
 
+    def test_browse_one_folder_at_a_time(self):
+        self.src.write_text("Path,Size\nA\\B\\cv.pdf,4\nA\\one.pdf,1\nD\\four.pdf,8\n")
+        lid = self.load()
+        a = listings.folders(self.conn, lid, {})["folders"][0]
+        self.assertEqual((a["name"], a["direct"], a["folders"]), ("A", 1, 1))
+        hot = listings.hot_folders(self.conn, lid, {})["folders"]
+        self.assertEqual([(f["path"], f["files"], f["rules"]) for f in hot], [("A\\B", 1, ["HR and staff files"])])
+        inside = listings.folders(self.conn, lid, {"parent": str(a["seq"])})
+        b = inside["folders"][0]
+        self.assertEqual(([t["name"] for t in inside["trail"]][1:], b["path"]), (["A"], "A\\B"))
+        some = listings.folders(self.conn, lid, {"show": f"{a['seq']},{b['seq']}"})["folders"]
+        self.assertEqual([f["name"] for f in some], ["A", "B"])
+        def names(**kw):
+            return [f["name"] for f in listings.files(self.conn, lid, {"folder": str(a["seq"]), **kw})["files"]]
+        self.assertEqual((names(direct="1"), sorted(names())), (["one.pdf"], ["cv.pdf", "one.pdf"]))
+        with self.assertRaises(LookupError):
+            listings.folders(self.conn, lid, {"parent": "999"})
+
+    def test_sort_and_years(self):
+        self.src.write_text("Path,Size,LastWriteTime\nA\\b.pdf,2,2019-05-01 10:00\nA\\a.pdf,3,02/01/2024 09:00\n"
+                            "A\\c.pdf,1,\nA\\d.pdf,9,2019/02/01\n")
+        lid = self.load()
+        def names(**kw):
+            return [f["name"] for f in listings.files(self.conn, lid, kw)["files"]]
+        self.assertEqual(names(sort="name"), ["a.pdf", "b.pdf", "c.pdf", "d.pdf"])
+        self.assertEqual(names(sort="size", desc="1"), ["d.pdf", "a.pdf", "b.pdf", "c.pdf"])
+        self.assertEqual(names(sort="modified", desc="1")[0], "a.pdf")
+        self.assertEqual(sorted(names(year="2019")), ["b.pdf", "d.pdf"])
+        years = Counter()
+        for year, _, _, count, _, _ in listings.cells(self.conn, lid, {})["cells"]:
+            years[year] += count
+        self.assertEqual(years, {"2019": 2, "2024": 1, "": 1})
+        self.assertEqual(names(year="none"), ["c.pdf"])
+        with self.assertRaises(ListingError):
+            names(year="soon")
+
+    def test_map_groups_small_folders(self):
+        self.src.write_text("Path,Size\n" + "".join(f"A\\F{i}\\x{n}.pdf,1\n" for i in range(30) for n in range(1 + i)))
+        lid = self.load()
+        seq = listings.folders(self.conn, lid, {})["folders"][0]["seq"]
+        node = listings.folder_map(self.conn, lid, {"folder": str(seq)})["node"]
+        self.assertEqual((len(node["children"]), node["more"]["folders"], node["children"][0]["name"]), (24, 6, "F29"))
+        self.assertEqual(sum(node["files"]), sum(sum(c["files"]) for c in node["children"]) + sum(node["more"]["files"]))
+
     def test_rescan_uses_current_patterns(self):
         lid = self.load()
         pii.create_pattern(self.conn, {"label": "Cars", "category": "X", "severity": "high", "score": 90,
                                        "keywords": ["bmw"]})
+        before = listings.folders(self.conn, lid, {})["folder"]["counts"]
         listings.rescan_listing(self.conn, lid)
         self.assertEqual(len(listings.files(self.conn, lid, {"rule": "Cars"})["files"]), 1)
+        after = listings.folders(self.conn, lid, {})["folder"]["counts"]  # not the totals from before the rescan
+        self.assertEqual((before[0], after[0]), (1, 2))
 
     def test_status_uses_closest_folder_and_root_files(self):
         self.src.write_text("Path,Size\nroot.pdf,1\nA\\x.pdf,1\nA\\B\\y.pdf,1\n")
@@ -326,6 +380,7 @@ class HttpTests(_PiiTestBase):
         r, _ = self.request("GET", "/review.html?token=k3y")
         self.assertEqual((r.status, r.getheader("Location")), (303, "/review.html"))
         cookie = r.getheader("Set-Cookie").split(";")[0]
+        self.assertEqual(self.request("GET", "/review.html", Cookie=cookie)[0].getheader("Cache-Control"), "no-store")
         r, data = self.request("POST", "/api/listings?name=Up&file=m.csv", MFT.encode(), Cookie=cookie)
         self.assertEqual((r.status, json.loads(data)["files"]), (200, 2))
         self.assertEqual(list(config.DATA_DIR.iterdir()), [])  # upload not kept
@@ -339,7 +394,7 @@ class HttpTests(_PiiTestBase):
         self.assertEqual(r.status, 400)
         self.assertEqual(self.request("POST", "/api/updates/apply", b"", Cookie=cookie)[0].status, 403)
         lid = json.loads(self.request("GET", "/api/listings", Cookie=cookie)[1])["listings"][0]["id"]
-        for action in ("summary", "folders", "hot-folders", "files", "reviews", "export.csv?kind=folders"):
+        for action in ("summary", "folders", "hot-folders", "map", "cells", "files", "reviews", "export.csv?kind=folders"):
             self.assertEqual(self.request("GET", f"/api/listing/{lid}/{action}", Cookie=cookie)[0].status, 200, action)
         self.assertEqual(self.request("GET", "/api/listing/999/summary", Cookie=cookie)[0].status, 404)
         self.assertEqual(self.request("GET", f"/api/listing/{lid}/files?limit=x", Cookie=cookie)[0].status, 400)

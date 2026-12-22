@@ -7,112 +7,59 @@
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>File listing triage</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="explorer.css">
 </head>
 <body>
-<header>
-  <h1>File listing triage</h1>
-</header>
-<main>
-  <p>Pick a file listing to see where personal data is likely to be, judged from file and folder names only.</p>
-  <p class="note">These are likely types guessed from names. They are not proof that a file holds personal data, and a file with no match may still hold some. No file contents are opened.</p>
-  <p class="note">Your file is read inside this browser tab. This page has no code that sends it anywhere. As a backstop, its security policy tells the browser to refuse network requests from its scripts, apart from loading script and style files from this same site. That is a backstop, not a guarantee. It cannot protect you from browser extensions, page translation, online spell checkers or a changed copy of the page, so for client data use a copy and a machine you trust.</p>
-
-  <section id="drop" class="drop" aria-label="Choose a listing">
-    <label for="file">Choose a file, or drop one here</label>
-    <input id="file" type="file">
-    <p class="small">Raw NTFS $MFT, MFTECmd CSV, CSV with a path column, JSON, <code>dir /s</code> output or a list of paths. Zip and gzip are fine.</p>
-    <p class="small"><strong>There is no upload limit, because nothing is uploaded.</strong> The limit is this computer's memory. The largest tested here are a 1.3 GB raw $MFT (1.3 million records) and an 800 MB MFTECmd CSV (1.3 million files). JSON has a set limit of 250 MB.</p>
-    <label class="check"><input id="deleted" type="checkbox"> Include deleted records ($MFT and MFTECmd CSV only). Tick this before choosing the file.</label>
-  </section>
-  <section id="working" hidden>
-    <progress id="progress" max="1" value="0" aria-label="Reading progress"></progress>
-    <span id="progress-text" role="status"></span>
-    <button id="cancel" type="button">Cancel</button>
-  </section>
-  <p id="message" role="alert" hidden></p>
-  <p id="announce" class="sr" role="status"></p>
-
-  <div id="content" hidden>
-    <p id="source" class="small"></p>
-    <ul id="warnings" hidden></ul>
-    <p id="ticked" class="banner" hidden>Showing ticked folders only. <button type="button" id="tick-reset">Tick everything</button></p>
-    <section class="tiles" id="tiles" aria-label="Totals"></section>
-    <nav class="tabs" role="tablist" aria-label="Results">
-      <button type="button" role="tab" id="t-tree" aria-controls="tab-tree" data-tab="tree">Choose folders</button>
-      <button type="button" role="tab" id="t-types" aria-controls="tab-types" data-tab="types">Data types</button>
-      <button type="button" role="tab" id="t-files" aria-controls="tab-files" data-tab="files">Files</button>
-    </nav>
-    <section id="tab-types" role="tabpanel" aria-labelledby="t-types">
-      <p class="small">Each file is counted once, under its most sensitive match.</p>
-      <div class="scroll"><table>
-        <caption class="sr">Files by likely data type</caption>
-        <thead><tr><th scope="col">Likely data type</th><th scope="col">Sensitivity</th><th scope="col" class="n">Files</th><th scope="col" class="n">Size</th><th scope="col" class="n">Matched on file name</th><th scope="col" class="n">Folder name only</th></tr></thead>
-        <tbody id="types"></tbody>
-      </table></div>
-    </section>
-    <section id="tab-tree" role="tabpanel" aria-labelledby="t-tree">
-      <p class="small">Untick a folder to leave it out of every total, list and download. Folders below it follow, and you can tick any of them back on. The counts in this tree always include everything below the folder. Choose a folder name to see the files directly inside it.</p>
-      <p><button type="button" id="tick-all">Tick all</button> <button type="button" id="tick-none">Untick all</button></p>
-      <div class="split">
-        <div class="scroll"><div class="treebox">
-          <div class="treehead" aria-hidden="true"><span>Folder</span><span>Size</span><span>Files</span><span>High</span><span>Medium</span><span>Low</span></div>
-          <ul id="tree" class="tree"></ul>
-        </div></div>
-        <aside id="side" aria-label="Selected folder" tabindex="-1"></aside>
-      </div>
-    </section>
-    <section id="tab-files" role="tabpanel" aria-labelledby="t-files">
-      <form id="filters">
-        <label>Search <input id="q" type="search" placeholder="File or folder name" spellcheck="false" autocomplete="off"></label>
-        <label>Sensitivity <select id="f-severity"></select></label>
-        <label>Data type <select id="f-rule"></select></label>
-        <label>Matched on <select id="f-evidence"><option value="">Anything</option><option value="name">File name</option><option value="folder">Folder name only</option></select></label>
-        <button type="submit">Search</button>
-        <button type="button" id="clear">Clear</button>
-      </form>
-      <p id="scope" hidden></p>
-      <div class="scroll"><table>
-        <caption class="sr">Matching files</caption>
-        <thead><tr><th scope="col">File</th><th scope="col">Likely data type</th><th scope="col">Matched</th><th scope="col" class="n">Size</th><th scope="col">Modified</th><th scope="col" id="h-status">Status</th></tr></thead>
-        <tbody id="files"></tbody>
-      </table></div>
-      <p><button type="button" id="prev">Previous</button> <button type="button" id="next">Next</button> <span id="page" role="status"></span></p>
-    </section>
-    <section class="downloads">
-      <h2>Download</h2>
-      <p><button type="button" id="dl-folders">Folder summary (CSV)</button> <button type="button" id="dl-files">Files, using the filters on the Files tab (CSV)</button></p>
-      <p class="small">The downloads hold file names, which can be personal data. Store them as you would the listing.</p>
-    </section>
+<p id="message" class="alert" role="alert" hidden></p>
+<p id="announce" class="sr" role="status"></p>
+<div id="browser" hidden></div>
+<div id="working" class="reading" hidden>
+  <div>
+    <div id="working-art"></div>
+    <h2 id="working-name"></h2>
+    <p><progress id="progress" max="1" value="0" aria-label="Reading progress"></progress></p>
+    <p id="progress-text" role="status"></p>
+    <p><button id="cancel" type="button" class="second-button">Cancel</button></p>
   </div>
-
-  <section id="help">
+</div>
+<main id="start" class="start">
+  <header>
+    <span class="brand" id="brand">File listing triage</span>
+    <a href="https://github.com/dandwhelan/filedirectory" target="_blank" rel="noopener noreferrer">Code on GitHub</a>
+  </header>
+  <section class="landing">
+    <div>
+      <h1>Find where the personal data is likely to be</h1>
+      <p class="lead">Drop in a list of files from a server or drive. Browse it like a normal file window, with the sensitive folders marked.</p>
+      <label class="dropzone" for="file"><span id="drop-art"></span><span><b>Drop a listing here, or choose a file</b><small>$MFT, CSV, JSON, <code>dir /s</code> output or a list of paths. Zip and gzip are fine.</small><input id="file" type="file" class="sr"></span></label>
+      <div class="under">
+        <button id="demo" type="button" class="second-button">Try it with made-up data</button>
+        <label class="check"><input id="deleted" type="checkbox"> Include deleted records ($MFT only)</label>
+      </div>
+    </div>
+    <div class="show"><div class="show-top"><b>5,000 made-up files, sorted by name</b><span id="show-choice"></span></div><div id="show"></div></div>
+  </section>
+  <section>
     <h2>How to get a listing</h2>
-    <p>Type the folder you need, then copy one of the commands. They list names, sizes and dates. They do not open or change the files listed.</p>
-    <label>Folder to list <input id="target" value="D:\Share" spellcheck="false" autocomplete="off"></label>
-    <p id="target-message" role="status" class="small"></p>
-    <h3>PowerShell (best)</h3>
-    <pre data-shell="ps">Get-ChildItem -LiteralPath '{folder}' -Recurse -File -Force -ErrorAction SilentlyContinue | Select-Object FullName,Length,LastWriteTimeUtc | Export-Csv "$env:TEMP\listing.csv" -NoTypeInformation -Encoding UTF8</pre>
-    <h3>Command Prompt</h3>
-    <pre data-shell="cmd">chcp 65001 &gt;nul &amp; dir "{folder}" /s /a-d /-c &gt; "%TEMP%\listing.txt"</pre>
-    <details>
-      <summary>Other ways: paths only, Linux or NAS, $MFT, busy servers</summary>
-      <h3>Command Prompt, paths only (no sizes)</h3>
-      <pre data-shell="cmd">chcp 65001 &gt;nul &amp; dir "{folder}" /s /b /a-d &gt; "%TEMP%\listing.txt"</pre>
-      <h3>Linux or NAS (change /srv/share)</h3>
-      <pre>printf 'Path\tSize\tModified\n' &gt; /tmp/listing.tsv; find /srv/share -type f -printf '%p\t%s\t%TY-%Tm-%Td %TH:%TM\n' &gt;&gt; /tmp/listing.tsv</pre>
-      <h3>From an $MFT (PowerShell)</h3>
-      <p>If you already have a copy of the <code>$MFT</code> file from a forensic collection, choose it above as it is. Windows will not let you copy a live <code>$MFT</code> with File Explorer. You can also convert it with MFTECmd first and choose the CSV:</p>
-      <pre>MFTECmd.exe -f 'C:\evidence\$MFT' --csv 'C:\evidence' --csvf mft.csv</pre>
-      <h3>Large or busy server</h3>
-      <p>Use <code>tools/Get-FileListing.ps1</code> from this project. It runs at low priority and records any folder it could not read.</p>
-    </details>
-    <p class="small">The PowerShell and Command Prompt files are saved in the temp folder of the person who runs them. File names can be personal data, so move listings by a secure route.</p>
+    <p>Type your Windows folder, then copy a command. They list names, sizes and dates. They do not open or change any files.</p>
+    <div id="ways"></div>
+  </section>
+  <section>
+    <h2>What happens to your file</h2>
+    <ul class="steps">
+      <li><h3>It stays in this tab</h3><p>Your file is read inside this browser tab. This page has no code that sends it anywhere, and its security policy tells the browser to refuse network requests from its scripts.</p></li>
+      <li><h3>Mind the machine</h3><p>That policy cannot protect you from browser extensions, page translation, online spell checkers or a changed copy of this page. For client data, use a copy of the page and a machine you trust.</p></li>
+      <li><h3>No upload limit</h3><p>Nothing is uploaded, so the limit is this computer's memory. The largest tested are a 1.3 GB raw $MFT and an 800 MB CSV of 1.3 million files. JSON stops at 250 MB.</p></li>
+      <li><h3>Names only</h3><p>Results are likely types judged from file and folder names. They do not prove what is inside a file, and a file with no match may still hold personal data.</p></li>
+    </ul>
   </section>
 </main>
 <noscript><p>This page needs JavaScript.</p></noscript>
 <script src="patterns.js"></script>
 <script src="worker.js"></script>
+<script src="visuals.js"></script>
+<script src="explorer.js"></script>
+<script src="sample.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

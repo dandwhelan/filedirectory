@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Write docs/patterns.js from the Python rules, so they live in one place.
+"""Write the files that are made from others, so each thing lives in one place.
 
-    python tools/build_static.py          # rewrite docs/patterns.js
-    python tools/build_static.py --check  # exit 1 if it is out of date
+    python tools/build_static.py          # rewrite them
+    python tools/build_static.py --check  # exit 1 if any is out of date
 
-Run it after changing backend/pii.py, backend/names.py, or the column names
-and statuses in backend/readers.py and backend/listings.py.
+docs/patterns.js comes from backend/pii.py, backend/names.py, and the column
+names and statuses in backend/readers.py and backend/listings.py. The file
+browser in web/ is copied to docs/ (the website) and frontend/public/.
 """
 from __future__ import annotations
 
@@ -107,20 +108,37 @@ def render() -> str:
             f"window.JEB_RULES = {{\n{body}\n}};\n")
 
 
-def is_current() -> bool:
+# The file browser is written once, in web/, and copied to where it is served.
+SHARED = ("visuals.js", "explorer.js", "explorer.css")
+LOCAL = ("review.html", "review.js")
+
+
+def outputs() -> dict[Path, str]:
+    """Every generated file and what it should hold."""
+    web = ROOT / "web"
+    files = {OUTPUT: render()}
+    for name in SHARED:
+        files[OUTPUT.parent / name] = (web / name).read_text(encoding="utf-8")
+    for name in SHARED + LOCAL:
+        files[ROOT / "frontend" / "public" / name] = (web / name).read_text(encoding="utf-8")
+    return files
+
+
+def out_of_date() -> list[Path]:
     # read_text turns CRLF into LF, so a Windows checkout still compares equal.
-    return OUTPUT.is_file() and OUTPUT.read_text(encoding="utf-8") == render()
+    return [p for p, text in outputs().items() if not p.is_file() or p.read_text(encoding="utf-8") != text]
 
 
 def main(argv: list[str]) -> int:
+    old = out_of_date()
     if "--check" in argv:
-        if is_current():
-            return 0
-        print("docs/patterns.js is out of date. Run: python tools/build_static.py", file=sys.stderr)
-        return 1
-    OUTPUT.parent.mkdir(exist_ok=True)
-    OUTPUT.write_text(render(), encoding="utf-8", newline="\n")
-    print(f"Wrote {OUTPUT}")
+        for path in old:
+            print(f"{path.relative_to(ROOT)} is out of date. Run: python tools/build_static.py", file=sys.stderr)
+        return 1 if old else 0
+    for path in old:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(outputs()[path], encoding="utf-8", newline="\n")
+        print(f"Wrote {path.relative_to(ROOT)}")
     return 0
 
 

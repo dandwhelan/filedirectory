@@ -255,7 +255,7 @@ window.JEB_WORKER = function jebWorker() {
       paths: [""], parents: [-1], info: [{ hits: null, blocked: null, named: null }], byPath: new Map([["", 0]]),
       names: new Strings(), modified: new Strings(),
       folder: new Numbers(Int32Array), size: new Numbers(Float64Array),
-      severity: new Numbers(Int8Array), rule: new Numbers(Uint16Array),
+      severity: new Numbers(Int8Array), rule: new Numbers(Uint16Array), year: new Numbers(Uint16Array),
       evidence: new Numbers(Uint8Array), status: new Numbers(Uint8Array),
       lastPath: "", lastFolder: 0, badStatus: 0, hasStatus: false, warnings: [],
     };
@@ -286,6 +286,12 @@ window.JEB_WORKER = function jebWorker() {
     return id;
   }
 
+  // The year from 2024-01-31, or from a date written 31/1/2024 or 1/31/2024.
+  function yearOf(date) {
+    const m = /^(?:([12]\d{3})[-/.]|\d{1,2}[/.-]\d{1,2}[/.-]([12]\d{3}))/.exec(date);
+    return m ? Number(m[1] || m[2]) : 0;
+  }
+
   function addFile(folder, name, size, modified, status) {
     const f = folderIndex(folder);
     let number = 0;
@@ -298,6 +304,7 @@ window.JEB_WORKER = function jebWorker() {
     const c = classify(L.info[f], name, false);
     L.names.push(name);
     L.modified.push(modified);
+    L.year.push(yearOf(modified));
     L.folder.push(f);
     L.size.push(size);
     L.severity.push(c.severity);
@@ -997,51 +1004,35 @@ window.JEB_WORKER = function jebWorker() {
     const sorted = new Int32Array(total), place = count.slice(0, n);
     for (let i = 0; i < files; i++) if (!removed[i]) sorted[place[L.folder.a[i]]++] = i;
 
-    // Own files of each folder, by sensitivity and by rule, so that a change
-    // of ticks is totalled without looking at every file again.
-    const sev = new Float64Array(n * 5), bytes = new Float64Array(n), num = new Float64Array(n);
-    const direct = new Float64Array(n * 5), directBytes = new Float64Array(n);
-    const cellStart = new Int32Array(n + 1);
-    const cellRule = new Numbers(Uint16Array), cellFiles = new Numbers(Int32Array);
-    const cellBytes = new Numbers(Float64Array), cellFolderOnly = new Numbers(Int32Array);
-    for (let s = 0; s < n; s++) {
-      const here = new Map();
-      for (let at = count[s]; at < count[s + 1]; at++) {
-        const i = sorted[at], size = L.size.a[i], r = L.rule.a[i];
-        direct[s * 5 + L.severity.a[i] + 1]++;
-        num[s]++;
-        directBytes[s] += size;
-        if (!r) continue;
-        let cell = here.get(r);
-        if (cell === undefined) {
-          here.set(r, cell = cellRule.length);
-          cellRule.push(r); cellFiles.push(0); cellBytes.push(0); cellFolderOnly.push(0);
-        }
-        cellFiles.a[cell]++;
-        cellBytes.a[cell] += size;
-        if (L.evidence.a[i] === 2) cellFolderOnly.a[cell]++;
-      }
-      cellStart[s + 1] = cellRule.length;
-    }
-    sev.set(direct);
-    bytes.set(directBytes);
-    for (let s = n - 1; s > 0; s--) {
-      const up = parent[s];
-      num[up] += num[s]; bytes[up] += bytes[s];
-      for (let v = 0; v < 5; v++) sev[up * 5 + v] += sev[s * 5 + v];
+    // Files directly in each folder: ten numbers, files then bytes, each in the
+    // order High, Medium, Low, Not sorted, System.
+    const own = new Float64Array(n * 10);
+    for (let i = 0; i < total; i++) {
+      const f = sorted[i], at = L.folder.a[f] * 10 + 3 - L.severity.a[f];
+      own[at]++;
+      own[at + 5] += L.size.a[f];
     }
 
-    Object.assign(L, { paths, info, parent, end, sorted, start: count, sev, bytes, num, direct, directBytes,
-      cellStart, cellRule, cellFiles, cellBytes, cellFolderOnly, byPath: null, parents: null, cache: null,
-      ticks: new Map(), version: 0, on: new Uint8Array(n), has: new Uint8Array(n) });
+    Object.assign(L, { paths, info, parent, end, sorted, start: count, own, all: rollUp(own, parent), byPath: null, parents: null,
+      cache: null, cells: new Map(), ticks: new Map(), version: 0, on: new Uint8Array(n), has: new Uint8Array(n) });
     applyTicks();
     if (L.badStatus) L.warnings.push(L.badStatus.toLocaleString("en-GB") + " values in the Status column were not recognised and were ignored.");
 
     const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths" };
-    self.postMessage({ type: "done", summary: { format: names[format], folders: n - 1, hasStatus: L.hasStatus, warnings: L.warnings, ...totals() } });
+    self.postMessage({ type: "done", summary: { format: names[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings } });
   }
 
   // ---------------------------------------------------------------- ticks
+
+  // Add every folder's numbers to the folder above it.
+  function rollUp(own, parent) {
+    const all = own.slice();
+    for (let s = parent.length - 1; s > 0; s--) {
+      const from = s * 10, to = parent[s] * 10;
+      for (let v = 0; v < 10; v++) all[to + v] += all[from + v];
+    }
+    return all;
+  }
 
   // A folder follows the closest folder above it that has its own tick.
   function applyTicks() {
@@ -1049,44 +1040,22 @@ window.JEB_WORKER = function jebWorker() {
     for (let s = 0; s < n; s++) {
       const own = L.ticks.get(L.paths[s]);
       on[s] = own === undefined ? (s ? on[L.parent[s]] : 1) : own ? 1 : 0;
-      has[s] = on[s] ? 2 : 1; // bit 1: something unticked, bit 2: something ticked
+      has[s] = L.start[s] === L.start[s + 1] ? 0 : on[s] ? 2 : 1; // bit 1: holds unticked files, bit 2: ticked files
     }
     for (let s = n - 1; s > 0; s--) has[L.parent[s]] |= has[s];
     L.version++;
     L.cache = null;
-  }
-
-  // Totals for the ticked folders only.
-  function totals() {
-    const severities = { "-1": 0, 0: 0, 1: 0, 2: 0, 3: 0 }, rules = new Map();
-    let files = 0, bytes = 0;
-    for (let s = 0; s < L.paths.length; s++) {
-      if (!L.on[s]) continue;
-      for (let v = 0; v < 5; v++) severities[v - 1] += L.direct[s * 5 + v];
-      files += L.start[s + 1] - L.start[s];
-      bytes += L.directBytes[s];
-      for (let c = L.cellStart[s]; c < L.cellStart[s + 1]; c++) {
-        const id = L.cellRule.a[c];
-        let row = rules.get(id);
-        if (!row) rules.set(id, row = { id, files: 0, bytes: 0, onName: 0, folderOnly: 0 });
-        row.files += L.cellFiles.a[c];
-        row.bytes += L.cellBytes.a[c];
-        row.folderOnly += L.cellFolderOnly.a[c];
-        row.onName += L.cellFiles.a[c] - L.cellFolderOnly.a[c];
-      }
+    L.cells.clear();
+    L.ticked = L.all;
+    if (L.ticks.size) {
+      const own = L.own.slice();
+      for (let s = 0; s < n; s++) if (!on[s]) own.fill(0, s * 10, s * 10 + 10);
+      L.ticked = rollUp(own, L.parent);
     }
-    const list = [...rules.values()].map((r) => {
-      const info = ruleInfo(r.id);
-      return { ...r, label: info.label, category: info.category, severity: info.severity };
-    }).sort((a, b) => b.severity - a.severity || b.files - a.files);
-    return { files, bytes, severities, rules: list, custom: L.ticks.size > 0 };
   }
 
-  const state = (seq) => ({ seq, on: !!L.on[seq], mixed: L.has[seq] === 3 });
-
-  // Tick or untick a folder and everything below it. show is the list of
-  // folders on screen, whose boxes need repainting.
-  function tick({ seq, on, show }) {
+  // Tick or untick a folder and everything below it.
+  function tick({ seq, on }) {
     const path = L.paths[seq];
     if (!path) L.ticks.clear();
     else {
@@ -1097,67 +1066,147 @@ window.JEB_WORKER = function jebWorker() {
       L.ticks.set(path, on);
       applyTicks();
     }
-    return { ...totals(), states: show.map(state) };
+    return { custom: L.ticks.size > 0 };
   }
 
   // ---------------------------------------------------------------- queries
+  // The same answers as folders, folder_map, cells and hot_folders in listings.py.
 
-  function node(seq) {
-    const p = L.paths[seq];
-    let hasChildren = false;
-    for (let c = seq + 1; c <= L.end[seq]; c = L.end[c] + 1) if (L.num[c]) { hasChildren = true; break; }
-    return { ...state(seq), name: p.slice(p.lastIndexOf("\\") + 1), path: p, hasChildren, files: L.num[seq], bytes: L.bytes[seq],
-      high: L.sev[seq * 5 + 4], medium: L.sev[seq * 5 + 3], low: L.sev[seq * 5 + 2] };
+  const nameOf = (path) => path.slice(path.lastIndexOf("\\") + 1);
+  const numbers = (from, seq) => Array.from(from.subarray(seq * 10, seq * 10 + 10));
+  const add = (list) => list.reduce((a, b) => a + b, 0);
+  const filesIn = (from, seq) => add(numbers(from, seq).slice(0, 5));
+
+  function describe(seq) {
+    const on = L.has[seq] & 2, total = numbers(on ? L.ticked : L.all, seq);
+    let folders = 0;
+    for (let c = seq + 1; c <= L.end[seq]; c = L.end[c] + 1) if (filesIn(L.all, c)) folders++;
+    return { seq, name: nameOf(L.paths[seq]), path: L.paths[seq], counts: total.slice(0, 5), bytes: add(total.slice(5)),
+      state: ["on", "off", "on", "mixed"][L.has[seq]], direct: L.start[seq + 1] - L.start[seq], folders };
   }
 
-  function children({ seq, offset, limit }) {
-    const out = [];
-    let seen = 0, more = false;
-    for (let c = seq + 1; c <= L.end[seq]; c = L.end[c] + 1) {
-      if (!L.num[c]) continue;
-      if (seen++ < offset) continue;
-      if (out.length === limit) { more = true; break; }
-      out.push(node(c));
+  function folders({ parent, show }) {
+    if (show) return { folders: show.map(describe) };
+    const trail = [], inside = [];
+    for (let at = parent; at >= 0; at = L.parent[at]) trail.unshift({ seq: at, name: nameOf(L.paths[at]), path: L.paths[at] });
+    for (let c = parent + 1; c <= L.end[parent]; c = L.end[c] + 1) if (filesIn(L.all, c)) inside.push(describe(c));
+    return { trail, folder: describe(parent), folders: inside };
+  }
+
+  const MAP_LEVELS = 4, MAP_CHILDREN = 24, MAP_SMALLEST = 0.004;
+  function map({ folder, by }) {
+    const from = by === "bytes" ? 5 : 0, weigh = (t) => add(t.slice(from, from + 5));
+    const smallest = weigh(numbers(L.ticked, folder)) * MAP_SMALLEST;
+    function part(seq, level) {
+      const total = numbers(L.ticked, seq), own = numbers(L.own, seq);
+      const out = { seq, name: nameOf(L.paths[seq]), files: total.slice(0, 5), bytes: total.slice(5),
+        own: L.on[seq] && L.start[seq + 1] > L.start[seq] ? [own.slice(0, 5), own.slice(5)] : null, children: [], more: null };
+      if (level === MAP_LEVELS) return out;
+      const inside = [];
+      for (let c = seq + 1; c <= L.end[seq]; c = L.end[c] + 1) {
+        const t = numbers(L.ticked, c);
+        if (add(t.slice(0, 5))) inside.push([c, t, weigh(t)]);
+      }
+      inside.sort((a, b) => b[2] - a[2]);
+      const shown = inside.slice(0, MAP_CHILDREN).filter((c) => c[2] >= smallest);
+      out.children = shown.map((c) => part(c[0], level + 1));
+      if (inside.length > shown.length) {
+        const rest = new Array(10).fill(0);
+        for (const c of inside.slice(shown.length)) c[1].forEach((v, i) => { rest[i] += v; });
+        out.more = { folders: inside.length - shown.length, files: rest.slice(0, 5), bytes: rest.slice(5) };
+      }
+      return out;
     }
-    return { folders: out, more };
+    const types = new Map();
+    if (L.on[folder]) for (let at = L.start[folder]; at < L.start[folder + 1]; at++) {
+      const i = L.sorted[at], key = L.rule.a[i] * 8 + L.severity.a[i] + 1;
+      if (!types.has(key)) types.set(key, [L.rule.a[i] ? ruleInfo(L.rule.a[i]).label : "", L.severity.a[i], 0, 0]);
+      const t = types.get(key);
+      t[2]++;
+      t[3] += L.size.a[i];
+    }
+    return { node: part(folder, 0), types: [...types.values()].sort((a, b) => b[2] - a[2]) };
+  }
+
+  function cells({ folder }) {
+    if (L.cells.has(folder)) return L.cells.get(folder);
+    const found = new Map();
+    for (let at = L.start[folder]; at < L.start[L.end[folder] + 1]; at++) {
+      const i = L.sorted[at];
+      if (!L.on[L.folder.a[i]]) continue;
+      const key = (L.year.a[i] * 8 + L.severity.a[i] + 1) * 65536 + L.rule.a[i];
+      let row = found.get(key);
+      if (!row) found.set(key, row = [L.year.a[i] ? String(L.year.a[i]) : "", L.severity.a[i], L.rule.a[i] ? ruleInfo(L.rule.a[i]).label : "", 0, 0, 0]);
+      row[3]++;
+      row[4] += L.size.a[i];
+      if (L.evidence.a[i] === 2) row[5]++;
+    }
+    const out = { cells: [...found.values()] };
+    if (L.cells.size > 60) L.cells.clear();
+    L.cells.set(folder, out);
+    return out;
+  }
+
+  // Folders with the most files of one sensitivity directly inside them.
+  function hot({ folder, severity }) {
+    const out = [], at = 3 - severity;
+    for (let s = folder; s <= L.end[folder]; s++) if (L.on[s] && L.own[s * 10 + at]) out.push([s, L.own[s * 10 + at]]);
+    return { folders: out.sort((a, b) => b[1] - a[1]).slice(0, 200).map(([seq, files]) => {
+      const rules = new Map();
+      for (let i = L.start[seq]; i < L.start[seq + 1]; i++) {
+        const f = L.sorted[i];
+        if (L.severity.a[f] === severity && L.rule.a[f]) rules.set(L.rule.a[f], (rules.get(L.rule.a[f]) || 0) + 1);
+      }
+      const names = [...rules].map(([id, n]) => [ruleInfo(id).label, n]).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+      return { seq, path: L.paths[seq], files, rules: names.map(([label]) => label) };
+    }) };
   }
 
   // Positions in L.sorted that pass the filters. Kept for paging.
   function matches(f) {
-    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.evidence, f.q, L.version]);
+    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.year, f.evidence, f.q, f.sort, !!f.desc]);
     if (L.cache && L.cache.key === key) return L.cache.found;
-    const from = f.folder === null ? 0 : L.start[f.folder];
-    const to = f.folder === null ? L.sorted.length : L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
+    const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
     const q = f.q.toLowerCase();
     const inPath = q ? L.paths.map((p) => p.toLowerCase().includes(q)) : null;
-    const found = new Int32Array(to - from);
+    const found = new Int32Array(to - from), last = new Date().getUTCFullYear() + 1;
     let n = 0;
     for (let at = from; at < to; at++) {
       const i = L.sorted[at];
-      if (!L.on[L.folder.a[i]]) continue;
-      if (f.severity !== null && L.severity.a[i] !== f.severity) continue;
-      if (f.rule && L.rule.a[i] !== f.rule) continue;
+      if (!f.direct && !L.on[L.folder.a[i]]) continue; // an unticked folder can still be looked at
+      if (f.severity !== "" && L.severity.a[i] !== Number(f.severity)) continue;
+      if (f.rule && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).label === f.rule)) continue;
+      if (f.year === "none" ? L.year.a[i] >= 1980 && L.year.a[i] <= last : f.year && L.year.a[i] !== Number(f.year)) continue;
       if (f.evidence === "name" && L.evidence.a[i] !== 1 && L.evidence.a[i] !== 3) continue;
       if (f.evidence === "folder" && L.evidence.a[i] !== 2) continue;
       if (q && !inPath[L.folder.a[i]] && !L.names.get(i).toLowerCase().includes(q)) continue;
       found[n++] = i;
     }
-    L.cache = { key, found: found.subarray(0, n) };
+    L.cache = { key, found: inOrder(found.subarray(0, n), f.sort, f.desc) };
     return L.cache.found;
+  }
+
+  function inOrder(found, sort, desc) {
+    const read = { severity: (i) => L.severity.a[i], size: (i) => L.size.a[i], name: (i) => L.names.get(i).toLowerCase(),
+      modified: (i) => L.year.a[i] + " " + L.modified.get(i) }[sort];
+    if (!read) return found;
+    const way = desc ? -1 : 1, value = Array.from(found, read);
+    const order = Uint32Array.from(found, (_, at) => at);
+    return order.sort((a, b) => (value[a] < value[b] ? -way : value[a] > value[b] ? way : a - b)).map((at) => found[at]);
   }
 
   function fileRow(i) {
     const seq = L.folder.a[i], name = L.names.get(i);
     const c = classify(L.info[seq], name, true);
     const info = c.rule ? ruleInfo(c.rule) : null;
-    return { folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i), status: R.statuses[L.status.a[i]],
+    return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i), status: R.statuses[L.status.a[i]],
       severity: c.severity, rule: info ? info.label : "", category: info ? info.category : "",
       evidence: EVIDENCE[c.evidence], term: c.term, also: c.also };
   }
 
   function files({ filters, offset, limit }) {
     const found = matches(filters);
-    return { total: found.length, rows: Array.from(found.subarray(offset, offset + limit), fileRow) };
+    return { files: Array.from(found.subarray(offset, offset + limit), fileRow), has_more: offset + limit < found.length, total: found.length };
   }
 
   // The same guard as the Python export: Excel must not run a name as a formula.
@@ -1204,7 +1253,7 @@ window.JEB_WORKER = function jebWorker() {
     return new Blob(parts, { type: "text/csv;charset=utf-8" });
   }
 
-  const operations = { node: ({ seq }) => node(seq), children, files, csv, tick };
+  const operations = { folders, map, cells, hot, files, csv, tick };
 
   self.onmessage = async ({ data }) => {
     try {

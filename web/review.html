@@ -1,106 +1,45 @@
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" translate="no">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="google" content="notranslate">
 <title>File listing review</title>
 <link rel="icon" href="/favicon.svg">
-<link rel="stylesheet" href="/review.css">
+<link rel="stylesheet" href="/explorer.css">
 </head>
 <body>
-<header>
-  <h1>File listing review</h1>
-  <label>Listing <select id="listing"></select></label>
-  <label>Show <select id="status"></select></label>
-  <a href="/">JSON exports</a>
-  <a href="/settings">Search terms</a>
-  <button id="open-import">Import a listing</button>
-</header>
-<main>
-  <p class="note">Results come from file and folder names only. They show what a file is likely to be, not what is inside it.</p>
-  <p id="message" role="status" hidden></p>
-  <section id="import" hidden>
-    <h2>1. Get a file listing</h2>
-    <p>Type the folder you need, then copy one of the commands. They list names, sizes and dates. They do not open or change files.</p>
-    <label>Folder to list <input id="target" value="D:\Share" spellcheck="false"></label>
-    <p id="target-message" role="status" class="small"></p>
-    <div class="commands">
-      <h3>PowerShell (best)</h3>
-      <pre data-shell="ps">Get-ChildItem -LiteralPath '{folder}' -Recurse -File -Force -ErrorAction SilentlyContinue | Select-Object FullName,Length,LastWriteTimeUtc | Export-Csv "$env:TEMP\listing.csv" -NoTypeInformation -Encoding UTF8</pre>
-      <h3>Command Prompt</h3>
-      <pre data-shell="cmd">chcp 65001 &gt;nul &amp; dir "{folder}" /s /a-d /-c &gt; "%TEMP%\listing.txt"</pre>
-      <details><summary>Other ways: paths only, Linux or NAS, $MFT, busy servers</summary>
-        <h3>Command Prompt, paths only (no sizes)</h3>
-        <pre data-shell="cmd">chcp 65001 &gt;nul &amp; dir "{folder}" /s /b /a-d &gt; "%TEMP%\listing.txt"</pre>
-        <h3>Linux or NAS (change /srv/share)</h3>
-        <pre>printf 'Path\tSize\tModified\n' &gt; /tmp/listing.tsv; find /srv/share -type f -printf '%p\t%s\t%TY-%Tm-%Td %TH:%TM\n' &gt;&gt; /tmp/listing.tsv</pre>
-        <h3>From an $MFT (PowerShell)</h3>
-        <pre>MFTECmd.exe -f 'C:\evidence\$MFT' --csv 'C:\evidence' --csvf mft.csv</pre>
-        <h3>Large or busy server</h3>
-        <p>Use <code>tools/Get-FileListing.ps1</code>. It runs at low priority and records any folder it could not read.</p>
-      </details>
-    </div>
-    <p class="small">The PowerShell and Command Prompt files are saved in the temp folder of the person who runs them. File names can be personal data, so send the listing by a secure route.</p>
-    <h2>2. Import it</h2>
-    <p>Works with MFTECmd <code>$MFT</code> CSV, any CSV with a path column, JSON, <code>dir /s</code> output or a text list of paths. Zip and gzip are fine. <strong id="limit"></strong></p>
-    <form id="import-form">
+<p id="message" class="alert" role="alert" hidden></p>
+<div id="browser" hidden></div>
+<main id="start" class="start" hidden>
+  <header>
+    <span class="brand" id="brand">File listing review</span>
+    <button id="close-import" type="button" class="second-button" hidden>Back to the folders</button>
+    <a href="/">JSON exports</a>
+    <a href="/settings">Search terms</a>
+  </header>
+  <section>
+    <h2>Import a listing</h2>
+    <p>An MFTECmd <code>$MFT</code> CSV, any CSV with a path column, JSON, <code>dir /s</code> output or a plain list of paths. Zip and gzip are fine.</p>
+    <form id="import-form" class="import-form">
       <label>File <input id="file" type="file" required></label>
-      <label>Name <input id="name" required maxlength="100" placeholder="File server D drive"></label>
-      <button id="do-import">Import</button> <button type="button" id="close-import">Cancel</button>
-      <p id="import-message" role="status"></p>
+      <label>Name <input id="name" required maxlength="100" placeholder="File server D drive" spellcheck="false" autocomplete="off"></label>
+      <button id="do-import" class="main-button">Import</button>
     </form>
+    <p id="limit" class="small"></p>
+    <p id="import-message" role="status"></p>
   </section>
-  <div id="content" hidden>
-    <p id="ticked" class="banner" hidden><span></span> <button id="tick-reset">Tick everything</button></p>
-    <section class="tiles" id="tiles" aria-label="Totals"></section>
-    <nav class="tabs" role="tablist">
-      <button role="tab" data-tab="tree">Choose folders</button>
-      <button role="tab" data-tab="types">Data types</button>
-      <button role="tab" data-tab="hot">Folders to check first</button>
-      <button role="tab" data-tab="files">Files</button>
-      <button role="tab" data-tab="log">Review log</button>
-    </nav>
-    <section id="tab-types" role="tabpanel">
-      <table><thead><tr><th>Likely data type</th><th>Sensitivity</th><th class="n">Files</th><th class="n">Size</th><th class="n">Matched on file name</th><th class="n">Folder name only</th></tr></thead><tbody id="types"></tbody></table>
-    </section>
-    <section id="tab-tree" role="tabpanel" class="split">
-      <div>
-        <p>Untick a folder to leave it out of every total, list and download. Subfolders follow it, and you can tick any of them back on.</p>
-        <p><button id="tick-all">Tick all</button> <button id="tick-none">Untick all</button> <button id="tick-copied" hidden>Only folders with copied files</button> <span id="tick-message" role="status" class="small"></span></p>
-        <div class="treehead"><span>Folder</span><span>Size</span><span>Files</span><span>High</span><span>Medium</span><span>Low</span></div><ul id="tree" class="tree"></ul></div>
-      <aside id="review" aria-label="Selected folder"></aside>
-    </section>
-    <section id="tab-hot" role="tabpanel">
-      <label>Sensitivity <select id="hot-severity"><option value="3">High</option><option value="2">Medium</option><option value="0">Not sorted</option></select></label>
-      <table><thead><tr><th>Folder</th><th class="n">Files</th><th class="n">On file name</th><th>Likely data types</th><th>Review</th></tr></thead><tbody id="hot"></tbody></table>
-    </section>
-    <section id="tab-files" role="tabpanel">
-      <form id="filters">
-        <label>Search <input id="q" type="search" placeholder="File or folder name"></label>
-        <label>Sensitivity <select id="f-severity"><option value="">All</option><option value="3">High</option><option value="2">Medium</option><option value="1">Low</option><option value="0">Not sorted</option><option value="-1">System or program file</option></select></label>
-        <label>Data type <select id="f-rule"></select></label>
-        <label>Matched on <select id="f-evidence"><option value="">Anything</option><option value="name">File name</option><option value="folder">Folder name only</option></select></label>
-        <button>Search</button>
-        <button type="button" id="clear">Clear</button>
-      </form>
-      <p id="scope" hidden></p>
-      <table><thead><tr><th>File</th><th>Likely data type</th><th>Matched</th><th class="n">Size</th><th>Modified</th><th>Status</th></tr></thead><tbody id="files"></tbody></table>
-      <p><button id="prev">Previous</button> <button id="next">Next</button> <span id="page"></span></p>
-    </section>
-    <section id="tab-log" role="tabpanel">
-      <table><thead><tr><th>Folder</th><th>Decision</th><th>Note</th><th>Reviewer</th><th>Time (UTC)</th></tr></thead><tbody id="log"></tbody></table>
-    </section>
-    <footer>
-      <h2>Download</h2>
-      <a class="button" id="dl-folders">Folder summary (CSV)</a>
-      <a class="button" id="dl-files">Files, using the filters above (CSV)</a>
-      <a class="button" id="dl-reviews">Review log (CSV)</a>
-      <button id="rescan">Re-apply search terms</button>
-      <p id="source" class="small"></p>
-    </footer>
-  </div>
+  <section>
+    <h2>Need to make one first?</h2>
+    <p>Type your Windows folder, then copy a command. They list names, sizes and dates. They do not open or change any files.</p>
+    <div id="ways"></div>
+    <p class="small">File names can be personal data, so send the listing by a secure route.</p>
+  </section>
 </main>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script src="/visuals.js"></script>
+<script src="/explorer.js"></script>
 <script src="/review.js"></script>
 </body>
 </html>
