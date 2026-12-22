@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from http.server import ThreadingHTTPServer
 
-from .config import DATA_DIR, DB_PATH, HOST, PORT, WEB_DIR
+from .config import DATA_DIR, DB_PATH, HOST, PORT, TOKEN, WEB_DIR
 from .db import get_db, init_db
 from .handlers import FileBrowserHandler
 from .importer import sync_data_dir_to_db
@@ -31,6 +31,8 @@ def main() -> None:
 
     server = ThreadingHTTPServer((HOST, PORT), FileBrowserHandler)
     print(f"Serving file browser at http://{HOST}:{PORT}")
+    key = f"?token={TOKEN}" if TOKEN else ""
+    print(f"Review file listings at http://{HOST}:{PORT}/review.html{key}")
     print(f"Reading export JSON files from: {DATA_DIR}")
     print(f"Database: {DB_PATH}")
     try:

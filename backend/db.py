@@ -140,6 +140,98 @@ def _migrate(conn: sqlite3.Connection) -> None:
         )
         _mark_applied(conn, 3)
 
+    # 004: whole-drive listings ($MFT or CSV). One row per file, no JSON blob.
+    # Folders are numbered depth first, so a folder and everything below it is
+    # the range seq..end_seq.
+    if not _applied(conn, 4):
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS listings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                source_file TEXT NOT NULL,
+                source_sha256 TEXT NOT NULL,
+                imported_at TEXT NOT NULL,
+                scanned_at TEXT NOT NULL DEFAULT '',
+                file_count INTEGER NOT NULL DEFAULT 0,
+                folder_count INTEGER NOT NULL DEFAULT 0,
+                total_size INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS listing_folders (
+                listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+                seq INTEGER NOT NULL,
+                end_seq INTEGER NOT NULL,
+                parent_seq INTEGER,
+                name TEXT NOT NULL,
+                path TEXT NOT NULL,
+                ticked INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (listing_id, seq)
+            ) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS idx_lfolders_parent
+                ON listing_folders(listing_id, parent_seq);
+            CREATE INDEX IF NOT EXISTS idx_lfolders_path
+                ON listing_folders(listing_id, path);
+            CREATE TABLE IF NOT EXISTS listing_files (
+                id INTEGER PRIMARY KEY,
+                listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+                folder_seq INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                ext TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                modified TEXT NOT NULL,
+                status INTEGER NOT NULL DEFAULT 0,
+                severity INTEGER NOT NULL DEFAULT 0,
+                rule TEXT NOT NULL DEFAULT '',
+                category TEXT NOT NULL DEFAULT '',
+                evidence TEXT NOT NULL DEFAULT '',
+                term TEXT NOT NULL DEFAULT '',
+                also TEXT NOT NULL DEFAULT ''
+            );
+            CREATE INDEX IF NOT EXISTS idx_lfiles_folder
+                ON listing_files(listing_id, folder_seq);
+            CREATE INDEX IF NOT EXISTS idx_lfiles_rule
+                ON listing_files(listing_id, rule, status);
+            -- Counts for the files directly inside each folder. Every total in
+            -- the app is a sum over these, so ticking folders stays quick.
+            CREATE TABLE IF NOT EXISTS listing_cells (
+                listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+                folder_seq INTEGER NOT NULL,
+                status INTEGER NOT NULL,
+                severity INTEGER NOT NULL,
+                rule TEXT NOT NULL,
+                evidence TEXT NOT NULL,
+                category TEXT NOT NULL,
+                files INTEGER NOT NULL,
+                bytes INTEGER NOT NULL,
+                PRIMARY KEY (listing_id, folder_seq, status, severity, rule, evidence)
+            ) WITHOUT ROWID;
+            -- Ticked and unticked folders. A folder follows the closest one
+            -- above it that is listed here. No rows means everything is ticked.
+            CREATE TABLE IF NOT EXISTS listing_ticks (
+                listing_name TEXT NOT NULL,
+                path TEXT NOT NULL,
+                ticked INTEGER NOT NULL,
+                PRIMARY KEY (listing_name, path)
+            ) WITHOUT ROWID;
+            -- Decisions are kept by path and never overwritten: the newest row
+            -- wins and the older rows are the audit trail.
+            CREATE TABLE IF NOT EXISTS listing_reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                listing_name TEXT NOT NULL,
+                path TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                reviewer TEXT NOT NULL,
+                reviewed_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_lreviews
+                ON listing_reviews(listing_name, path, id);
+            """
+        )
+        _mark_applied(conn, 4)
+
+    # 005 is the one-off UK pattern top-up in pii.seed_builtin_patterns.
+
     conn.commit()
 
 

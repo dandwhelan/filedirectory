@@ -1,0 +1,349 @@
+"""Listing import, sorting, roll-ups and review. All names are made up."""
+from __future__ import annotations
+
+import csv
+import gzip
+import http.client
+import io
+import json
+import threading
+import unittest
+import zipfile
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+from backend import config, handlers, listings, names, pii
+from backend.db import get_db
+from backend.readers import ListingError, detect, read_listing
+from tests.test_pii import _PiiTestBase
+
+MFT_HEADER = ("EntryNumber,SequenceNumber,InUse,ParentEntryNumber,ParentSequenceNumber,ParentPath,FileName,"
+              "Extension,FileSize,IsDirectory,IsAds,LastModified0x10\n")
+MFT = MFT_HEADER + (
+    '40,1,True,5,5,.,Share,,0,True,False,2024-01-01 00:00:00.0000000\n'
+    '41,1,True,40,1,.\\Share,HR,,0,True,False,2024-01-01 00:00:00.0000000\n'
+    '42,1,True,41,1,.\\Share\\HR,"Example, Jane sick_note.pdf",.pdf,100,False,False,2024-01-02 03:04:05.1234567\n'
+    '42,1,True,41,1,.\\Share\\HR,"Example, Jane sick_note.pdf",.pdf,100,False,False,2024-01-02 03:04:05.1234567\n'
+    '43,1,True,40,1,.\\Share,BMW_Invoice2024.pdf,.pdf,50,False,False,2024-01-02 03:04:05.1234567\n'
+    '44,1,True,40,1,.\\Share,BMW_Invoice2024.pdf:Zone.Identifier,,26,False,True,2024-01-02 03:04:05.1234567\n'
+    '45,2,False,40,1,.\\Share,old payslip.pdf,.pdf,70,False,False,2024-01-02 03:04:05.1234567\n')
+
+DIR = """ Volume in drive D is Data
+
+ Directory of D:\\Share\\Pay
+
+02/01/2024  09:15    <DIR>          .
+02/01/2024  09:15    <DIR>          ..
+02/01/2024  09:16         1,234,567 12 payslips \u00a3.xlsx
+02/01/2024  09:17                 5 notes.txt
+               2 File(s)      1,234,572 bytes
+"""
+
+
+class ReaderTests(_PiiTestBase):
+    def read(self, data: str | bytes, name: str = "in.dat", **kw):
+        path = Path(self._tmp.name) / name
+        path.write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
+        kind, rows = read_listing(path, **kw)
+        return kind, list(rows)
+
+    def files(self, rows):
+        return [(e.folder, e.name, e.size) for e in rows if e.name]
+
+    def test_mft(self):
+        kind, rows = self.read(MFT)
+        self.assertEqual(kind, "mft")
+        self.assertEqual(self.files(rows), [("Share\\HR", "Example, Jane sick_note.pdf", 100),
+                                            ("Share", "BMW_Invoice2024.pdf", 50)])
+        self.assertEqual(len(self.files(self.read(MFT, include_deleted=True)[1])), 3)
+
+    def test_powershell_csv_utf16(self):
+        text = '#TYPE Selected\r\n"FullName","Length","LastWriteTime"\r\n"D:\\Share\\a.txt","12","02/01/2024 09:00:00"\r\n'
+        kind, rows = self.read(text.encode("utf-16"))
+        self.assertEqual((kind, self.files(rows)), ("csv", [("D:\\Share", "a.txt", 12)]))
+
+    def test_semicolon_csv_with_folder_and_status(self):
+        kind, rows = self.read("Directory;Name;Size;Status\nX:\\A;b.pdf;1.024;Copied\n")
+        self.assertEqual(rows[0][:3] + (rows[0].status,), ("X:\\A", "b.pdf", 1024, "Copied"))
+
+    def test_dir_output_in_console_code_page(self):
+        for encoding in ("utf-8", "cp850"):
+            kind, rows = self.read(DIR.replace("\n", "\r\n").encode(encoding))
+            self.assertEqual(kind, "dir")
+            self.assertEqual(self.files(rows), [("D:\\Share\\Pay", "12 payslips \u00a3.xlsx", 1234567),
+                                                ("D:\\Share\\Pay", "notes.txt", 5)])
+
+    def test_text_list_works_out_folders(self):
+        kind, rows = self.read("/srv/share\n/srv/share/hr\n/srv/share/hr/cv.pdf\n")
+        self.assertEqual((kind, self.files(rows)), ("text", [("srv\\share\\hr", "cv.pdf", 0)]))
+
+    def test_json_export_and_powershell_json(self):
+        export = {"children": [{"name": "hr", "path": "hr", "is_dir": True, "size": 0, "children": [
+            {"name": "cv.pdf", "path": "hr/cv.pdf", "is_dir": False, "size": 9}]}]}
+        self.assertEqual(self.files(self.read(json.dumps(export))[1]), [("hr", "cv.pdf", 9)])
+        flat = [{"FullName": "D:\\hr\\cv.pdf", "Length": 9}]
+        self.assertEqual(self.files(self.read(json.dumps(flat))[1]), [("D:\\hr", "cv.pdf", 9)])
+
+    def test_zip_and_gzip(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("mft.csv", MFT)
+        self.assertEqual(self.read(buf.getvalue())[0], "mft")
+        self.assertEqual(self.read(gzip.compress(MFT.encode()))[0], "mft")
+
+    def test_bad_input_is_explained(self):
+        for text, hint in (("", "empty"), ("hello world\n", "format"), ("{oops", "JSON"),
+                           ("    Directory: D:\\\n\nMode                 LastWriteTime         Length Name\n", "CSV version"),
+                           ("D:\\\n\u251c\u2500\u2500\u2500HR\n", "tree")):
+            with self.assertRaisesRegex(ListingError, hint):
+                self.read(text)
+
+
+class MatchingTests(unittest.TestCase):
+    def test_split_words(self):
+        self.assertEqual(pii.split_words("Payslip_JAN2024"), ["payslip", "jan", "2024"])
+        self.assertEqual(pii.split_words("P45 driver's-V5C.p11d"), ["p45", "drivers", "v5c", "p11d"])
+
+    def test_uk_terms_and_joined_words(self):
+        patterns = [{**p, "id": i} for i, p in enumerate(pii.BUILTIN_PATTERNS)]
+        matcher = pii.Matcher(patterns)
+        def labels(text):
+            return {patterns[i]["label"] for i in matcher.find(text)}
+        self.assertIn("UK payroll forms", labels("P45_Example"))
+        self.assertIn("Pay, salaries and timesheets", labels("JanPayslips2024"))
+        self.assertIn("Pay, salaries and timesheets", labels("PaySlip"))
+        self.assertIn("Vehicle keeper records", labels("AB12CDE-V5C"))
+        self.assertEqual(labels("Vereinbarung"), set())
+        self.assertNotIn("Sickness and absence", labels("classic"))
+        for text in ("P60s 2024", "P11Ds", "CVs", "CV2024", "HR2023", "sicknote"):
+            self.assertTrue(labels(text), text)
+        for text in ("24 HR service", "CV joint"):
+            self.assertEqual(labels(text), set(), text)
+        self.assertFalse(pii.VRM.search("FY24 YTD"))
+        self.assertEqual(pii.split_ext("Rota 12.05.24"), ("Rota 12.05.24", ""))
+        self.assertEqual(pii.split_ext("a.b.PDF"), ("a.b", "pdf"))
+
+    def test_exceptions_and_folder_names(self):
+        patterns = [{**p, "id": i} for i, p in enumerate(pii.BUILTIN_PATTERNS)]
+        def rule(folder, name):
+            return listings.Classifier(patterns).classify(folder, name)[1]
+        self.assertEqual(rule("Pay", "Staff bonus.xlsx"), "Commission and bonus")
+        self.assertEqual(rule("Pay", "Bonus credit note 1.pdf"), "Supplier and ledger records")
+        self.assertNotEqual(rule("Bonus Rec", "bonus 12.pdf"), "Commission and bonus")  # inherited
+        self.assertEqual(rule("Company Credit Cards\\Credit card receipts", "a.pdf"), "Company card spending")
+        self.assertEqual(rule("Mgmt", "Accts v5.xlsx"), "")
+        self.assertEqual(rule("Paid\\EXAMPLE - AB12 CDE", "scan001.pdf"), "Folder named after a vehicle")
+        self.assertEqual(rule("Paid\\Jane Example", "scan001.pdf"), "Folder named after a person")
+        self.assertEqual(rule("Paid", "AB12CCJ.pdf"), "Vehicle registration in file name")
+
+    def test_people_and_identifiers(self):
+        self.assertEqual(names.person_in("Jane Example holiday form"), "Jane Example")
+        self.assertEqual(names.person_in("JANE_EXAMPLE"), "JANE EXAMPLE")
+        self.assertEqual(names.person_in("Mary O'Example cv"), "Mary O'Example")
+        self.assertEqual(names.person_in("Jane Thomas"), "Jane Thomas")
+        for text in ("April Statement", "James Motors invoice", "bank rec", "Mark Up"):
+            self.assertEqual(names.person_in(text), "", text)
+        found = {d[0] for d in names.DETECTORS if d[4]("QQ123456C")}
+        self.assertEqual(found, set())  # QQ is never issued
+        self.assertTrue(any(d[4]("AB 12 34 56 C") for d in names.DETECTORS if d[0].startswith("NI")))
+
+
+class StoreTests(_PiiTestBase):
+    def setUp(self):
+        super().setUp()
+        self.root = Path(self._tmp.name)
+        self.src = self.root / "mft.csv"
+        self.src.write_text(MFT, encoding="utf-8")
+        self.conn = get_db()
+        self.addCleanup(self.conn.close)
+
+    def tearDown(self):
+        self.conn.close()
+        super().tearDown()
+
+    def load(self, **kw):
+        return listings.import_listing(self.conn, self.src, "Test", **kw)["id"]
+
+    def test_import_sort_and_roll_up(self):
+        status = self.root / "status.csv"
+        status.write_text('Path,Status\n"share\\hr\\Example, Jane sick_note.pdf",Copied\n')
+        lid = self.load(status_csv=status, status_folders=[("Share", "Not reached")])
+        rows = {f["name"]: f for f in listings.files(self.conn, lid, {})["files"]}
+        sick = rows["Example, Jane sick_note.pdf"]
+        self.assertEqual((sick["status"], sick["severity"], sick["rule"], sick["evidence"]),
+                         (1, 3, "Sickness and absence", "name"))
+        self.assertIn("HR and staff files", sick["also"])
+        self.assertEqual((rows["BMW_Invoice2024.pdf"]["status"], rows["BMW_Invoice2024.pdf"]["severity"]), (3, 1))
+        top = listings.folders(self.conn, lid, {})["folders"]
+        self.assertEqual([(f["name"], f["files"], f["bytes"]) for f in top], [("Share", 2, 150)])
+        copied = listings.folders(self.conn, lid, {"status": "1,2"})["folders"]
+        self.assertEqual(copied[0]["files"], 1)
+        self.assertEqual(len(listings.files(self.conn, lid, {"q": "sick_"})["files"]), 1)
+        self.assertEqual(len(listings.files(self.conn, lid, {"q": "%"})["files"]), 0)
+
+    def test_replace_keeps_reviews_and_children_inherit(self):
+        lid = self.load()
+        with self.assertRaises(ListingError):
+            self.load()
+        listings.add_review(self.conn, lid, {"path": "Share", "decision": "personal_data", "reviewer": "A"})
+        lid = self.load(replace=True)
+        share = listings.folders(self.conn, lid, {})["folders"][0]
+        self.assertFalse(share["review"]["inherited"])
+        hr = listings.folders(self.conn, lid, {"parent": str(share["seq"])})["folders"][0]
+        self.assertTrue(hr["review"]["inherited"])
+        listings.add_review(self.conn, lid, {"path": "Share", "decision": "", "reviewer": "A"})
+        self.assertIsNone(listings.folders(self.conn, lid, {})["folders"][0]["review"])
+        self.assertEqual(len(listings.review_log(self.conn, lid)["reviews"]), 2)
+
+    def test_ticked_folders_limit_everything_but_the_tree(self):
+        self.src.write_text("Path,Size,Status\nA\\one.pdf,1,\nA\\B\\two.pdf,2,Copied\nA\\B\\C\\cv.pdf,4,\nD\\four.pdf,8,\n")
+        lid = self.load()
+        def names():
+            return sorted(f["name"] for f in listings.files(self.conn, lid, {})["files"])
+        def total():
+            return sum(s["bytes"] for s in listings.summary(self.conn, lid, {})["severities"])
+        listings.set_ticks(self.conn, lid, {"ticks": {"": False, "A\\B": True, "A\\B\\C": False}})
+        self.assertEqual((names(), total()), (["two.pdf"], 2))
+        tree = listings.folders(self.conn, lid, {})["folders"]
+        self.assertEqual([(f["name"], f["bytes"]) for f in tree], [("A", 7), ("D", 8)])
+        self.assertEqual(listings.hot_folders(self.conn, lid, {})["folders"], [])
+        text = b"".join(listings.export_csv(self.conn, lid, {})).decode("utf-8-sig")
+        self.assertEqual([r[0] for r in csv.reader(io.StringIO(text))], ["Folder", "A\\B"])
+        lid = self.load(replace=True)  # ticks survive a re-import
+        self.assertEqual(names(), ["two.pdf"])
+        listings.set_ticks(self.conn, lid, {"only_copied": True})
+        self.assertEqual(names(), ["one.pdf", "two.pdf"])
+        listings.set_ticks(self.conn, lid, {"ticks": {}})
+        self.assertEqual(total(), 15)
+        self.assertEqual(listings.set_ticks(self.conn, lid, {"ticks": {"a": False, "gone": False}}),
+                         {"ticks": {"A": False}})
+        self.assertEqual(names(), ["four.pdf"])
+        with self.assertRaises(ListingError):
+            listings.set_ticks(self.conn, lid, {"ticks": {"A": "yes"}})
+
+    def test_rescan_uses_current_patterns(self):
+        lid = self.load()
+        pii.create_pattern(self.conn, {"label": "Cars", "category": "X", "severity": "high", "score": 90,
+                                       "keywords": ["bmw"]})
+        listings.rescan_listing(self.conn, lid)
+        self.assertEqual(len(listings.files(self.conn, lid, {"rule": "Cars"})["files"]), 1)
+
+    def test_status_uses_closest_folder_and_root_files(self):
+        self.src.write_text("Path,Size\nroot.pdf,1\nA\\x.pdf,1\nA\\B\\y.pdf,1\n")
+        status = self.root / "s.csv"
+        status.write_text("Path,Status\nroot.pdf,Copied\n")
+        lid = self.load(status_csv=status, status_folders=[("A", "Copied"), ("A\\B", "Not reached")])
+        got = {f["name"]: f["status"] for f in listings.files(self.conn, lid, {})["files"]}
+        self.assertEqual(got, {"root.pdf": 1, "x.pdf": 1, "y.pdf": 3})
+
+    def test_folders_and_repeats_are_not_counted_as_files(self):
+        self.src.write_text("Mode,FullName,Length\nd-----,D:\\A,\nd-----,D:\\Empty,\n-a----,D:\\A\\x.pdf,1\n"
+                            "-a----,D:\\A\\x.pdf,1\n")
+        lid = self.load()
+        self.assertEqual(listings.get_listing(self.conn, lid)["file_count"], 1)
+
+    def test_damaged_file_is_explained(self):
+        self.src.write_bytes(gzip.compress(MFT.encode() * 50)[:-20])
+        with self.assertRaisesRegex(ListingError, "damaged"):
+            self.load()
+
+    def test_very_deep_path(self):
+        self.src.write_text("Path,Size\n" + "a\\" * 3000 + "cv.pdf,1\n")
+        lid = self.load()
+        self.assertEqual(listings.files(self.conn, lid, {})["files"][0]["severity"], 3)
+
+    def test_export_blocks_formulas(self):
+        self.src.write_text("Path,Size\nA\\=cmd(1).pdf,1\n")
+        lid = self.load()
+        text = b"".join(listings.export_csv(self.conn, lid, {"kind": "files"})).decode("utf-8-sig")
+        self.assertEqual(list(csv.reader(io.StringIO(text)))[1][1], "'=cmd(1).pdf")
+
+    def test_upgrade_refreshes_only_unedited_rules(self):
+        rows = {p["label"]: p for p in pii.list_patterns(self.conn)}
+        old = ["credit card", "old term"]
+        self.conn.execute("UPDATE pii_patterns SET keywords = ? WHERE label IN ('Credit card data', 'NDA / confidentiality')",
+                          (json.dumps(old),))
+        self.conn.execute("UPDATE pii_patterns SET updated_at = '2999' WHERE label = 'NDA / confidentiality'")
+        self.conn.execute("DELETE FROM schema_migrations WHERE id = 5")
+        pii.seed_builtin_patterns(self.conn)
+        now = {p["label"]: p["keywords"] for p in pii.list_patterns(self.conn)}
+        self.assertEqual(now["Credit card data"], rows["Credit card data"]["keywords"])
+        self.assertEqual(now["NDA / confidentiality"], old)
+
+    def test_upgrade_leaves_a_fully_edited_set_alone(self):
+        self.conn.execute("UPDATE pii_patterns SET keywords = '[\"mine\"]', updated_at = 'edit ' || id")
+        self.conn.execute("DELETE FROM schema_migrations WHERE id = 5")
+        pii.seed_builtin_patterns(self.conn)
+        self.assertEqual({tuple(p["keywords"]) for p in pii.list_patterns(self.conn)}, {("mine",)})
+
+    def test_old_database_gets_uk_terms_once(self):
+        self.conn.execute("DELETE FROM pii_patterns WHERE label = 'Pensions'")
+        self.conn.execute("DELETE FROM schema_migrations WHERE id = 5")
+        self.conn.commit()
+        pii.seed_builtin_patterns(self.conn)
+        def has():
+            return "Pensions" in {p["label"] for p in pii.list_patterns(self.conn)}
+        self.assertTrue(has())
+        self.conn.execute("DELETE FROM pii_patterns WHERE label = 'Pensions'")
+        self.conn.commit()
+        pii.seed_builtin_patterns(self.conn)
+        self.assertFalse(has())
+
+
+class HttpTests(_PiiTestBase):
+    def setUp(self):
+        super().setUp()
+        for target, value in (("TOKEN", "k3y"), ("DATA_DIR", config.DATA_DIR), ("UPDATES_DISABLED", True)):
+            patch = mock.patch.object(handlers, target, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch.object(handlers.FileBrowserHandler, "log_message", lambda *a: None)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), handlers.FileBrowserHandler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        super().tearDown()
+
+    def request(self, method, path, body=None, **headers):
+        c = http.client.HTTPConnection(*self.server.server_address, timeout=20)
+        c.request(method, path, body, {k.replace("_", "-"): v for k, v in headers.items()})
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r, data
+
+    def test_key_upload_and_cross_site(self):
+        self.assertEqual(self.request("GET", "/api/listings")[0].status, 401)
+        self.assertEqual(self.request("GET", "/review.html")[0].status, 401)
+        r, _ = self.request("GET", "//evil.example/review.html?token=k3y")
+        self.assertEqual((r.status, r.getheader("Location")), (303, "/evil.example/review.html"))  # stays on this host
+        r, _ = self.request("GET", "/review.html?token=k3y")
+        self.assertEqual((r.status, r.getheader("Location")), (303, "/review.html"))
+        cookie = r.getheader("Set-Cookie").split(";")[0]
+        r, data = self.request("POST", "/api/listings?name=Up&file=m.csv", MFT.encode(), Cookie=cookie)
+        self.assertEqual((r.status, json.loads(data)["files"]), (200, 2))
+        self.assertEqual(list(config.DATA_DIR.iterdir()), [])  # upload not kept
+        r, _ = self.request("POST", "/api/listings?name=No", b"x", Cookie=cookie, Sec_Fetch_Site="cross-site")
+        self.assertEqual(r.status, 403)
+        r, _ = self.request("POST", "/api/listings?name=No", b"x", Cookie=cookie, Sec_Fetch_Site="same-site")
+        self.assertEqual(r.status, 403)
+        r, data = self.request("POST", "/api/listings?name=Zip", b"PK\x03\x04broken", Cookie=cookie)
+        self.assertEqual((r.status, "error" in json.loads(data)), (400, True))
+        r, data = self.request("POST", "/api/listings?name=Bad", b"hello", Cookie=cookie)
+        self.assertEqual(r.status, 400)
+        self.assertEqual(self.request("POST", "/api/updates/apply", b"", Cookie=cookie)[0].status, 403)
+        lid = json.loads(self.request("GET", "/api/listings", Cookie=cookie)[1])["listings"][0]["id"]
+        for action in ("summary", "folders", "hot-folders", "files", "reviews", "export.csv?kind=folders"):
+            self.assertEqual(self.request("GET", f"/api/listing/{lid}/{action}", Cookie=cookie)[0].status, 200, action)
+        self.assertEqual(self.request("GET", "/api/listing/999/summary", Cookie=cookie)[0].status, 404)
+        self.assertEqual(self.request("GET", f"/api/listing/{lid}/files?limit=x", Cookie=cookie)[0].status, 400)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()
