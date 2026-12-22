@@ -1,0 +1,560 @@
+"use strict";
+// The file browser shared by the local page and docs/. Each page gives it a
+// ``source``: functions named folders, files, map, cells and hot that answer as
+// backend/listings.py does, plus tick(folder, on), tickAll(on) and ticked().
+// File and folder names are untrusted: they only reach the page through textContent.
+window.Explorer = (() => {
+  const V = window.Visuals, { el, icon, num, size, sum, plural, NAMES } = V;
+  const VIEWS = [["list", "List"], ["tiles", "Tiles"], ["bubbles", "Bubbles"], ["blocks", "Blocks"], ["dots", "Dots"], ["years", "Years"], ["types", "Types"]];
+  const HINTS = {
+    bubbles: "Each circle is a folder. Click one to go inside. Loose dots are files in this folder.",
+    blocks: "Folders run left to right. A taller block holds more. Click one to open it.",
+    years: "When files were last changed. Stronger colour means more files. Click a square to see them.",
+    types: "What the names suggest is in this folder and below. Click a type to see its files.",
+  };
+  const DECISIONS = { personal_data: "Personal data likely", no_personal_data: "No personal data expected", needs_content_check: "Needs a content check" };
+  const MATCHED = { name: "file name", folder: "folder name only", both: "file and folder name" };
+  const PAGE = 200, BRANCH = 250;
+  const NO_FILTERS = { q: "", severity: "", rule: "", year: "", evidence: "", direct: false };
+
+  function open(root, source, { left = [], right = [], say = () => {} } = {}) {
+    const key = "explorer" + Date.now() + Math.random();
+    let stack = [], pos = -1, turn = 0, here = null, chosen = null, view = "list", by = "files", group = "severity";
+    let sort = { by: "severity", desc: true }, reviewer = "", lastPicked = "";
+    let ticking = 0, stop = null;
+    const nodes = new Map(); // folder number -> its row in the tree
+    const guard = (fn) => async (...a) => {
+      try { say(""); return await fn(...a); } catch (e) { if (e.message !== "Stopped") say(e.message); }
+    };
+
+    // ------------------------------------------------------------- the frame
+
+    const round = (name, label, fn) => el("button", { type: "button", className: "round", ariaLabel: label, title: label, onclick: fn }, icon(name));
+    const back = round("back", "Back", () => history.back());
+    const forward = round("forward", "Forward", () => history.forward());
+    const up = round("up", "Up one folder", () => goUp());
+    const address = el("nav", { className: "address", ariaLabel: "Where you are" });
+    const search = el("input", { type: "search", spellcheck: false, autocomplete: "off", ariaLabel: "Search file and folder names" });
+    const searchBox = el("form", { className: "search", role: "search", onsubmit: (e) => { e.preventDefault(); find({ ...NO_FILTERS, q: search.value.trim() }); } }, icon("search"), search);
+    const views = el("div", { className: "views", role: "group", ariaLabel: "How to show this folder" });
+    for (const [id, name] of VIEWS) {
+      const b = el("button", { type: "button", onclick: () => { view = id; if (at().place !== "folder") go({ place: "folder", folder: at().folder }); else { paintViews(); guard(paintMain)(); } } }, icon(id), el("span", {}, name));
+      b.dataset.view = id;
+      views.append(b);
+      if (id === "tiles") views.append(el("span", { className: "rule", ariaHidden: "true" }));
+    }
+    const options = el("div", { className: "options" });
+    const banner = el("p", { className: "left-out", hidden: true }, el("span", {}, "Some folders are left out."), el("button", { type: "button", onclick: guard(async () => { await source.tickAll(true); await ticksChanged(); }) }, "Put them back"));
+    const quick = el("ul", { className: "quick" });
+    const tree = el("ul", { className: "tree" });
+    const treeTools = el("div", { className: "tree-tools" },
+      el("button", { type: "button", onclick: () => { for (const n of nodes.values()) if (n.f.seq) shut(n); } }, "Close all"),
+      el("button", { type: "button", onclick: guard(async () => { await source.tickAll(true); await ticksChanged(); }) }, "Tick all"),
+      el("button", { type: "button", onclick: guard(async () => { await source.tickAll(false); await ticksChanged(); }) }, "Untick all"),
+      source.onlyCopied ? el("button", { type: "button", onclick: guard(async () => { await source.onlyCopied(); await ticksChanged(); }) }, "Only folders with copied files") : "");
+    const side = el("nav", { className: "side", ariaLabel: "Folders" }, quick, el("h2", {}, "Folders"), el("p", { className: "small" }, "Click a folder to open it. Untick it to leave it out."), treeTools, tree);
+    const main = el("section", { className: "main", tabIndex: -1, ariaLabel: "Contents" });
+    const details = el("aside", { className: "details", ariaLabel: "Details" });
+    const status = el("footer", { className: "statusbar" });
+    const toggle = el("button", { type: "button", className: "side-toggle", ariaExpanded: "false", onclick: () => { toggle.ariaExpanded = String(app.classList.toggle("side-open")); } }, icon("list"), "Folders");
+    // Drag the edge of the folder pane to make it wider.
+    const edge = el("div", { className: "edge", title: "Drag to resize", ariaHidden: "true" });
+    edge.onpointerdown = (e) => { e.preventDefault(); edge.setPointerCapture(e.pointerId); };
+    edge.onpointermove = (e) => { if (edge.hasPointerCapture(e.pointerId)) app.style.setProperty("--side-width", Math.max(230, Math.min(innerWidth * 0.55, e.clientX - app.querySelector(".panes").getBoundingClientRect().left)) + "px"); };
+    const app = el("div", { className: "explorer" },
+      el("header", { className: "titlebar" }, ...left, el("span", { className: "gap" }), ...right),
+      el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox),
+      el("div", { className: "commands" }, views, options, banner),
+      el("div", { className: "panes" }, side, edge, main, details), status);
+    root.replaceChildren(app);
+
+    // ------------------------------------------------------------ moving about
+
+    const at = () => stack[pos] || { place: "folder", folder: 0 };
+    // Names stay in this tab's memory. The browser's own history only gets a number.
+    function go(next, replace) {
+      if (replace && pos >= 0) stack[pos] = next;
+      else { stack = stack.slice(0, pos + 1); stack.push(next); pos++; }
+      history[replace || !pos ? "replaceState" : "pushState"]({ key, pos }, "");
+      app.classList.remove("side-open");
+      toggle.ariaExpanded = "false";
+      return guard(show)(true);
+    }
+    const openFolder = (seq) => go({ place: "folder", folder: seq });
+    // From the main pane, go straight through folders that hold nothing but one folder.
+    const enter = (seq) => go({ place: "folder", folder: seq, through: true });
+    const find = (filters, folder = at().folder) => go({ place: "find", folder, filters: { ...NO_FILTERS, ...filters } });
+    const goUp = () => {
+      if (at().place !== "folder") return openFolder(at().folder);
+      const trail = here.trail;
+      if (trail.length > 1) openFolder(trail[trail.length - 2].seq);
+    };
+    const onPop = (e) => {
+      if (!app.isConnected || !here) return;
+      // An entry left by an earlier listing: make it ours, so Back and Forward keep working.
+      if (e.state?.key !== key) return history.replaceState({ key, pos }, "");
+      pos = e.state.pos;
+      guard(show)(true);
+    };
+    addEventListener("popstate", onPop);
+
+    async function show(moved) {
+      const mine = ++turn, top = main.scrollTop;
+      const timer = setTimeout(() => app.classList.add("busy"), 150);
+      try {
+        let next = await source.folders({ parent: at().folder });
+        while (at().through && !next.folder.direct && next.folders.length === 1) next = await source.folders({ parent: next.folders[0].seq });
+        if (mine !== turn) return;
+        at().folder = next.folder.seq;
+        here = next;
+        chosen = null;
+        paintBars();
+        await reveal(here.trail, moved && at().place === "folder");
+        if (mine !== turn) return;
+        paintDetails();
+        await repaint();
+        if (mine === turn) main.scrollTop = moved ? 0 : top;
+      } finally {
+        clearTimeout(timer);
+        if (mine === turn) app.classList.remove("busy");
+      }
+    }
+
+    // Draw the main pane again without losing the keyboard's place on the page.
+    async function repaint(then) {
+      const inside = app.contains(document.activeElement);
+      await paintMain();
+      if (inside && !app.contains(document.activeElement)) (then && main.querySelector(then) || main).focus({ preventScroll: true });
+    }
+    function paintBars() {
+      const place = at().place, f = here.folder, name = f.path ? f.name : "All files";
+      back.disabled = pos <= 0;
+      forward.disabled = pos >= stack.length - 1;
+      up.disabled = place === "folder" && here.trail.length < 2;
+      const parts = here.trail.map((t, i) => {
+        const last = i === here.trail.length - 1 && place === "folder";
+        const b = el("button", { type: "button", onclick: () => openFolder(t.seq) }, i ? "" : icon("drive"), i ? t.name : "All files");
+        if (last) b.setAttribute("aria-current", "page");
+        return el("span", {}, i ? icon("chevron") : "", b);
+      });
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log" }[place])));
+      address.replaceChildren(...parts);
+      address.scrollLeft = address.scrollWidth;
+      search.placeholder = "Search in " + name;
+      search.value = place === "find" ? at().filters.q : "";
+      paintViews();
+      banner.hidden = !source.ticked();
+      const quickItem = (label, picture, on, fn, figure) => {
+        const b = el("button", { type: "button", onclick: fn }, picture, el("span", {}, label), figure === undefined ? "" : el("b", {}, num(figure)));
+        if (on) b.setAttribute("aria-current", "page");
+        return el("li", {}, b);
+      };
+      const root = nodes.get(0)?.f, all = !root ? [] : root.state === "off" ? [0, 0] : root.counts, only = place === "find" && !at().folder && at().filters;
+      const dot = (s) => el("i", { className: "dot " + V.colour(s) });
+      quick.replaceChildren(
+        quickItem("High sensitivity files", dot(3), only && only.severity === 3, () => find({ severity: 3 }, 0), all[0]),
+        quickItem("Medium sensitivity files", dot(2), only && only.severity === 2, () => find({ severity: 2 }, 0), all[1]),
+        quickItem("Folders to check first", icon("flag"), place === "hot", () => go({ place: "hot", folder: 0, severity: 3 })),
+        ...(source.log ? [quickItem("Review log", icon("clock"), place === "log", () => go({ place: "log", folder: 0 }))] : []));
+      const total = sum(f.counts);
+      status.replaceChildren(el("span", {}, `${plural(here.folders.length, "folder")} and ${plural(f.direct, "file")} here. ${num(total)} with everything below.`), V.legend(f.counts, f.state === "off" ? null : (o) => find(o)));
+    }
+    function paintViews() {
+      for (const b of views.querySelectorAll("button")) b.ariaPressed = String(at().place === "folder" && b.dataset.view === view);
+    }
+
+    // --------------------------------------------------------------- the tree
+
+    // A folder in the tree. Clicking the name opens it here and in the main pane.
+    function treeNode(f) {
+      const n = { f, kids: el("ul", { hidden: true }), loaded: 0, all: null };
+      n.twist = el("button", { type: "button", className: "twist", tabIndex: -1 }, icon("chevron"));
+      n.twist.onclick = guard(() => n.kids.hidden ? unfold(n) : shut(n));
+      n.box = el("input", { type: "checkbox" });
+      n.box.onchange = guard(async () => { const on = n.box.checked; await source.tick(n.f, on); await ticksChanged(); });
+      n.art = el("span", { className: "art" });
+      n.count = el("span", { className: "count" });
+      n.name = el("button", { type: "button", className: "folder-name" }, n.art, el("span", {}, f.path ? f.name : "All files"), n.count);
+      n.name.onclick = guard(async () => {
+        if (at().place !== "folder" || at().folder !== f.seq) return openFolder(f.seq);
+        if (n.kids.hidden) await unfold(n);
+        else if (f.seq) shut(n);
+      });
+      n.name.onkeydown = guard(async (e) => {
+        if (e.key === "ArrowRight" && n.kids.hidden) await unfold(n);
+        else if (e.key === "ArrowLeft") { if (n.kids.hidden) n.item.parentNode.closest("li")?.querySelector(".folder-name")?.focus(); else shut(n); }
+        else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          const shown = [...tree.querySelectorAll(".folder-name")].filter((b) => b.offsetParent);
+          shown[shown.indexOf(n.name) + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+        } else return;
+        e.preventDefault();
+      });
+      n.row = el("div", { className: "row" }, n.twist, n.box, n.name);
+      n.name.tabIndex = n.box.tabIndex = -1;
+      n.row.addEventListener("focusin", () => tabStop(n));
+      n.item = el("li", {}, n.row, n.kids);
+      nodes.set(f.seq, n);
+      paintNode(n);
+      return n;
+    }
+    // Tab goes to one folder in the tree. The arrow keys move between folders.
+    function tabStop(n) {
+      if (stop) stop.name.tabIndex = stop.box.tabIndex = -1;
+      stop = n;
+      n.name.tabIndex = n.box.tabIndex = 0;
+    }
+    function paintNode(n) {
+      const f = n.f, label = f.path ? f.name : "All files", open = !n.kids.hidden;
+      n.twist.classList.toggle("none", !f.folders);
+      n.twist.disabled = !f.folders;
+      n.twist.ariaLabel = (open ? "Close " : "Open ") + label;
+      n.name.ariaExpanded = f.folders ? String(open) : null;
+      n.row.classList.toggle("open", open);
+      n.row.classList.toggle("off", f.state === "off");
+      n.box.checked = f.state !== "off";
+      n.box.indeterminate = f.state === "mixed";
+      n.box.ariaLabel = "Include " + label;
+      n.art.replaceChildren(f.path ? V.folderArt(f.counts) : icon("drive"));
+      n.count.textContent = f.counts[0] ? num(f.counts[0]) : "";
+      if (f.counts[0]) V.tip(n.count, plural(f.counts[0], "file") + " look highly sensitive", "in this folder and below");
+    }
+    async function unfold(n) {
+      if (!n.f.folders) return;
+      if (!n.all) { n.all = (await source.folders({ parent: n.f.seq })).folders; await more(n); }
+      n.kids.hidden = false;
+      paintNode(n);
+      // A folder with a single folder in it: open that too.
+      if (n.all.length === 1 && !n.f.direct) await unfold(nodes.get(n.all[0].seq));
+    }
+    function shut(n) { if (n.kids.contains(stop?.row)) tabStop(n); n.kids.hidden = true; paintNode(n); }
+    function more(n, least = 0) {
+      n.kids.querySelector(":scope > .more")?.remove();
+      const next = n.all.slice(n.loaded, Math.max(n.loaded + BRANCH, least));
+      n.kids.append(...next.map((f) => treeNode(f).item));
+      n.loaded += next.length;
+      const rest = n.all.length - n.loaded;
+      if (rest) n.kids.append(el("li", { className: "more" }, el("button", { type: "button", onclick: () => more(n) }, `Show ${num(Math.min(rest, BRANCH))} more folders`)));
+    }
+    // Open the tree down to the folder on show and mark it.
+    async function reveal(trail, inside) {
+      for (let i = 0; i < trail.length - 1; i++) {
+        const n = nodes.get(trail[i].seq);
+        if (!n) return;
+        if (n.kids.hidden) await unfold(n);
+        const place = n.all.findIndex((f) => f.seq === trail[i + 1].seq);
+        if (place >= n.loaded) more(n, place + 1);
+      }
+      tree.querySelector(".row.on")?.classList.remove("on");
+      const n = nodes.get(trail[trail.length - 1].seq);
+      if (!n) return;
+      if (inside && n.kids.hidden) await unfold(n);
+      n.row.classList.add("on");
+      tabStop(n);
+      const box = n.row.getBoundingClientRect(), pane = side.getBoundingClientRect();
+      if (box.top < pane.top + 40 || box.bottom > pane.bottom - 20) side.scrollTop += box.top - pane.top - pane.height / 3;
+    }
+    async function ticksChanged() {
+      const mine = ++ticking, seqs = [...nodes.keys()];
+      for (let i = 0; i < seqs.length; i += 500) {
+        const { folders } = await source.folders({ show: seqs.slice(i, i + 500) });
+        if (mine !== ticking) return; // a later tick is on its way
+        for (const f of folders) { const n = nodes.get(f.seq); if (n) { n.f = f; paintNode(n); } }
+      }
+      for (const n of nodes.values()) if (n.all) n.all = n.all.map((f) => nodes.get(f.seq)?.f || f);
+      await show();
+    }
+
+    // ----------------------------------------------------------- the main pane
+
+    async function paintMain() {
+      if (!here) return;
+      const mine = turn, now = at();
+      options.replaceChildren();
+      if (now.place === "find") return results(mine);
+      if (now.place === "hot") return hot(mine);
+      if (now.place === "log") return log(mine);
+      const box = el("div", { className: "view " + view }), parts = [box], f = here.folder;
+      if (f.state === "off") parts.unshift(el("p", { className: "notice" }, "This folder is left out of the totals. ", el("button", { type: "button", onclick: guard(async () => { await source.tick(f, true); await ticksChanged(); }) }, "Put it back")));
+      if (view === "list" || view === "tiles") {
+        main.replaceChildren(...parts);
+        return listing(box, mine);
+      }
+      const asked = view;
+      const pick = (o) => find(o);
+      if (view === "bubbles" || view === "blocks") {
+        options.append(V.choice("Size by", [["files", "By number of files"], ["bytes", "By size"]], by, (k) => { by = k; guard(paintMain)(); }));
+        const data = await source.map({ folder: now.folder, by });
+        if (mine !== turn || asked !== view) return;
+        main.replaceChildren(...parts);
+        if (!sum(data.node[by])) return box.append(el("p", { className: "empty" }, "Nothing to draw here."));
+        const draw = () => V[view](box, data, by, { open: enter, pick });
+        parts.unshift(el("p", { className: "hint" }, HINTS[view]));
+        main.replaceChildren(...parts);
+        draw();
+        return V.resized(box, () => { if (box.isConnected && asked === view) draw(); });
+      }
+      const { cells } = await source.cells({ folder: now.folder });
+      if (mine !== turn || asked !== view) return;
+      const hint = el("p", { className: "hint" }, HINTS[view] || "");
+      parts.unshift(hint);
+      main.replaceChildren(...parts);
+      if (!cells.length) return box.append(el("p", { className: "empty" }, "No files to show."));
+      if (view === "dots") {
+        const chart = V.dots(box, cells, pick, group);
+        hint.textContent = chart.each > 1 ? `Each dot stands for about ${num(chart.each)} files. Click one to see files like it.` : "Each dot is one file. Click one to see files like it.";
+        options.append(V.choice("Group the dots by", [["severity", "Sensitivity"], ["rule", "Type of data"], ["year", "Year"]], group, (k) => { group = k; chart.group(k); }));
+      } else if (view === "years") V.yearGrid(box, cells, pick);
+      else V.typeTable(box, cells, pick);
+    }
+
+    // One folder's own folders and files, like any file browser.
+    async function listing(box, mine) {
+      const f = here.folder, tiles = view === "tiles";
+      const way = sort.desc ? -1 : 1, compare = { severity: (a, b) => a.counts[0] - b.counts[0] || a.counts[1] - b.counts[1] || a.counts[2] - b.counts[2], size: (a, b) => a.bytes - b.bytes }[sort.by];
+      const folders = compare ? [...here.folders].sort((a, b) => way * compare(a, b)) : sort.desc ? [...here.folders].reverse() : here.folders;
+      const place = tiles ? box : el("tbody");
+      if (!tiles) box.append(el("table", { className: "files" }, el("thead", {}, el("tr", {}, ...headings())), place));
+      if (tiles) options.append(sorter());
+      const most = Math.max(1, ...folders.map((x) => sum(x.counts)));
+      const query = { folder: f.seq, direct: true, sort: sort.by, desc: sort.desc };
+      await fill(place, mine, folders, (x) => tiles ? folderTile(x) : folderRow(x, most), query, (x) => tiles ? fileTile(x) : fileRow(x), tiles ? 0 : 4);
+      if (mine === turn && !place.childElementCount) box.replaceChildren(el("p", { className: "empty" }, "This folder is empty."));
+    }
+    // Add rows a page at a time, and the next page when the end comes into view.
+    async function fill(place, mine, folders, folderItem, query, fileItem, columns) {
+      let shown = 0, offset = 0, rest = true, busy = false;
+      const button = el("button", { type: "button" }, "Show more");
+      const last = columns ? el("tr", { className: "more" }, el("td", { colSpan: columns }, button)) : el("div", { className: "more" }, button);
+      async function next() {
+        if (busy) return;
+        busy = true;
+        try {
+          last.remove();
+          if (shown < folders.length) {
+            place.append(...folders.slice(shown, shown + PAGE).map(folderItem));
+            shown = Math.min(folders.length, shown + PAGE);
+          }
+          if (shown >= folders.length && rest) {
+            const data = await source.files({ ...NO_FILTERS, ...query, offset, limit: PAGE });
+            if (mine !== turn) return;
+            place.append(...data.files.map(fileItem));
+            offset += data.files.length;
+            rest = data.has_more;
+          }
+          if (shown < folders.length || rest) { place.append(last); watch.observe(last); }
+        } catch (e) {
+          if (mine === turn) place.append(last); // so it can be tried again
+          throw e;
+        } finally { busy = false; }
+      }
+      const watch = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting) && last.isConnected) { watch.unobserve(last); guard(next)(); } }, { root: main, rootMargin: "300px" });
+      button.onclick = guard(next);
+      await next();
+      return () => offset;
+    }
+
+    function heading(label, by, desc, cls = "") {
+      const on = sort.by === by, th = el("th", { scope: "col", className: cls });
+      if (on) th.setAttribute("aria-sort", sort.desc ? "descending" : "ascending");
+      th.append(el("button", { type: "button", onclick: () => { sort = { by, desc: on ? !sort.desc : desc }; guard(repaint)("th[aria-sort] button"); } }, label, el("i", { className: "arrow", ariaHidden: "true" }, on ? sort.desc ? "\u25BC" : "\u25B2" : "")));
+      return th;
+    }
+    const headings = () => [heading("Name", "name", false), heading("Sensitivity", "severity", true, "sens"), heading("Size", "size", true, "n"), heading("Modified", "modified", true, "late")];
+    function sorter() {
+      const pick = el("select", { onchange: () => { sort = { by: pick.value, desc: pick.value !== "name" }; guard(paintMain)(); } },
+        ...[["severity", "Most sensitive first"], ["name", "Name"], ["size", "Largest first"], ["modified", "Newest first"]].map(([v, t]) => el("option", { value: v }, t)));
+      pick.value = sort.by;
+      return el("label", { className: "inline" }, "Sort ", pick);
+    }
+    const pill = (s) => el("span", { className: "pill" }, el("i", { className: "dot " + V.colour(s) }), NAMES[s]);
+    const verdict = (r) => r ? el("span", { className: "verdict" }, icon("tick"), DECISIONS[r.decision]) : "";
+    const ending = (path) => { const parts = path.split("\\"); return parts.length > 3 ? "\u2026\\" + parts.slice(-2).join("\\") : path || "(top level)"; };
+    const day = (d) => (d || "").replace("T", " ").slice(0, 16);
+
+    // Click a name to open it. Click elsewhere on the row for details, double click to open.
+    function selectable(node, thing, enter) {
+      node.addEventListener("click", (e) => { if (e.detail < 2) choose(node, thing); });
+      if (enter) node.addEventListener("dblclick", () => { if (node.isConnected) enter(); });
+      return node;
+    }
+    function choose(node, thing) {
+      main.querySelector(".chosen")?.classList.remove("chosen");
+      node.classList.add("chosen");
+      chosen = thing;
+      paintDetails();
+    }
+    const enterFolder = (f) => (e) => { e.stopPropagation(); if (e.detail < 2) enter(f.seq); };
+    function folderRow(f, most) {
+      const row = el("tr", { className: "is-folder" + (f.state === "off" ? " off" : "") },
+        el("td", {}, el("div", { className: "cell" }, V.folderArt(f.counts), el("span", {}, el("button", { type: "button", className: "name", onclick: enterFolder(f) }, f.name), f.review ? verdict(f.review) : ""))),
+        el("td", {}, V.bar(f.counts, Math.sqrt(sum(f.counts) / most)), el("small", {}, f.state === "off" ? el("b", {}, "Left out. ") : "", f.counts[0] ? el("b", {}, num(f.counts[0]) + " high") : "", f.counts[0] && f.counts[1] ? ", " : "", f.counts[1] ? num(f.counts[1]) + " medium" : "")),
+        el("td", { className: "n" }, size(f.bytes), el("small", {}, plural(sum(f.counts), "file"))),
+        el("td", { className: "late go-in" }, el("button", { type: "button", className: "enter", tabIndex: -1, onclick: enterFolder(f) }, "Open", icon("chevron"))));
+      return selectable(row, { folder: f }, () => enter(f.seq));
+    }
+    function fileRow(f, withFolder) {
+      return selectable(el("tr", { className: "is-file" + (!withFolder && here.folder.state === "off" ? " off" : "") },
+        el("td", {}, el("div", { className: "cell" }, V.fileArt(f.name, f.severity), el("span", {}, el("button", { type: "button", className: "name" }, f.name), withFolder ? el("small", { title: f.folder }, ending(f.folder)) : ""))),
+        el("td", {}, pill(f.severity), el("small", {}, f.rule || "")), el("td", { className: "n" }, size(f.size)), el("td", { className: "late" }, day(f.modified).split(" ")[0])), { file: f });
+    }
+    function folderTile(f) {
+      const b = el("button", { type: "button", className: "tile" + (f.state === "off" ? " off" : ""), onclick: enterFolder(f) }, V.folderArt(f.counts), el("span", { className: "tile-name" }, f.name),
+        el("small", {}, f.state === "off" ? "Left out" : f.counts[0] ? el("b", {}, num(f.counts[0]) + " high") : num(sum(f.counts)) + " files"), V.bar(f.counts));
+      return V.tip(b, f.name, plural(sum(f.counts), "file") + ", " + size(f.bytes), "Click to open");
+    }
+    function fileTile(f) {
+      const b = el("button", { type: "button", className: "tile" }, V.fileArt(f.name, f.severity), el("span", { className: "tile-name" }, f.name), el("small", {}, f.rule || NAMES[f.severity]));
+      b.onclick = () => choose(b, { file: f });
+      return b;
+    }
+
+    // Files from this folder and below, with filters.
+    async function results(mine) {
+      const now = at(), f = now.filters, { cells } = await source.cells({ folder: now.folder });
+      if (mine !== turn) return;
+      const change = (o) => go({ ...now, filters: { ...f, ...o } }, true);
+      const pick = (label, name, list) => {
+        const s = el("select", { name, onchange: () => { lastPicked = name; change({ [name]: name === "severity" && s.value !== "" ? Number(s.value) : s.value }); } }, el("option", { value: "" }, "Any"), ...list.map(([v, t]) => el("option", { value: v }, t)));
+        s.value = String(f[name]);
+        return el("label", { className: f[name] === "" ? "" : "set" }, label, s);
+      };
+      const rules = [...new Set(cells.filter((c) => c[2]).map((c) => c[2]))].sort(), years = [...new Set(cells.map((c) => c[0]))].filter(Boolean).sort().reverse();
+      const place = el("tbody"), where = here.folder.path ? here.folder.name : "all files", total = el("span", { role: "status" });
+      const known = f.q || f.evidence || f.direct ? null : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
+      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.rule, f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
+      main.replaceChildren(
+        el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
+        el("p", { className: "small" }, f.direct ? "Directly in " : "In ", el("b", {}, where), f.direct ? ". " : " and everything below. ",
+          now.folder ? el("button", { type: "button", className: "link", onclick: () => go({ ...now, folder: 0, filters: { ...f, direct: false } }) }, "Look in all files") : ""),
+        el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
+          pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]])),
+        el("table", { className: "files found" }, el("thead", {}, el("tr", {}, ...headings())), place));
+      main.querySelector(`select[name="${lastPicked}"]`)?.focus();
+      lastPicked = "";
+      const got = await fill(place, mine, [], null, { ...f, folder: now.folder, sort: sort.by, desc: sort.desc }, (x) => fileRow(x, true), 4);
+      if (mine !== turn) return;
+      total.textContent = known !== null ? plural(known, "file") : place.querySelector(".more") ? "First " + num(got()) + " shown. Scroll for more." : plural(got(), "file");
+      if (!got()) place.append(el("tr", {}, el("td", { colSpan: 4, className: "empty" }, "No files match.")));
+    }
+
+    async function hot(mine) {
+      const now = at(), { folders } = await source.hot({ folder: 0, severity: now.severity });
+      if (mine !== turn) return;
+      options.append(V.choice("Sensitivity", [[3, "High"], [2, "Medium"], [1, "Low"], [0, "Not sorted"]], now.severity, (k) => go({ ...now, severity: k }, true)));
+      const most = Math.max(1, ...folders.map((f) => f.files));
+      main.replaceChildren(el("div", { className: "results-top" }, el("h2", {}, "Folders to check first")), el("p", { className: "small" }, "Folders with the most of these files directly inside them."),
+        folders.length ? el("ol", { className: "ranks" }, ...folders.map((f) => {
+          const cut = f.path.lastIndexOf("\\"), fill = el("i", { className: "fill " + V.colour(now.severity) });
+          fill.style.width = f.files / most * 100 + "%";
+          return el("li", {}, el("button", { type: "button", onclick: () => openFolder(f.seq) }, V.folderArt(V.LEVELS.map((s) => s === now.severity ? 1 : 0)),
+            el("span", { className: "rank-name" }, el("b", {}, f.path.slice(cut + 1) || "All files"), el("small", { title: f.path }, cut > 0 ? ending(f.path.slice(0, cut)) : ""), el("small", {}, f.rules.join(" \u00b7 ")), verdict(f.review)),
+            el("span", { className: "rank-bar" }, el("b", {}, num(f.files)), el("span", { className: "track" }, fill))));
+        })) : el("p", { className: "empty" }, "No folders to show."));
+    }
+
+    async function log(mine) {
+      const { reviews } = await source.log();
+      if (mine !== turn) return;
+      main.replaceChildren(el("div", { className: "results-top" }, el("h2", {}, "Review log")), reviews.length
+        ? el("table", { className: "files log" }, el("thead", {}, el("tr", {}, ...["Folder", "Decision", "Note", "Reviewer", "Time (UTC)"].map((t) => el("th", { scope: "col" }, t)))),
+          el("tbody", {}, ...reviews.map((r) => el("tr", {}, el("td", { title: r.path }, r.path ? ending(r.path) : "All files"), el("td", {}, DECISIONS[r.decision] || "Cleared"), el("td", {}, r.note), el("td", {}, r.reviewer), el("td", {}, r.reviewed_at.replace("T", " ").slice(0, 16))))))
+        : el("p", { className: "empty" }, "No folders have been reviewed yet. Open a folder and use the panel on the right."));
+    }
+
+    // -------------------------------------------------------- the details pane
+
+    function paintDetails() {
+      if (chosen?.file) return fileDetails(chosen.file);
+      folderDetails(chosen?.folder || here.folder, !!chosen);
+    }
+    function fileDetails(f) {
+      const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [];
+      details.replaceChildren(el("div", { className: "big-art" }, V.fileArt(f.name, f.severity)), el("h2", {}, f.name), pill(f.severity),
+        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)),
+          ...line("Last changed", day(f.modified)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
+        at().place === "find" ? el("button", { type: "button", onclick: () => openFolder(f.folder_seq) }, "Go to its folder") : "",
+        el("p", { className: "small" }, "Judged from the names only. The file has not been opened."));
+    }
+    function folderDetails(f, inside) {
+      const total = sum(f.counts), high = f.counts[0], pick = f.state === "off" ? null : (o) => find(o, f.seq), types = el("div");
+      const include = el("input", { type: "checkbox", role: "switch", checked: f.state !== "off" });
+      include.indeterminate = f.state === "mixed";
+      include.onchange = guard(async () => { await source.tick(f, include.checked); await ticksChanged(); });
+      details.replaceChildren(
+        el("div", { className: "big-art" }, V.folderArt(f.counts)), el("h2", {}, f.path ? f.name : "All files"),
+        f.path.includes("\\") ? el("p", { className: "small path" }, f.path) : "",
+        inside ? el("button", { type: "button", className: "main-button", onclick: () => enter(f.seq) }, "Open this folder") : "",
+        el("p", { className: "hero" }, el("b", {}, num(high)), el("span", {}, (high === 1 ? "file looks" : "files look") + " highly sensitive" + (!high ? "" : high === total ? ", which is all of them" : total < high * 1.5 ? ", which is most of them" : ", about 1 in " + num(Math.round(total / high))))),
+        V.splitBar(f.counts, pick), el("p", { className: "small" }, plural(total, "file") + ", " + size(f.bytes)),
+        types,
+        el("label", { className: "switch" }, include, el("span", {}, "Count this folder", el("small", {}, "Totals, charts and downloads"))),
+        source.review ? reviewForm(f) : "");
+      if (f.state === "off" || !total) return;
+      guard(async () => {
+        const { cells } = await source.cells({ folder: f.seq });
+        const found = new Map();
+        for (const c of cells) if (c[2] && c[1] > 0) { const t = found.get(c[2] + c[1]) || { rule: c[2], severity: c[1], files: 0 }; t.files += c[3]; found.set(c[2] + c[1], t); }
+        const top = [...found.values()].sort((a, b) => b.severity - a.severity || b.files - a.files).slice(0, 6), most = Math.max(...top.map((t) => t.files));
+        if (!top.length || !types.isConnected) return;
+        types.replaceChildren(el("h3", {}, "Most sensitive types"), el("ul", { className: "top-types" }, ...top.map((t) => {
+          const fill = el("i", { className: "fill " + V.colour(t.severity) });
+          fill.style.width = Math.max(1, t.files / most * 100) + "%";
+          return el("li", {}, el("button", { type: "button", onclick: () => pick({ rule: t.rule, severity: t.severity }) }, el("span", {}, t.rule), el("b", {}, num(t.files)), el("span", { className: "track" }, fill)));
+        })));
+      })();
+    }
+    function reviewForm(f) {
+      const own = f.review && !f.review.inherited ? f.review : null, saved = el("p", { className: "small", role: "status" });
+      const decision = el("select", {}, el("option", { value: "" }, "No decision"), ...Object.entries(DECISIONS).map(([v, t]) => el("option", { value: v }, t)));
+      const who = el("input", { value: reviewer, maxLength: 100, spellcheck: false }), note = el("textarea", { rows: 3, maxLength: 2000, spellcheck: false, value: own ? own.note : "" });
+      if (own) decision.value = own.decision;
+      return el("form", { className: "review", onsubmit: guard(async (e) => {
+        e.preventDefault();
+        await source.review({ path: f.path, decision: decision.value, reviewer: who.value, note: note.value });
+        reviewer = who.value;
+        f.review = decision.value ? { decision: decision.value, note: note.value, inherited: false } : null;
+        saved.textContent = "Saved. Folders below follow this unless they have their own decision.";
+      }) }, el("h3", {}, "Your decision"), f.review?.inherited ? el("p", { className: "small" }, "From a folder above: " + DECISIONS[f.review.decision]) : "",
+      el("label", {}, "Decision", decision), el("label", {}, "Reviewer", who), el("label", {}, "Note", note), el("button", { className: "main-button" }, "Save"), saved);
+    }
+
+    // ----------------------------------------------------------------- start
+
+    async function plant() {
+      nodes.clear();
+      stop = null;
+      const { folder: root } = await source.folders({ parent: 0 });
+      const top = treeNode(root);
+      tree.replaceChildren(top.item);
+      tabStop(top);
+      await unfold(top);
+      return top;
+    }
+    // Start at the first folder that has more than one thing in it.
+    guard(async () => {
+      let n = await plant();
+      while (!n.f.direct && n.all?.length === 1) n = nodes.get(n.all[0].seq);
+      await openFolder(n.f.seq);
+    })();
+    return {
+      // The numbers have changed, such as the status filter: read them again and stay here.
+      refresh: () => guard(async () => { await plant(); await show(true); })(),
+      // The files on show, for the download.
+      filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
+      close: () => { removeEventListener("popstate", onPop); root.replaceChildren(); },
+    };
+  }
+
+  // A button that drops down a list of actions.
+  function menu(label, picture, items) {
+    const list = el("div", { className: "menu-list" }), box = el("details", { className: "menu" }, el("summary", {}, icon(picture), el("span", {}, label)), list);
+    list.append(...items.filter(Boolean).map(([text, act, note]) => {
+      const inside = [el("span", {}, text), note ? el("small", {}, note) : ""];
+      return typeof act === "string" ? el("a", { href: act }, ...inside) : el("button", { type: "button", onclick: () => { box.open = false; act(); } }, ...inside);
+    }));
+    document.addEventListener("click", (e) => { if (!box.contains(e.target)) box.open = false; });
+    box.addEventListener("keydown", (e) => { if (e.key === "Escape") { box.open = false; box.querySelector("summary").focus(); } });
+    return box;
+  }
+  return { open, menu };
+})();

@@ -25,6 +25,18 @@ Open <http://127.0.0.1:8000/review.html> to work with a full file server listing
 It is built for millions of files and shows, by folder, what kind of data the
 file and folder names point to.
 
+It works like the file browser on your computer: folders on the left, what is
+inside in the middle, details on the right. The same folder can be shown as a
+list, tiles, or one of these:
+
+| View | Shows |
+| ---- | ----- |
+| Bubbles | Folders inside folders, coloured by sensitivity |
+| Blocks | Folders left to right; a taller block holds more |
+| Dots | Every dot is a group of files; regroup by sensitivity, type or year |
+| Years | When each type of data was last changed |
+| Types | Each likely type of data, with counts and sizes |
+
 It reads any of these, zipped or not, and works out which one it has been given:
 
 | Source | How to make it |
@@ -35,7 +47,7 @@ It reads any of these, zipped or not, and works out which one it has been given:
 | Text list of paths | `dir "D:\Share" /s /b /a-d > listing.txt` or `find /srv/share -type f` |
 | JSON | the export format below, or PowerShell `ConvertTo-Json` |
 
-The page has copy buttons for these commands under **Import a listing**. Large
+The import page has these commands with copy buttons. Large
 files import faster from the command line:
 
 ```bash
@@ -48,7 +60,7 @@ Statuses are `Copied`, `Probably copied` and `Not reached`.
 
 ### Choosing folders
 
-The folder tree works like a file browser with tick boxes. Untick a folder to
+Each folder in the tree has a tick box. Untick a folder to
 leave it, and everything below it, out of every total, list and download. You
 can tick any subfolder back on. The choice is saved with the listing. If some
 files are marked as copied, **Only folders with copied files** ticks those for

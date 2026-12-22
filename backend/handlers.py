@@ -31,6 +31,11 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB_DIR), **kwargs)
 
+    def end_headers(self) -> None:
+        # Keep file names out of the browser's cache, and show updates at once.
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
     def log_message(self, format, *args):
         # Default http.server logging writes each request to stderr. Kept on
         # so deployments behind a reverse proxy / systemd can capture access
@@ -235,6 +240,8 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
         "summary": listings_mod.summary,
         "folders": listings_mod.folders,
         "hot-folders": listings_mod.hot_folders,
+        "map": listings_mod.folder_map,
+        "cells": listings_mod.cells,
         "files": listings_mod.files,
     }
 

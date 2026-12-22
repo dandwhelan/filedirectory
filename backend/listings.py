@@ -298,6 +298,7 @@ def rescan_listing(conn: sqlite3.Connection, listing_id: int) -> dict:
     except BaseException:
         conn.rollback()
         raise
+    _forget()
     return {"id": listing_id, "files": len(rows)}
 
 
@@ -306,6 +307,7 @@ def _delete_rows(conn: sqlite3.Connection, listing_id: int) -> None:
     for table in ("listing_cells", "listing_files", "listing_folders"):
         conn.execute(f"DELETE FROM {table} WHERE listing_id = ?", (listing_id,))
     conn.execute("DELETE FROM listings WHERE id = ?", (listing_id,))
+    _forget()
 
 
 # ---------------------------------------------------------------------------
@@ -396,30 +398,116 @@ def _fold(rows: Iterable[sqlite3.Row]) -> dict[int, dict]:
     return out
 
 
-def folders(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
-    """Child folders of one folder, with totals for everything below each.
+def _folder_range(conn: sqlite3.Connection, listing_id: int, params: dict, column: str) -> tuple[str, list]:
+    """SQL for "in this folder or below it", or nothing for the whole listing."""
+    if not int(params.get("folder") or 0):
+        return "", []
+    row = conn.execute("SELECT seq, end_seq FROM listing_folders WHERE listing_id = ? AND seq = ?",
+                       (listing_id, int(params["folder"]))).fetchone()
+    if not row:
+        raise LookupError("Folder not found")
+    return f" AND {column} BETWEEN ? AND ?", [row["seq"], row["end_seq"]]
 
-    Unticked folders are included, because this is where they are ticked again.
+
+class _Tree:
+    """Every folder in a listing with its totals, everything below it included.
+
+    ``on`` and ``off`` hold the ticked and unticked files. Each entry is ten
+    numbers: files, then bytes, both in SEVERITIES order.
+    """
+
+    def __init__(self, conn: sqlite3.Connection, listing_id: int, where: str, args: list):
+        self.rows = {r[0]: r[1:] for r in conn.execute(
+            "SELECT seq, parent_seq, name, path, ticked FROM listing_folders WHERE listing_id = ? ORDER BY seq", (listing_id,))}
+        self.on: dict[int, list[int]] = {}
+        self.off: dict[int, list[int]] = {}
+        self.own: dict[int, list[int]] = {}
+        for seq, ticked, severity, count, size in conn.execute(
+            f"""SELECT c.folder_seq, d.ticked, c.severity, SUM(c.files), SUM(c.bytes)
+                FROM listing_cells c JOIN listing_folders d ON d.listing_id = c.listing_id AND d.seq = c.folder_seq
+                WHERE c.listing_id = ?{where} GROUP BY 1, 3""", [listing_id, *args]):
+            for into in (self.own, self.on if ticked else self.off):
+                cell = into.setdefault(seq, [0] * 10)
+                cell[3 - severity] += count
+                cell[8 - severity] += size
+        self.children: dict[int, list[int]] = defaultdict(list)
+        for seq in sorted(self.rows, reverse=True):  # a folder always comes after its parent
+            parent = self.rows[seq][0]
+            if parent is None:
+                continue
+            for side in (self.on, self.off):
+                if seq in side:
+                    _add(side.setdefault(parent, [0] * 10), side[seq])
+            if seq in self.on or seq in self.off:
+                self.children[parent].append(seq)
+        for seqs in self.children.values():
+            seqs.reverse()
+
+
+def _add(into: list[int], extra: list[int]) -> None:
+    for i, value in enumerate(extra):
+        into[i] += value
+
+
+_trees: dict[tuple, _Tree] = {}
+_cells_cache: dict[tuple, list] = {}
+
+
+def _forget() -> None:
+    """Drop the kept totals after files or rules change."""
+    _trees.clear()
+    _cells_cache.clear()
+
+
+def _version(conn: sqlite3.Connection, listing: dict) -> tuple:
+    """Changes whenever the listing's files, rules or ticks do."""
+    return (conn.execute("PRAGMA database_list").fetchone()[2], listing["id"], listing["imported_at"], listing["scanned_at"],
+            tuple(sorted(get_ticks(conn, listing["name"]).items())))
+
+
+def _tree(conn: sqlite3.Connection, listing: dict, params: dict) -> _Tree:
+    """The tree for this listing, status filter and set of ticks. The last two are kept."""
+    where, args = _status_sql(params)
+    key = (_version(conn, listing), where, tuple(args))
+    tree = _trees.get(key) or _Tree(conn, listing["id"], where, args)
+    _trees.pop(key, None)
+    _trees[key] = tree
+    for old in list(_trees)[:-2]:
+        _trees.pop(old, None)
+    return tree
+
+
+def folders(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
+    """One folder, the folders above it and the folders directly inside it.
+
+    ``counts`` (in SEVERITIES order) and ``bytes`` cover the ticked files at or
+    below a folder. A folder with nothing ticked has state "off" and shows what
+    ticking it would bring back. ``show`` asks for a list of folders instead.
     """
     listing = get_listing(conn, listing_id)
-    parent = int(params.get("parent") or 0)
-    where, args = _status_sql(params)
-    totals = _fold(conn.execute(
-        f"""SELECT k.seq, c.severity, SUM(c.files), SUM(c.bytes)
-            FROM listing_folders k JOIN listing_cells c
-              ON c.listing_id = k.listing_id AND c.folder_seq BETWEEN k.seq AND k.end_seq
-            WHERE k.listing_id = ? AND k.parent_seq = ?{where}
-            GROUP BY 1, 2""", [listing_id, parent, *args]))
+    tree = _tree(conn, listing, params)
     reviews = _latest_reviews(conn, listing["name"])
-    out = []
-    for r in conn.execute(
-        """SELECT seq, end_seq, name, path FROM listing_folders
-           WHERE listing_id = ? AND parent_seq = ? ORDER BY seq""", (listing_id, parent)):
-        if r["seq"] in totals:
-            out.append({"seq": r["seq"], "name": r["name"], "path": r["path"],
-                        "has_children": r["end_seq"] > r["seq"],
-                        "review": _review_for(reviews, r["path"]), **totals[r["seq"]]})
-    return {"folders": out}
+
+    def describe(seq: int) -> dict:
+        _, name, path, _ = tree.rows[seq]
+        on, off = tree.on.get(seq), tree.off.get(seq)
+        total = on or off or [0] * 10
+        return {"seq": seq, "name": name, "path": path, "counts": total[:5], "bytes": sum(total[5:]),
+                "state": "mixed" if on and off else "off" if off else "on",
+                "direct": sum(tree.own.get(seq, ())[:5]), "folders": len(tree.children.get(seq, ())),
+                "review": _review_for(reviews, path)}
+
+    if params.get("show"):
+        return {"folders": [describe(s) for s in _numbers(params["show"], tree.rows)]}
+    parent = int(params.get("parent") or 0)
+    if parent not in tree.rows:
+        raise LookupError("Folder not found")
+    trail, at = [], parent
+    while at is not None:
+        up, name, path, _ = tree.rows[at]
+        trail.append({"seq": at, "name": name, "path": path})
+        at = up
+    return {"trail": trail[::-1], "folder": describe(parent), "folders": [describe(s) for s in tree.children.get(parent, ())]}
 
 
 # ---------------------------------------------------------------------------
@@ -497,15 +585,104 @@ def hot_folders(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict
     if rule:
         where += " AND rule = ?"
         args.append(rule)
+    inside, more = _folder_range(conn, listing_id, params, "f.folder_seq")
+    where, args = where + inside, [*args, *more]
     reviews = _latest_reviews(conn, listing["name"])
     rows = conn.execute(
         f"""SELECT f.folder_seq AS seq, d.path, COUNT(*) AS files, SUM(f.size) AS bytes,
-                   SUM(f.evidence != 'folder') AS by_name, GROUP_CONCAT(DISTINCT f.rule) AS rules
+                   SUM(f.evidence != 'folder') AS by_name
             FROM listing_files f JOIN listing_folders d
               ON d.listing_id = f.listing_id AND d.seq = f.folder_seq AND d.ticked = 1
             WHERE f.listing_id = ? AND f.severity = ?{where}
-            GROUP BY f.folder_seq ORDER BY files DESC LIMIT 200""", [listing_id, severity, *args])
-    return {"folders": [{**dict(r), "review": _review_for(reviews, r["path"])} for r in rows]}
+            GROUP BY f.folder_seq ORDER BY files DESC, seq LIMIT 200""", [listing_id, severity, *args]).fetchall()
+    rules = defaultdict(list)  # most files first
+    status, values = _status_sql(params)
+    for seq, label in conn.execute(
+        f"""SELECT folder_seq, rule FROM listing_cells
+            WHERE listing_id = ? AND severity = ? AND rule != ''{status}
+              AND folder_seq IN ({','.join('?' * len(rows))})
+            GROUP BY 1, 2 ORDER BY SUM(files) DESC, rule""", [listing_id, severity, *values, *(r["seq"] for r in rows)]):
+        rules[seq].append(label)
+    return {"folders": [{**dict(r), "rules": rules[r["seq"]], "review": _review_for(reviews, r["path"])} for r in rows]}
+
+
+# ---------------------------------------------------------------------------
+# Numbers behind the charts
+# ---------------------------------------------------------------------------
+
+_MAP_LEVELS = 4
+_MAP_CHILDREN = 24      # most folders drawn inside one folder
+_MAP_SMALLEST = 0.004   # folders under this share of the view are grouped
+
+
+def folder_map(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
+    """Ticked totals nested below one folder, trimmed to what can be drawn.
+
+    ``files`` and ``bytes`` are lists in SEVERITIES order. ``own`` is the files
+    directly inside a folder and ``more`` groups the subfolders too small to draw.
+    """
+    tree = _tree(conn, get_listing(conn, listing_id), params)
+    by = slice(5, 10) if params.get("by") == "bytes" else slice(0, 5)
+    focus = int(params.get("folder") or 0)
+    if focus not in tree.rows:
+        raise LookupError("Folder not found")
+    blank = [0] * 10
+    smallest = sum(tree.on.get(focus, blank)[by]) * _MAP_SMALLEST
+
+    def node(seq: int, level: int) -> dict:
+        total, own = tree.on.get(seq, blank), tree.own.get(seq) if tree.rows[seq][3] else None
+        inside = [s for s in tree.children.get(seq, ()) if s in tree.on]
+        out = {"seq": seq, "name": tree.rows[seq][1], "files": total[:5], "bytes": total[5:],
+               "own": own and [own[:5], own[5:]], "children": [], "more": None}
+        if level == _MAP_LEVELS:
+            return out
+        ranked = sorted(inside, key=lambda s: -sum(tree.on[s][by]))
+        shown = [s for s in ranked[:_MAP_CHILDREN] if sum(tree.on[s][by]) >= smallest]
+        out["children"] = [node(s, level + 1) for s in shown]
+        if len(ranked) > len(shown):
+            rest = [0] * 10
+            for s in ranked[len(shown):]:
+                _add(rest, tree.on[s])
+            out["more"] = {"folders": len(ranked) - len(shown), "files": rest[:5], "bytes": rest[5:]}
+        return out
+
+    where, args = _status_sql(params)
+    types = [list(r) for r in conn.execute(
+        f"""SELECT c.rule, c.severity, SUM(c.files), SUM(c.bytes)
+            FROM listing_cells c JOIN listing_folders d
+              ON d.listing_id = c.listing_id AND d.seq = c.folder_seq AND d.ticked = 1
+            WHERE c.listing_id = ? AND c.folder_seq = ?{where} GROUP BY 1, 2 ORDER BY 3 DESC""",
+        [listing_id, focus, *args])]
+    return {"node": node(focus, 0), "types": types}
+
+
+# The year from 2024-01-31, or from a date written 31/1/2024 or 1/31/2024.
+_YEAR = "CASE WHEN f.modified GLOB '[12][0-9][0-9][0-9][-/.]*' THEN SUBSTR(f.modified, 1, 4) " + " ".join(
+    f"WHEN f.modified GLOB '{'?' * a}[/.-]{'?' * b}[/.-][12][0-9][0-9][0-9]*' THEN SUBSTR(f.modified, {a + b + 3}, 4)"
+    for a in (1, 2) for b in (1, 2)) + " ELSE '' END"
+
+
+def cells(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
+    """Ticked files at or below a folder, by year last changed, sensitivity and type.
+
+    Each row is [year, severity, rule, files, bytes, files matched on folder name only].
+    """
+    listing = get_listing(conn, listing_id)
+    where, args = _status_sql(params)
+    inside, more = _folder_range(conn, listing_id, params, "f.folder_seq")
+    where, args = where + inside, [*args, *more]
+    key = (_version(conn, listing), where, tuple(args))
+    if key not in _cells_cache:
+        rows = conn.execute(
+            f"""SELECT {_YEAR},
+                       f.severity, f.rule, COUNT(*), SUM(f.size), SUM(f.evidence = 'folder')
+                FROM listing_files f JOIN listing_folders d
+                  ON d.listing_id = f.listing_id AND d.seq = f.folder_seq AND d.ticked = 1
+                WHERE f.listing_id = ?{where} GROUP BY 1, 2, 3""", [listing_id, *args]).fetchall()
+        for old in list(_cells_cache)[:-63]:
+            _cells_cache.pop(old, None)
+        _cells_cache[key] = [list(r) for r in rows]
+    return {"cells": _cells_cache[key]}
 
 
 def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tuple[str, list]:
@@ -514,15 +691,10 @@ def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tup
     if params.get("direct") == "1":  # one folder, as a file browser shows it
         where += " AND f.folder_seq = ?"
         args.append(int(params.get("folder") or 0))
-        return where, args
-    where += " AND d.ticked = 1"
-    if params.get("folder"):
-        row = conn.execute("SELECT end_seq FROM listing_folders WHERE listing_id = ? AND seq = ?",
-                           (listing_id, int(params["folder"]))).fetchone()
-        if not row:
-            raise LookupError("Folder not found")
-        where += " AND f.folder_seq BETWEEN ? AND ?"
-        args += [int(params["folder"]), row["end_seq"]]
+    else:
+        inside, more = _folder_range(conn, listing_id, params, "f.folder_seq")
+        where += " AND d.ticked = 1" + inside
+        args += more
     severities = _numbers(params.get("severity"), SEVERITIES)
     if severities:
         where += f" AND f.severity IN ({','.join('?' * len(severities))})"
@@ -530,6 +702,15 @@ def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tup
     if params.get("rule"):
         where += " AND f.rule = ?"
         args.append(params["rule"])
+    if params.get("year") == "none":  # no date, or one that cannot be right
+        where += f" AND ({_YEAR} < '1980' OR {_YEAR} > ?)"
+        args.append(str(time.gmtime().tm_year + 1))
+    elif params.get("year"):
+        year = _numbers(params["year"], range(1000, 3000))
+        if not year:
+            raise ListingError("Year must be a number such as 2020.")
+        where += f" AND {_YEAR} = ?"
+        args.append(str(year[0]))
     if params.get("evidence") == "name":
         where += " AND f.evidence IN ('name', 'both')"
     elif params.get("evidence") == "folder":
@@ -541,7 +722,8 @@ def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tup
     return where, args
 
 
-_FILE_SQL = """SELECT f.id, d.path AS folder, f.name, f.ext, f.size, f.modified, f.status, f.severity,
+_SORTS = {"severity": "f.severity", "name": "f.name COLLATE NOCASE", "size": "f.size", "modified": None}
+_FILE_SQL = """SELECT f.id, f.folder_seq, d.path AS folder, f.name, f.ext, f.size, f.modified, f.status, f.severity,
                       f.rule, f.category, f.evidence, f.term, f.also
                FROM listing_files f JOIN listing_folders d
                  ON d.listing_id = f.listing_id AND d.seq = f.folder_seq WHERE """
@@ -552,8 +734,12 @@ def files(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     where, args = _file_filter(conn, listing_id, params)
     limit = min(500, max(1, int(params.get("limit") or 100)))
     offset = max(0, int(params.get("offset") or 0))
+    order = "f.id"
+    if params.get("sort") in _SORTS:
+        down = "DESC" if params.get("desc") == "1" else "ASC"
+        order = f"{_SORTS[params['sort']] or f'{_YEAR} {down}, f.modified'} {down}, f.id"
     rows = [dict(r) for r in conn.execute(
-        f"{_FILE_SQL}{where} ORDER BY f.id LIMIT ? OFFSET ?", [*args, limit + 1, offset])]
+        f"{_FILE_SQL}{where} ORDER BY {order} LIMIT ? OFFSET ?", [*args, limit + 1, offset])]
     return {"files": rows[:limit], "has_more": len(rows) > limit, "offset": offset}
 
 
