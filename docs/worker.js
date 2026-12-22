@@ -1,0 +1,1225 @@
+"use strict";
+// All reading and sorting happens here, off the main thread.
+//
+// This file does not run as it is loaded. app.js turns the function below into
+// a blob: worker, because a blob worker takes on the page's security policy and
+// a worker loaded from a URL does not. So it must not use anything outside its
+// own body; the rules arrive in the "load" message.
+window.JEB_WORKER = function jebWorker() {
+  // Second line of defence behind the security policy: remove the ways out.
+  for (const key of ["fetch", "XMLHttpRequest", "WebSocket", "WebSocketStream", "WebTransport",
+    "EventSource", "importScripts", "Worker", "SharedWorker", "BroadcastChannel"]) {
+    try { Object.defineProperty(self, key, { value: undefined, configurable: false, writable: false }); } catch (e) { /* not there */ }
+  }
+
+  const MAX_UNPACKED = 20 * 1024 ** 3;
+  const MAX_JSON = 250 * 1024 ** 2;
+  const MAX_RECORD_CHARS = 16 * 1024 ** 2;
+
+  class ListingError extends Error {}
+
+  // ---------------------------------------------------------------- storage
+
+  // Growable typed array.
+  class Numbers {
+    constructor(Type, fill = 0) { this.Type = Type; this.fill = fill; this.length = 0; this.a = new Type(1024); if (fill) this.a.fill(fill); }
+    grow(n) {
+      if (n <= this.a.length) return;
+      let size = this.a.length;
+      while (size < n) size *= 2;
+      const next = new this.Type(size);
+      if (this.fill) next.fill(this.fill);
+      next.set(this.a);
+      this.a = next;
+    }
+    push(v) { this.grow(this.length + 1); this.a[this.length++] = v; }
+    set(i, v) { this.grow(i + 1); this.a[i] = v; if (i >= this.length) this.length = i + 1; }
+    get(i) { return i < this.length ? this.a[i] : this.fill; }
+  }
+
+  // Strings are packed in blocks. join() makes a fresh copy, so names do not
+  // keep the decoded chunks of the source file alive.
+  const BLOCK = 4096;
+  class Strings {
+    constructor() { this.blocks = []; this.ends = []; this.open = []; this.length = 0; }
+    push(s) { this.open.push(s); this.length++; if (this.open.length === BLOCK) this.seal(); }
+    seal() {
+      if (!this.open.length) return;
+      const ends = new Uint32Array(this.open.length);
+      let at = 0;
+      for (let i = 0; i < this.open.length; i++) { at += this.open[i].length; ends[i] = at; }
+      this.blocks.push(this.open.join(""));
+      this.ends.push(ends);
+      this.open = [];
+    }
+    get(i) {
+      const b = Math.floor(i / BLOCK), j = i % BLOCK;
+      if (b >= this.blocks.length) return this.open[j];
+      const ends = this.ends[b];
+      return this.blocks[b].substring(j ? ends[j - 1] : 0, ends[j]);
+    }
+  }
+  const copy = (s) => (" " + s).slice(1);
+
+  // ---------------------------------------------------------------- rules
+
+  let R, RX, vrmAll, extensions, firstNames, notSurnames, index, maxWords = 1;
+
+  function setRules(rules) {
+    R = rules;
+    RX = {};
+    for (const [k, [source, flags]] of Object.entries(R.regex)) RX[k] = new RegExp(source, flags);
+    vrmAll = new RegExp(RX.vrm.source, "g" + RX.vrm.flags);
+    extensions = new Set(R.extensions);
+    firstNames = new Set(R.firstNames);
+    notSurnames = new Set(R.notSurnames);
+    index = new Map();
+    R.patterns.forEach((pattern, i) => {
+      for (const keyword of pattern.keywords) {
+        const words = splitWords(keyword);
+        if (!words.length) continue;
+        maxWords = Math.max(maxWords, words.length);
+        const forms = [words.join(" ")];
+        const last = words[words.length - 1];
+        const alpha = /^\p{L}+$/u.test(last);
+        if ((last.length >= 4 && alpha && !last.endsWith("s")) || (!alpha && !/^\p{Nd}+$/u.test(last))) forms.push(forms[0] + "s");
+        for (const form of forms) {
+          if (!index.has(form)) index.set(form, []);
+          index.get(form).push([i, keyword, keyword.startsWith("-")]);
+        }
+      }
+    });
+  }
+
+  function splitWords(text) {
+    return text.replace(RX.apostrophe, "")
+      .replace(RX.codeThenYear, "$1 ")
+      .replace(RX.lettersThenDigit, "$1 ")
+      .replace(RX.digitThenLetters, "$1 ")
+      .toLowerCase().match(RX.word) || [];
+  }
+
+  // A keyword starting with "-" is an exception: it stops its rule matching.
+  function scanWords(words, out) {
+    for (let start = 0; start < words.length; start++) {
+      let phrase = "";
+      for (let n = start; n < words.length && n < start + maxWords; n++) {
+        phrase = phrase ? phrase + " " + words[n] : words[n];
+        const found = index.get(phrase);
+        if (!found) continue;
+        for (const [i, kw, exception] of found) {
+          if (exception) (out.blocked || (out.blocked = new Set())).add(i);
+          else {
+            if (!out.hits) out.hits = new Map();
+            if (!out.hits.has(i)) out.hits.set(i, kw);
+          }
+        }
+      }
+    }
+  }
+
+  // { hits: Map(pattern -> keyword) or null, blocked: Set or null }
+  function scan(text) {
+    const out = { hits: null, blocked: null };
+    // Number plates go first: their last three letters can spell a keyword.
+    const plain = text.replace(vrmAll, " ");
+    scanWords(splitWords(plain), out);
+    const camel = plain.replace(RX.camel, "$1 ");
+    if (camel !== plain) scanWords(splitWords(camel), out);
+    if (out.hits && out.blocked) for (const i of out.blocked) out.hits.delete(i);
+    return out;
+  }
+
+  function personIn(stem) {
+    const words = stem.replaceAll("_", " ").match(RX.nameWord) || [];
+    for (let i = 0; i + 1 < words.length; i++) {
+      const first = words[i], last = words[i + 1];
+      if (/^\p{Uppercase}/u.test(first) && /^\p{Uppercase}/u.test(last) && [...last].length >= 3) {
+        const f = first.toLowerCase(), l = last.toLowerCase();
+        if (firstNames.has(f) && !notSurnames.has(l)) return first + " " + last;
+      }
+    }
+    return "";
+  }
+
+  function detect(kind, term, stem) {
+    if (kind === "person") return personIn(stem);
+    if (kind === "email" && !stem.includes("@")) return "";
+    return RX[kind].test(stem) ? term : "";
+  }
+
+  // pii.split_ext: dates and text with spaces are not extensions.
+  function splitExt(name) {
+    const i = name.lastIndexOf(".");
+    const ext = i > 0 ? name.slice(i + 1) : "";
+    if (!/^[\p{L}\p{N}]+$/u.test(ext) || /^[\p{Nd}\u00b2\u00b3\u00b9]+$/u.test(ext) || [...ext].length > 12) return [name, ""];
+    return [name.slice(0, i), ext.toLowerCase()];
+  }
+
+  // Rule number: 0 none, 1..n patterns, then the file name detectors,
+  // then the folder detectors.
+  const ruleInfo = (n) => {
+    let i = n - 1;
+    if (i < R.patterns.length) return R.patterns[i];
+    i -= R.patterns.length;
+    return i < R.detectors.length ? R.detectors[i] : R.folderDetectors[i - R.detectors.length];
+  };
+
+  // What a folder passes down: matches, excepted rules and detector matches.
+  function folderInfo(above, name) {
+    const own = scan(name);
+    let named = null;
+    R.folderDetectors.forEach((det, d) => {
+      const term = detect(det.kind, det.term, name);
+      if (term) (named || (named = new Map())).set(d, term);
+    });
+    if (!own.hits && !own.blocked && !named) return above;
+    let { hits, blocked } = above;
+    if (own.blocked) blocked = new Set([...(blocked || []), ...own.blocked]);
+    if (own.hits || own.blocked) {
+      hits = new Map([...(hits || []), ...(own.hits || [])]);
+      if (blocked) for (const i of blocked) hits.delete(i);
+      if (!hits.size) hits = null;
+    }
+    return { hits, blocked, named: named ? new Map([...(above.named || []), ...named]) : above.named };
+  }
+  const EVIDENCE = ["", "name", "folder", "both"];
+  const better = (a, b) => b.severity - a.severity || b.score - a.score || b.inName - a.inName ||
+    (a.label < b.label ? 1 : a.label > b.label ? -1 : 0);
+
+  function classify(above, name, full) {
+    const out = { severity: -1, rule: 0, evidence: 0, term: "", also: "" };
+    const [stem, ext] = splitExt(name);
+    if (name.startsWith("~$") || (ext && !extensions.has(ext))) return out;
+    out.severity = 0;
+    const own = scan(stem);
+    let inName = own.hits, inFolder = above.hits;
+    // Exceptions work both ways between a file and its folders.
+    if (inName && above.blocked) inName = new Map([...inName].filter(([i]) => !above.blocked.has(i)));
+    if (inFolder && own.blocked) inFolder = new Map([...inFolder].filter(([i]) => !own.blocked.has(i)));
+    let found = null;
+    const add = (n, severity, score, inNm, label, evidence, term) => {
+      (found = found || []).push({ n, severity, score, inName: inNm, label, evidence, term });
+    };
+    if (inName) {
+      for (const [i, term] of inName) {
+        const p = R.patterns[i];
+        add(i + 1, p.severity, p.score, 1, p.label, inFolder && inFolder.has(i) ? 3 : 1, term);
+      }
+    }
+    if (inFolder) {
+      for (const [i, term] of inFolder) {
+        if (inName && inName.has(i)) continue;
+        const p = R.patterns[i];
+        add(i + 1, p.severity, p.score, 0, p.label, 2, term);
+      }
+    }
+    for (let d = 0; d < R.detectors.length; d++) {
+      const det = R.detectors[d];
+      const term = detect(det.kind, det.term, stem);
+      if (term) add(R.patterns.length + d + 1, det.severity, det.score, 1, det.label, 1, term);
+    }
+    if (above.named) {
+      for (const [d, term] of above.named) {
+        const det = R.folderDetectors[d];
+        add(R.patterns.length + R.detectors.length + d + 1, det.severity, det.score, 0, det.label, 2, term);
+      }
+    }
+    if (!found) return out;
+    found.sort(better);
+    const top = found[0];
+    out.severity = top.severity; out.rule = top.n; out.evidence = top.evidence; out.term = top.term;
+    if (full && found.length > 1) out.also = found.slice(1).map((f) => f.label).join("; ");
+    return out;
+  }
+
+  // ---------------------------------------------------------------- listing
+
+  // Python's str.strip(). cleanPath is readers.clean_path, which keeps spaces.
+  const EDGES = /^[\s\x1c-\x1f\x85]+|(?<![\s\x1c-\x1f\x85])[\s\x1c-\x1f\x85]+$/g;
+  const strip = (s) => s.replace(EDGES, "");
+  function cleanPath(path) {
+    let p = path.replace(/^["\r\n]+|(?<!["\r\n])["\r\n]+$/g, "");
+    if (p.includes("/")) p = p.replaceAll("/", "\\");
+    if (p.startsWith(".\\") || p.startsWith("\\") || p.endsWith("\\") || p.endsWith("\\.") ||
+        p === "." || p.includes("\\\\") || p.includes("\\.\\")) {
+      p = p.split("\\").filter((x) => x && x !== ".").join("\\");
+    }
+    return p;
+  }
+
+  let L; // the listing being built or shown
+
+  function newListing() {
+    return {
+      paths: [""], parents: [-1], info: [{ hits: null, blocked: null, named: null }], byPath: new Map([["", 0]]),
+      names: new Strings(), modified: new Strings(),
+      folder: new Numbers(Int32Array), size: new Numbers(Float64Array),
+      severity: new Numbers(Int8Array), rule: new Numbers(Uint16Array),
+      evidence: new Numbers(Uint8Array), status: new Numbers(Uint8Array),
+      lastPath: "", lastFolder: 0, badStatus: 0, hasStatus: false, warnings: [],
+    };
+  }
+
+  function folderIndex(path) {
+    if (path === L.lastPath) return L.lastFolder;
+    let id = L.byPath.get(path);
+    if (id === undefined) {
+      const missing = [];
+      let p = path;
+      while (!L.byPath.has(p)) {
+        missing.push(p);
+        const cut = p.lastIndexOf("\\");
+        p = cut < 0 ? "" : p.slice(0, cut);
+        if (missing.length > 4096) throw new ListingError("A folder path is nested too deeply to be real.");
+      }
+      id = L.byPath.get(p);
+      while (missing.length) {
+        const full = copy(missing.pop());
+        const info = folderInfo(L.info[id], full.slice(full.lastIndexOf("\\") + 1));
+        L.paths.push(full); L.parents.push(id); L.info.push(info);
+        id = L.paths.length - 1;
+        L.byPath.set(full, id);
+      }
+    }
+    L.lastPath = L.paths[id]; L.lastFolder = id;
+    return id;
+  }
+
+  function addFile(folder, name, size, modified, status) {
+    const f = folderIndex(folder);
+    let number = 0;
+    if (status) {
+      const word = status.toLowerCase().replace(/[^\p{L}]/gu, "");
+      if (Object.prototype.hasOwnProperty.call(R.statusWords, word)) number = R.statusWords[word];
+      else L.badStatus++;
+      if (number) L.hasStatus = true;
+    }
+    const c = classify(L.info[f], name, false);
+    L.names.push(name);
+    L.modified.push(modified);
+    L.folder.push(f);
+    L.size.push(size);
+    L.severity.push(c.severity);
+    L.rule.push(c.rule);
+    L.evidence.push(c.evidence);
+    L.status.push(number);
+    if (L.names.length > 20e6) throw new ListingError("More than 20 million files. Split the listing.");
+  }
+
+  // ---------------------------------------------------------------- text readers
+
+  function toInt(value) {
+    let v = value || "";
+    if (/^\d+$/.test(v)) return Number(v);
+    // Sizes may have thousands separators, decimals or both.
+    const digits = strip(v).replace(/[.,]\p{Nd}{1,2}$/u, "").replace(/\D/g, "");
+    return digits ? Number(digits) : 0;
+  }
+
+  // Splits decoded chunks into lines on \r\n, \r or \n, keeping the ending.
+  function lineSplitter(onLine) {
+    let rest = "";
+    function push(chunk, last) {
+      const text = rest ? rest + chunk : chunk;
+      let at = 0, n = text.indexOf("\n"), r = text.indexOf("\r");
+      for (;;) {
+        if (n >= 0 && n < at) n = text.indexOf("\n", at);
+        if (r >= 0 && r < at) r = text.indexOf("\r", at);
+        if (r >= 0 && (n < 0 || r < n)) {
+          if (r === text.length - 1 && !last) break; // may be half of \r\n
+          const crlf = text.charCodeAt(r + 1) === 10;
+          onLine(text.slice(at, r), crlf ? "\r\n" : "\r");
+          at = r + (crlf ? 2 : 1);
+        } else if (n >= 0) {
+          onLine(text.slice(at, n), "\n");
+          at = n + 1;
+        } else break;
+      }
+      rest = text.slice(at);
+      if (rest.length > MAX_RECORD_CHARS) throw new ListingError("One line is far too long. This does not look like a file listing.");
+      if (last && rest) { onLine(rest, ""); rest = ""; }
+    }
+    return push;
+  }
+
+  // Quoted fields as Python's csv module reads them.
+  function csvParser(delimiter, onRow) {
+    let row = null, field = "", quoted = false;
+    function line(text, eol) {
+      if (!row) {
+        if (text.indexOf('"') < 0) { if (text) onRow(text.split(delimiter)); return; }
+        row = []; field = ""; quoted = false;
+      }
+      let i = 0;
+      let fieldStart = !quoted;
+      while (i < text.length) {
+        if (quoted) {
+          const q = text.indexOf('"', i);
+          if (q < 0) { field += text.slice(i); i = text.length; break; }
+          field += text.slice(i, q);
+          if (text[q + 1] === '"') { field += '"'; i = q + 2; } else { quoted = false; i = q + 1; }
+          fieldStart = false;
+        } else if (fieldStart && text[i] === '"') {
+          quoted = true; fieldStart = false; i++;
+        } else {
+          const d = text.indexOf(delimiter, i);
+          if (d < 0) { field += text.slice(i); i = text.length; fieldStart = false; }
+          else { field += text.slice(i, d); row.push(field); field = ""; i = d + 1; fieldStart = true; }
+        }
+      }
+      if (quoted) {
+        field += eol;
+        if (field.length > MAX_RECORD_CHARS) throw new ListingError("A quoted field never closes. The CSV is damaged.");
+        return;
+      }
+      row.push(field);
+      const done = row;
+      row = null;
+      onRow(done);
+    }
+    line.end = () => { if (row) { row.push(field); onRow(row); row = null; } };
+    return line;
+  }
+
+  function headerColumns(line) {
+    let delimiter = ",", most = -1;
+    for (const d of ",;\t|") {
+      const n = line.split(d).length - 1;
+      if (n > most) { most = n; delimiter = d; }
+    }
+    let cells = [];
+    const parse = csvParser(delimiter, (r) => { cells = r; });
+    parse(line, ""); parse.end();
+    const columns = new Map();
+    cells.forEach((c, i) => {
+      const key = c.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (!columns.has(key)) columns.set(key, i);
+    });
+    return { delimiter, columns };
+  }
+  const pick = (columns, list) => { for (const n of list) if (columns.has(n)) return columns.get(n); return -1; };
+
+  function formatOf(head) {
+    if (!strip(head)) throw new ListingError("The file is empty.");
+    if ("{[".includes(head.trimStart()[0])) return "json";
+    const lines = head.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/).filter((l) => strip(l) && !l.startsWith("#TYPE"));
+    if (!lines.length) throw new ListingError("No files were found in that listing.");
+    const { columns } = headerColumns(lines[0]);
+    if (["entrynumber", "parentpath", "filename", "inuse"].every((c) => columns.has(c))) {
+      const missing = R.columns.mft.filter((c) => !lines[0].includes(c));
+      if (missing.length) throw new ListingError("This looks like an MFTECmd CSV but has no " + missing.join(", ") + " column.");
+      return "mft";
+    }
+    const only = strip(lines[0]).replace(/^"+|"+$/g, "").toLowerCase();
+    if (columns.size > 1 || R.columns.path.includes(only)) {
+      if (pick(columns, R.columns.path) >= 0 ||
+          (pick(columns, R.columns.folder) >= 0 && pick(columns, R.columns.name) >= 0)) return "csv";
+    }
+    if (lines.some((l) => RX.dirHeader.test(l))) return "dir";
+    if (lines.some((l) => /^Mode\s+LastWriteTime\s+Length\s+Name/.test(l))) {
+      throw new ListingError("This is PowerShell's screen output, which cuts long names short. " +
+        "Ask for the CSV version: see 'How to get a listing'.");
+    }
+    if (lines.some((l) => /^[\s\u2502|]*[\u251c\u2514+\\][\u2500-]{3}/.test(l))) {
+      throw new ListingError("This is 'tree' output, which has no sizes or full paths. " +
+        "Use one of the commands in 'How to get a listing'.");
+    }
+    if (lines.filter((l) => l.includes("\\") || l.includes("/")).length * 2 >= lines.length) return "text";
+    throw new ListingError("Could not work out the format. Expected a $MFT, a CSV, JSON, dir /s output or a list of paths.");
+  }
+
+  // The MFTECmd CSV: one row per name. Long and short rows can repeat a file.
+  function mftCsvReader(includeDeleted) {
+    let header = null, col;
+    const head = new Numbers(Int32Array, -1), next = new Numbers(Int32Array);
+    const seqs = new Numbers(Uint32Array), parentsOf = new Numbers(Float64Array);
+    const big = new Map();
+    function seen(entry, seq, parent, name) {
+      const small = entry >= 0 && entry < 5e7 && Number.isInteger(entry);
+      let i = small ? head.get(entry) : (big.has(entry) ? big.get(entry) : -1);
+      for (; i >= 0; i = next.a[i]) {
+        if (seqs.a[i] === seq && parentsOf.a[i] === parent && L.names.get(i) === name) return true;
+      }
+      const n = L.names.length; // the number this file is about to get
+      next.set(n, small ? head.get(entry) : (big.has(entry) ? big.get(entry) : -1));
+      seqs.set(n, seq); parentsOf.set(n, parent);
+      if (small) head.set(entry, n); else big.set(entry, n);
+      return false;
+    }
+    const parse = csvParser(",", (row) => {
+      const cell = (i) => (i < row.length ? row[i] : "");
+      if (!header) return;
+      if (cell(col.ads) === "True" || (cell(col.use) !== "True" && !includeDeleted)) return;
+      const folder = cleanPath(cell(col.parent));
+      const name = cell(col.name);
+      if (cell(col.dir) === "True") {
+        if (name !== "." && name) folderIndex(folder ? folder + "\\" + name : name);
+        return;
+      }
+      if (!name) return;
+      if (seen(Number(cell(col.entry)), Number(cell(col.seq)), Number(cell(col.pentry)), name)) return;
+      addFile(folder, name, toInt(cell(col.size)), cell(col.modified).slice(0, 19), "");
+    });
+    return {
+      line(text, eol) {
+        if (header) { parse(text, eol); return; }
+        if (!strip(text)) return;
+        header = headerColumns(text).columns;
+        const at = (n) => (header.has(n) ? header.get(n) : -1);
+        col = { ads: at("isads"), use: at("inuse"), parent: at("parentpath"), name: at("filename"),
+          dir: at("isdirectory"), size: at("filesize"), modified: at("lastmodified0x10"),
+          entry: at("entrynumber"), seq: at("sequencenumber"), pentry: at("parententrynumber") };
+        if (Object.values(col).some((i) => i < 0)) throw new ListingError("The MFTECmd CSV is missing some columns. Export it again without removing any.");
+      },
+      end: () => parse.end(),
+    };
+  }
+
+  function csvReader() {
+    let parse = null, c;
+    return {
+      line(text, eol) {
+        if (parse) { parse(text, eol); return; }
+        if (!strip(text) || text.startsWith("#TYPE")) return;
+        const { delimiter, columns } = headerColumns(text);
+        const at = (n) => (columns.has(n) ? columns.get(n) : -1);
+        c = { full: pick(columns, R.columns.path), folder: pick(columns, R.columns.folder), name: pick(columns, R.columns.name),
+          size: pick(columns, R.columns.size), date: pick(columns, R.columns.date), dir: pick(columns, R.columns.isDir),
+          attr: at("attributes"), status: at("status"), mode: at("mode") };
+        parse = csvParser(delimiter, (row) => {
+          const cell = (i) => (i >= 0 && i < row.length ? row[i] : "");
+          let folder, name;
+          if (c.full >= 0) {
+            const full = cleanPath(cell(c.full));
+            const cut = full.lastIndexOf("\\");
+            folder = cut < 0 ? "" : full.slice(0, cut);
+            name = full.slice(cut + 1);
+          } else {
+            folder = cleanPath(cell(c.folder));
+            name = cell(c.name);
+          }
+          if (!name) return;
+          if (["true", "1", "yes"].includes(cell(c.dir).toLowerCase()) || cell(c.attr).includes("Directory") || cell(c.mode).startsWith("d")) {
+            folderIndex(folder ? folder + "\\" + name : name);
+          } else {
+            addFile(folder, name, toInt(cell(c.size)), strip(cell(c.date).slice(0, 22)), cell(c.status));
+          }
+        });
+      },
+      end: () => { if (parse) parse.end(); },
+    };
+  }
+
+  function dirReader() {
+    let folder = null;
+    return {
+      line(text) {
+        const head = RX.dirHeader.exec(text);
+        if (head) { folder = cleanPath(head[1]); folderIndex(folder); return; }
+        if (folder === null) return;
+        const row = RX.dirRow.exec(text);
+        if (!row) return;
+        const [, date, clock, size, name] = row;
+        if (size.startsWith("<")) {
+          if (size === "<DIR>" && name !== "." && name !== "..") folderIndex(folder ? folder + "\\" + name : name);
+          return;
+        }
+        addFile(folder, name, Number(size.replace(/\D/g, "")), date + " " + clock, "");
+      },
+      end() {},
+    };
+  }
+
+  // One path per line. Paths that turn out to be folders are dropped at the end.
+  function textReader() {
+    return {
+      line(text) {
+        const p = cleanPath(text.replace(/^[ \t\r\n]+|(?<![ \t\r\n])[ \t\r\n]+$/g, ""));
+        if (!p) return;
+        const cut = p.lastIndexOf("\\");
+        addFile(cut < 0 ? "" : p.slice(0, cut), p.slice(cut + 1), 0, "", "");
+      },
+      end() {},
+    };
+  }
+
+  function readJson(text) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { throw new ListingError("Not valid JSON. " + String(e.message).slice(0, 120)); }
+    const children = Array.isArray(data) ? data : data && data.children;
+    if (!Array.isArray(children)) throw new ListingError("The JSON needs a 'children' list, or to be a list of files.");
+    const stack = [];
+    for (let i = children.length - 1; i >= 0; i--) stack.push(["", children[i]]);
+    const truthy = (v) => (Array.isArray(v) ? v.length > 0 : !!v);
+    while (stack.length) {
+      let [parent, node] = stack.pop();
+      if (typeof node === "string") node = { path: node };
+      if (!node || typeof node !== "object" || Array.isArray(node)) throw new ListingError("Every item in the JSON must be an object or a path.");
+      const raw = String(node.path || node.FullName || "");
+      const name = String(node.name || node.Name || "");
+      const full = cleanPath(raw) || (parent ? parent + "\\" + name : name);
+      if (!full) continue;
+      const kids = truthy(node.children) ? node.children : [];
+      if (!Array.isArray(kids)) throw new ListingError("'children' must be a list.");
+      if (truthy(node.is_dir) || truthy(node.PSIsContainer) || kids.length) {
+        folderIndex(full);
+        for (let i = kids.length - 1; i >= 0; i--) stack.push([full, kids[i]]);
+      } else {
+        const size = toInt(String(node.size || node.Length || 0));
+        const cut = full.lastIndexOf("\\");
+        addFile(cut < 0 ? "" : full.slice(0, cut), full.slice(cut + 1), size,
+          String(node.modified || "").slice(0, 19), String(node.status || ""));
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- encodings
+
+  const CP850 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\u00ad±‗¾¶§÷¸°¨·¹³²■\u00a0";
+
+  function encodingOf(head) {
+    if ((head[0] === 0xff && head[1] === 0xfe)) return "utf-16le";
+    if (head[0] === 0xfe && head[1] === 0xff) return "utf-16be";
+    if (head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) return "utf-8";
+    try {
+      // stream: true forgives a character cut off at the end of the sample.
+      new TextDecoder("utf-8", { fatal: true }).decode(head.subarray(0, 262144), { stream: true });
+      return "utf-8";
+    } catch (e) {
+      const sample = new TextDecoder("windows-1252").decode(head.subarray(0, 262144));
+      return sample.includes("Directory of") ? "cp850" : "cp1252";
+    }
+  }
+
+  function decoderFor(encoding) {
+    if (encoding === "cp850") return cp850;
+    if (encoding === "cp1252") {
+      const d = new TextDecoder("windows-1252");
+      // Python treats the five unused bytes as bad characters.
+      return (bytes, last) => d.decode(bytes, { stream: !last }).replace(/[\x81\x8d\x8f\x90\x9d]/g, "\ufffd");
+    }
+    const d = new TextDecoder(encoding);
+    return (bytes, last) => d.decode(bytes, { stream: !last });
+  }
+
+  function cp850(bytes) {
+    const out = [];
+    for (let at = 0; at < bytes.length; at += 8192) {
+      const part = bytes.subarray(at, at + 8192);
+      const codes = new Uint16Array(part.length);
+      for (let i = 0; i < part.length; i++) codes[i] = part[i] < 128 ? part[i] : CP850.charCodeAt(part[i] - 128);
+      out.push(String.fromCharCode.apply(null, codes));
+    }
+    return out.join("");
+  }
+
+  // ---------------------------------------------------------------- opening
+
+  const u16 = (b, o) => b[o] | (b[o + 1] << 8);
+  const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+  const u64 = (b, o) => u32(b, o + 4) * 4294967296 + u32(b, o); // exact below 2^53
+  const bytesOf = async (blob) => new Uint8Array(await blob.arrayBuffer());
+
+  // The only member of a zip, as [compressed blob, method].
+  async function zipMember(file) {
+    const damaged = () => new ListingError("The zip file is damaged or cut short.");
+    const tailAt = Math.max(0, file.size - 65557);
+    const tail = await bytesOf(file.slice(tailAt));
+    let e = tail.length - 22;
+    while (e >= 0 && u32(tail, e) !== 0x06054b50) e--;
+    if (e < 0) throw damaged();
+    let count = u16(tail, e + 10), dirSize = u32(tail, e + 12), dirAt = u32(tail, e + 16);
+    if (e >= 20 && u32(tail, e - 20) === 0x07064b50) {
+      const at = u64(tail, e - 12);
+      const z = await bytesOf(file.slice(at, at + 56));
+      if (z.length < 56 || u32(z, 0) !== 0x06064b50) throw damaged();
+      count = u64(z, 32); dirSize = u64(z, 40); dirAt = u64(z, 48);
+    }
+    if (dirSize > 16 * 1024 ** 2) throw new ListingError("The zip holds too many files. Zip one listing at a time.");
+    const dir = await bytesOf(file.slice(dirAt, dirAt + dirSize));
+    const members = [];
+    for (let at = 0, n = 0; n < count && at + 46 <= dir.length; n++) {
+      if (u32(dir, at) !== 0x02014b50) throw damaged();
+      const nameLen = u16(dir, at + 28), extraLen = u16(dir, at + 30), commentLen = u16(dir, at + 32);
+      const name = new TextDecoder().decode(dir.subarray(at + 46, at + 46 + nameLen));
+      const m = { name, flags: u16(dir, at + 8), method: u16(dir, at + 10), packed: u32(dir, at + 20), size: u32(dir, at + 24), at: u32(dir, at + 42) };
+      // zip64: the true values are in extra field 1, in this order.
+      for (let x = at + 46 + nameLen; x + 4 <= at + 46 + nameLen + extraLen; x += 4 + u16(dir, x + 2)) {
+        if (u16(dir, x) !== 1) continue;
+        let v = x + 4;
+        for (const key of ["size", "packed", "at"]) if (m[key] === 0xffffffff) { m[key] = u64(dir, v); v += 8; }
+      }
+      if (!name.endsWith("/")) members.push(m);
+      at += 46 + nameLen + extraLen + commentLen;
+    }
+    if (members.some((m) => m.name.startsWith("xl/"))) throw new ListingError("Save the spreadsheet as CSV first.");
+    if (members.length !== 1) throw new ListingError("The zip holds " + members.length + " files. Zip one listing at a time.");
+    const m = members[0];
+    if (m.flags & 1) throw new ListingError("The zip has a password. Unzip it first.");
+    if (m.size > MAX_UNPACKED) throw new ListingError("The zipped file is too large.");
+    if (m.method !== 0 && m.method !== 8) throw new ListingError("This zip uses a compression method the browser cannot open. Unzip it first.");
+    const local = await bytesOf(file.slice(m.at, m.at + 30));
+    if (local.length < 30 || u32(local, 0) !== 0x04034b50) throw damaged();
+    const start = m.at + 30 + u16(local, 26) + u16(local, 28);
+    return [file.slice(start, start + m.packed), m.method];
+  }
+
+  // Returns a function giving the next chunk of unpacked bytes, or null.
+  async function openBytes(file, onProgress) {
+    const magic = await bytesOf(file.slice(0, 4));
+    let source = file, pack = "";
+    if (magic[0] === 0x1f && magic[1] === 0x8b) pack = "gzip";
+    else if (magic.length === 4 && u32(magic, 0) === 0x04034b50) {
+      const [blob, method] = await zipMember(file);
+      source = blob;
+      pack = method === 8 ? "deflate-raw" : "";
+    }
+    let read = 0, unpacked = 0;
+    let stream = source.stream().pipeThrough(new TransformStream({
+      transform(chunk, c) { read += chunk.byteLength; c.enqueue(chunk); },
+    }));
+    if (pack) stream = stream.pipeThrough(new DecompressionStream(pack));
+    const reader = stream.getReader();
+    return async () => {
+      let result;
+      try { result = await reader.read(); }
+      catch (e) { throw new ListingError(pack ? "The compressed file is damaged or cut short." : "The browser could not read the file. It may have changed or been removed."); }
+      if (result.done) return null;
+      unpacked += result.value.byteLength;
+      if (unpacked > MAX_UNPACKED) throw new ListingError("The unpacked file is too large.");
+      onProgress(source.size ? read / source.size : 1);
+      return result.value;
+    };
+  }
+
+  function join(parts, total) {
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- raw $MFT
+
+  const UNKNOWN = "Unknown path";
+
+  function isMft(head) {
+    if (head.length < 42 || head[0] !== 0x46 || head[1] !== 0x49 || head[2] !== 0x4c || head[3] !== 0x45) return false;
+    const usa = u16(head, 4), size = u32(head, 28);
+    return usa >= 40 && usa < 64 && size >= 1024 && size <= 65536 && (size & (size - 1)) === 0;
+  }
+
+  async function readRawMft(head, next, includeDeleted) {
+    const recordSize = u32(head, 28);
+    const recFlags = new Numbers(Uint8Array);   // 1 present, 2 in use, 4 folder
+    const recSeq = new Numbers(Uint16Array);
+    const baseEntry = new Numbers(Float64Array, -1), baseSeq = new Numbers(Uint16Array);
+    const recSize = new Numbers(Float64Array, -1);
+    const recTime = new Numbers(Float64Array, Infinity); // Unix seconds
+    const linkRec = new Numbers(Int32Array), linkParent = new Numbers(Float64Array);
+    const linkParentSeq = new Numbers(Uint16Array), linkSpace = new Numbers(Uint8Array);
+    const linkName = new Strings();
+    let damaged = 0, hugeSizes = 0, records = 0;
+    const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
+    const seconds = (b, o) => { // FILETIME to Unix seconds, or Infinity
+      const t = (BigInt(u32(b, o + 4)) << 32n) | BigInt(u32(b, o));
+      if (!t) return Infinity;
+      const s = Number(t / 10000000n) - 11644473600;
+      return s < 253402300800 ? s : Infinity;
+    };
+    const size64 = (b, o) => {
+      if (u32(b, o + 4) >= 0x200000) { hugeSizes++; return 0; }
+      return u64(b, o);
+    };
+
+    function record(b, number) {
+      if (b[0] !== 0x46 || b[1] !== 0x49 || b[2] !== 0x4c || b[3] !== 0x45) {
+        if (u32(b, 0) !== 0) damaged++;
+        return;
+      }
+      // Update sequence: put back the last two bytes of each 512-byte stride.
+      const usaAt = u16(b, 4), usaCount = u16(b, 6);
+      if (usaCount < 2 || (usaCount - 1) * 512 > recordSize || usaAt + usaCount * 2 > recordSize) { damaged++; return; }
+      for (let i = 1; i < usaCount; i++) {
+        const end = i * 512 - 2;
+        if (b[end] !== b[usaAt] || b[end + 1] !== b[usaAt + 1]) { damaged++; return; }
+        b[end] = b[usaAt + i * 2];
+        b[end + 1] = b[usaAt + i * 2 + 1];
+      }
+      const flags = u16(b, 22);
+      const used = Math.min(u32(b, 24), recordSize);
+      recFlags.set(number, 1 | (flags & 1 ? 2 : 0) | (flags & 2 ? 4 : 0));
+      recSeq.set(number, u16(b, 16));
+      const base = u32(b, 32) + u16(b, 36) * 4294967296;
+      if (base || u16(b, 38)) { baseEntry.set(number, base); baseSeq.set(number, u16(b, 38)); }
+      let at = u16(b, 20);
+      while (at + 8 <= used) {
+        const type = u32(b, at);
+        if (type === 0xffffffff) return;
+        const len = u32(b, at + 4);
+        if (len < 24 || at + len > used) { damaged++; return; }
+        const nonResident = b[at + 8], named = b[at + 9];
+        if (!nonResident) {
+          const contentLen = u32(b, at + 16), c = at + u16(b, at + 20);
+          if (c + contentLen > at + len) { damaged++; return; }
+          if (type === 0x10 && contentLen >= 16) recTime.set(number, seconds(b, c + 8));
+          else if (type === 0x30 && contentLen >= 66) {
+            const nameLen = b[c + 64];
+            if (66 + nameLen * 2 > contentLen) { damaged++; return; }
+            linkRec.push(number);
+            linkParent.push(u32(b, c) + u16(b, c + 4) * 4294967296);
+            linkParentSeq.push(u16(b, c + 6));
+            linkSpace.push(b[c + 65]);
+            linkName.push(utf16.decode(b.subarray(c + 66, c + 66 + nameLen * 2)));
+          } else if (type === 0x80 && !named) recSize.set(number, contentLen);
+        } else if (type === 0x80 && !named && len >= 64) {
+          // Only the first extent holds the true size.
+          if (u32(b, at + 16) === 0 && u32(b, at + 20) === 0) recSize.set(number, size64(b, at + 48));
+        }
+        at += len;
+      }
+    }
+
+    let pending = [head], have = head.length, done = false;
+    while (!done) {
+      const chunk = await next();
+      if (chunk) { pending.push(chunk); have += chunk.length; }
+      else done = true;
+      if (have >= 1 << 20 || done) {
+        const all = join(pending, have);
+        let at = 0;
+        for (; at + recordSize <= all.length; at += recordSize) {
+          record(all.subarray(at, at + recordSize), records++);
+          if (records > 20e6) throw new ListingError("More than 20 million records. This $MFT is too large for the browser.");
+        }
+        const left = all.slice(at);
+        pending = [left]; have = left.length;
+      }
+    }
+    if (have) L.warnings.push("The $MFT ends part way through a record. It may be cut short.");
+
+    // Folder information held in an extension record belongs to its base record.
+    const ownerOf = (n) => {
+      const base = baseEntry.get(n);
+      if (base < 0) return n;
+      if (base >= records || !(recFlags.get(base) & 1) || baseEntry.get(base) >= 0) return -1;
+      const want = baseSeq.get(n), got = recSeq.get(base);
+      // Freeing a record raises its sequence number by one.
+      return got === want || (!(recFlags.get(base) & 2) && got === ((want + 1) & 0xffff)) ? base : -1;
+    };
+    for (let n = 0; n < recFlags.length; n++) {
+      if (baseEntry.get(n) < 0 || recSize.get(n) < 0) continue;
+      const base = ownerOf(n);
+      if (base >= 0 && recSize.get(base) < 0 && !(recFlags.get(n) & 2) === !(recFlags.get(base) & 2)) recSize.set(base, recSize.get(n));
+    }
+
+    // Chain each record's names, in order.
+    const first = new Int32Array(records).fill(-1), after = new Int32Array(linkRec.length);
+    for (let i = linkRec.length - 1; i >= 0; i--) {
+      const n = linkRec.a[i];
+      const owner = ownerOf(n);
+      if (owner < 0 || !(recFlags.get(n) & 2) !== !(recFlags.get(owner) & 2)) continue;
+      after[i] = first[owner];
+      first[owner] = i;
+    }
+    const primary = (entry) => {
+      let best = -1, rank = 9;
+      for (let i = first[entry]; i >= 0; i = after[i]) {
+        const space = linkSpace.a[i];
+        const r = space === 1 || space === 3 ? 0 : space === 2 ? 2 : 1;
+        if (r < rank) { rank = r; best = i; }
+      }
+      return best;
+    };
+
+    // The folder path a name sits in, checking sequence numbers on the way up.
+    const paths = new Map([[5, ""]]);
+    function parentOf(link) {
+      const p = linkParent.a[link];
+      if (p >= records || (recFlags.get(p) & 5) !== 5 || baseEntry.get(p) >= 0) return -1;
+      const want = linkParentSeq.a[link], got = recSeq.get(p);
+      if (want && got !== want && !(!(recFlags.get(p) & 2) && got === ((want + 1) & 0xffff))) return -1;
+      return p;
+    }
+    function folderOf(link) {
+      const chain = [], on = new Set();
+      let p = parentOf(link), prefix = null;
+      while (prefix === null) {
+        if (p < 0) prefix = UNKNOWN;
+        else if (paths.has(p)) prefix = paths.get(p);
+        else if (on.has(p) || chain.length >= 512 || primary(p) < 0) prefix = UNKNOWN;
+        else { on.add(p); chain.push(p); p = parentOf(primary(p)); }
+      }
+      while (chain.length) {
+        const entry = chain.pop();
+        const name = linkName.get(primary(entry));
+        prefix = prefix ? prefix + "\\" + name : name;
+        if (prefix.length > 32768) prefix = UNKNOWN;
+        paths.set(entry, prefix);
+      }
+      return prefix;
+    }
+
+    const stamp = (s) => s === Infinity ? "" : new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
+    for (let n = 0; n < records; n++) {
+      if (first[n] < 0 || !(recFlags.get(n) & 1)) continue;
+      if (!(recFlags.get(n) & 2) && !includeDeleted) continue;
+      let long = false;
+      for (let i = first[n]; i >= 0; i = after[i]) if (linkSpace.a[i] !== 2) long = true;
+      const isFolder = recFlags.get(n) & 4;
+      const seen = new Set();
+      for (let i = first[n]; i >= 0; i = after[i]) {
+        if (long && linkSpace.a[i] === 2) continue; // the 8.3 short name
+        const name = linkName.get(i);
+        if (!name || (name === "." && n === 5)) continue;
+        const folder = folderOf(i);
+        if (isFolder) { folderIndex(folder ? folder + "\\" + name : name); break; }
+        const key = folder + "\\" + name;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "");
+      }
+    }
+    if (damaged) L.warnings.push(damaged.toLocaleString("en-GB") + " damaged records or attributes were skipped, so some files may be missing.");
+    if (hugeSizes) L.warnings.push(hugeSizes.toLocaleString("en-GB") + " files have an impossible size. It is shown as 0.");
+  }
+
+  // ---------------------------------------------------------------- loading
+
+  async function load(file, includeDeleted) {
+    L = newListing();
+    let posted = 0;
+    const next = await openBytes(file, (fraction) => {
+      if (performance.now() - posted < 150) return;
+      posted = performance.now();
+      self.postMessage({ type: "progress", fraction, files: L.names.length });
+    });
+
+    const headParts = [];
+    let headLen = 0, chunk;
+    while (headLen < 262144 && (chunk = await next())) { headParts.push(chunk); headLen += chunk.length; }
+    const head = join(headParts, headLen);
+    let format;
+
+    if (isMft(head)) {
+      format = "raw";
+      await readRawMft(head, next, includeDeleted);
+    } else {
+      const encoding = encodingOf(head);
+      const decode = decoderFor(encoding);
+      let ended = headLen < 262144;
+      const startText = decode(head, ended);
+      format = formatOf(startText.slice(0, 65536));
+      let reader = null, push = null;
+      const json = [];
+      let jsonLen = 0;
+      if (format === "json") {
+        push = (text) => {
+          jsonLen += text.length;
+          if (jsonLen > MAX_JSON) throw new ListingError("The JSON is over 250 MB. Use a CSV listing instead.");
+          json.push(text);
+        };
+      } else {
+        reader = format === "mft" ? mftCsvReader(includeDeleted) : format === "csv" ? csvReader() : format === "dir" ? dirReader() : textReader();
+        push = lineSplitter(reader.line);
+      }
+      push(startText, ended);
+      while (!ended) {
+        chunk = await next();
+        ended = !chunk;
+        push(decode(chunk || new Uint8Array(0), ended), ended);
+      }
+      if (format === "json") readJson(json.join(""));
+      else reader.end();
+    }
+    self.postMessage({ type: "progress", fraction: 1, files: L.names.length, sorting: true });
+    finish(format);
+  }
+
+  // Remove repeated lines (the last one wins) and folders listed as files.
+  function dropRepeats(removed, folders) {
+    const last = new Int32Array(folders).fill(-1), before = new Int32Array(removed.length);
+    for (let i = 0; i < removed.length; i++) {
+      const f = L.folder.a[i];
+      before[i] = last[f];
+      last[f] = i;
+    }
+    for (let f = 0; f < folders; f++) {
+      const path = L.paths[f], seen = new Set();
+      for (let i = last[f]; i >= 0; i = before[i]) {
+        const name = L.names.get(i);
+        if (seen.has(name) || L.byPath.has(path ? path + "\\" + name : name)) removed[i] = 1;
+        else seen.add(name);
+      }
+    }
+  }
+
+  // Number folders depth first, then total everything.
+  function finish(format) {
+    L.names.seal();
+    L.modified.seal();
+    const n = L.paths.length, files = L.names.length;
+    const kids = Array.from({ length: n }, () => null);
+    for (let i = 1; i < n; i++) (kids[L.parents[i]] || (kids[L.parents[i]] = [])).push(i);
+    const lower = L.paths.map((p) => p.toLowerCase());
+    const order = [], stack = [0];
+    while (stack.length) {
+      const i = stack.pop();
+      order.push(i);
+      if (kids[i]) {
+        kids[i].sort((a, b) => (lower[a] > lower[b] ? -1 : lower[a] < lower[b] ? 1 : 0));
+        for (const k of kids[i]) stack.push(k);
+      }
+    }
+    const seqOf = new Int32Array(n);
+    order.forEach((old, seq) => { seqOf[old] = seq; });
+
+    // As listings._drop_repeats: not for either kind of $MFT.
+    const removed = new Uint8Array(files);
+    if (format !== "raw" && format !== "mft") dropRepeats(removed, n);
+
+    const paths = order.map((i) => L.paths[i]);
+    const info = order.map((i) => L.info[i]);
+    const parent = new Int32Array(n), end = new Int32Array(n);
+    order.forEach((old, seq) => { parent[seq] = old ? seqOf[L.parents[old]] : -1; end[seq] = seq; });
+    for (let s = n - 1; s > 0; s--) end[parent[s]] = Math.max(end[parent[s]], end[s]);
+
+    // Files in folder order, so a folder and everything under it is one run.
+    const count = new Int32Array(n + 1);
+    let total = 0;
+    for (let i = 0; i < files; i++) {
+      L.folder.a[i] = seqOf[L.folder.a[i]];
+      if (!removed[i]) { count[L.folder.a[i] + 1]++; total++; }
+    }
+    if (!total) throw new ListingError("No files were found in that listing.");
+    for (let s = 0; s < n; s++) count[s + 1] += count[s];
+    const sorted = new Int32Array(total), place = count.slice(0, n);
+    for (let i = 0; i < files; i++) if (!removed[i]) sorted[place[L.folder.a[i]]++] = i;
+
+    // Own files of each folder, by sensitivity and by rule, so that a change
+    // of ticks is totalled without looking at every file again.
+    const sev = new Float64Array(n * 5), bytes = new Float64Array(n), num = new Float64Array(n);
+    const direct = new Float64Array(n * 5), directBytes = new Float64Array(n);
+    const cellStart = new Int32Array(n + 1);
+    const cellRule = new Numbers(Uint16Array), cellFiles = new Numbers(Int32Array);
+    const cellBytes = new Numbers(Float64Array), cellFolderOnly = new Numbers(Int32Array);
+    for (let s = 0; s < n; s++) {
+      const here = new Map();
+      for (let at = count[s]; at < count[s + 1]; at++) {
+        const i = sorted[at], size = L.size.a[i], r = L.rule.a[i];
+        direct[s * 5 + L.severity.a[i] + 1]++;
+        num[s]++;
+        directBytes[s] += size;
+        if (!r) continue;
+        let cell = here.get(r);
+        if (cell === undefined) {
+          here.set(r, cell = cellRule.length);
+          cellRule.push(r); cellFiles.push(0); cellBytes.push(0); cellFolderOnly.push(0);
+        }
+        cellFiles.a[cell]++;
+        cellBytes.a[cell] += size;
+        if (L.evidence.a[i] === 2) cellFolderOnly.a[cell]++;
+      }
+      cellStart[s + 1] = cellRule.length;
+    }
+    sev.set(direct);
+    bytes.set(directBytes);
+    for (let s = n - 1; s > 0; s--) {
+      const up = parent[s];
+      num[up] += num[s]; bytes[up] += bytes[s];
+      for (let v = 0; v < 5; v++) sev[up * 5 + v] += sev[s * 5 + v];
+    }
+
+    Object.assign(L, { paths, info, parent, end, sorted, start: count, sev, bytes, num, direct, directBytes,
+      cellStart, cellRule, cellFiles, cellBytes, cellFolderOnly, byPath: null, parents: null, cache: null,
+      ticks: new Map(), version: 0, on: new Uint8Array(n), has: new Uint8Array(n) });
+    applyTicks();
+    if (L.badStatus) L.warnings.push(L.badStatus.toLocaleString("en-GB") + " values in the Status column were not recognised and were ignored.");
+
+    const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths" };
+    self.postMessage({ type: "done", summary: { format: names[format], folders: n - 1, hasStatus: L.hasStatus, warnings: L.warnings, ...totals() } });
+  }
+
+  // ---------------------------------------------------------------- ticks
+
+  // A folder follows the closest folder above it that has its own tick.
+  function applyTicks() {
+    const n = L.paths.length, on = L.on, has = L.has;
+    for (let s = 0; s < n; s++) {
+      const own = L.ticks.get(L.paths[s]);
+      on[s] = own === undefined ? (s ? on[L.parent[s]] : 1) : own ? 1 : 0;
+      has[s] = on[s] ? 2 : 1; // bit 1: something unticked, bit 2: something ticked
+    }
+    for (let s = n - 1; s > 0; s--) has[L.parent[s]] |= has[s];
+    L.version++;
+    L.cache = null;
+  }
+
+  // Totals for the ticked folders only.
+  function totals() {
+    const severities = { "-1": 0, 0: 0, 1: 0, 2: 0, 3: 0 }, rules = new Map();
+    let files = 0, bytes = 0;
+    for (let s = 0; s < L.paths.length; s++) {
+      if (!L.on[s]) continue;
+      for (let v = 0; v < 5; v++) severities[v - 1] += L.direct[s * 5 + v];
+      files += L.start[s + 1] - L.start[s];
+      bytes += L.directBytes[s];
+      for (let c = L.cellStart[s]; c < L.cellStart[s + 1]; c++) {
+        const id = L.cellRule.a[c];
+        let row = rules.get(id);
+        if (!row) rules.set(id, row = { id, files: 0, bytes: 0, onName: 0, folderOnly: 0 });
+        row.files += L.cellFiles.a[c];
+        row.bytes += L.cellBytes.a[c];
+        row.folderOnly += L.cellFolderOnly.a[c];
+        row.onName += L.cellFiles.a[c] - L.cellFolderOnly.a[c];
+      }
+    }
+    const list = [...rules.values()].map((r) => {
+      const info = ruleInfo(r.id);
+      return { ...r, label: info.label, category: info.category, severity: info.severity };
+    }).sort((a, b) => b.severity - a.severity || b.files - a.files);
+    return { files, bytes, severities, rules: list, custom: L.ticks.size > 0 };
+  }
+
+  const state = (seq) => ({ seq, on: !!L.on[seq], mixed: L.has[seq] === 3 });
+
+  // Tick or untick a folder and everything below it. show is the list of
+  // folders on screen, whose boxes need repainting.
+  function tick({ seq, on, show }) {
+    const path = L.paths[seq];
+    if (!path) L.ticks.clear();
+    else {
+      for (const key of L.ticks.keys()) if (key === path || key.startsWith(path + "\\")) L.ticks.delete(key);
+    }
+    applyTicks();
+    if (!!L.on[seq] !== on) {
+      L.ticks.set(path, on);
+      applyTicks();
+    }
+    return { ...totals(), states: show.map(state) };
+  }
+
+  // ---------------------------------------------------------------- queries
+
+  function node(seq) {
+    const p = L.paths[seq];
+    let hasChildren = false;
+    for (let c = seq + 1; c <= L.end[seq]; c = L.end[c] + 1) if (L.num[c]) { hasChildren = true; break; }
+    return { ...state(seq), name: p.slice(p.lastIndexOf("\\") + 1), path: p, hasChildren, files: L.num[seq], bytes: L.bytes[seq],
+      high: L.sev[seq * 5 + 4], medium: L.sev[seq * 5 + 3], low: L.sev[seq * 5 + 2] };
+  }
+
+  function children({ seq, offset, limit }) {
+    const out = [];
+    let seen = 0, more = false;
+    for (let c = seq + 1; c <= L.end[seq]; c = L.end[c] + 1) {
+      if (!L.num[c]) continue;
+      if (seen++ < offset) continue;
+      if (out.length === limit) { more = true; break; }
+      out.push(node(c));
+    }
+    return { folders: out, more };
+  }
+
+  // Positions in L.sorted that pass the filters. Kept for paging.
+  function matches(f) {
+    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.evidence, f.q, L.version]);
+    if (L.cache && L.cache.key === key) return L.cache.found;
+    const from = f.folder === null ? 0 : L.start[f.folder];
+    const to = f.folder === null ? L.sorted.length : L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
+    const q = f.q.toLowerCase();
+    const inPath = q ? L.paths.map((p) => p.toLowerCase().includes(q)) : null;
+    const found = new Int32Array(to - from);
+    let n = 0;
+    for (let at = from; at < to; at++) {
+      const i = L.sorted[at];
+      if (!L.on[L.folder.a[i]]) continue;
+      if (f.severity !== null && L.severity.a[i] !== f.severity) continue;
+      if (f.rule && L.rule.a[i] !== f.rule) continue;
+      if (f.evidence === "name" && L.evidence.a[i] !== 1 && L.evidence.a[i] !== 3) continue;
+      if (f.evidence === "folder" && L.evidence.a[i] !== 2) continue;
+      if (q && !inPath[L.folder.a[i]] && !L.names.get(i).toLowerCase().includes(q)) continue;
+      found[n++] = i;
+    }
+    L.cache = { key, found: found.subarray(0, n) };
+    return L.cache.found;
+  }
+
+  function fileRow(i) {
+    const seq = L.folder.a[i], name = L.names.get(i);
+    const c = classify(L.info[seq], name, true);
+    const info = c.rule ? ruleInfo(c.rule) : null;
+    return { folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i), status: R.statuses[L.status.a[i]],
+      severity: c.severity, rule: info ? info.label : "", category: info ? info.category : "",
+      evidence: EVIDENCE[c.evidence], term: c.term, also: c.also };
+  }
+
+  function files({ filters, offset, limit }) {
+    const found = matches(filters);
+    return { total: found.length, rows: Array.from(found.subarray(offset, offset + limit), fileRow) };
+  }
+
+  // The same guard as the Python export: Excel must not run a name as a formula.
+  function csvLine(values) {
+    return values.map((v) => {
+      let s = String(v);
+      if (typeof v === "string" && s && "=+-@\t\r".includes(s[0])) s = "'" + s;
+      return /[",\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
+    }).join(",") + "\r\n";
+  }
+
+  function csv({ kind, filters }) {
+    const parts = ["\ufeff"];
+    let lines = [];
+    const write = (values) => {
+      lines.push(csvLine(values));
+      if (lines.length === 5000) { parts.push(new Blob([lines.join("")])); lines = []; }
+    };
+    if (kind === "files") {
+      write(["Folder", "File", "Size (bytes)", "Modified", "Status", "Sensitivity", "Likely data type",
+        "Category", "Matched on", "Matched term", "Also matched"]);
+      for (const i of matches(filters)) {
+        const r = fileRow(i);
+        write([r.folder, r.name, r.size, r.modified, r.status, R.severities[r.severity], r.rule, r.category, r.evidence, r.term, r.also]);
+      }
+    } else {
+      write(["Folder", "Files", "Size (bytes)", "High", "Medium", "Low", "Not sorted", "System files", "Likely data types"]);
+      for (let s = 0; s < L.paths.length; s++) {
+        const from = L.start[s], to = L.start[s + 1];
+        if (from === to || !L.on[s]) continue;
+        const sev = [0, 0, 0, 0, 0], rules = new Map();
+        let bytes = 0;
+        for (let at = from; at < to; at++) {
+          const i = L.sorted[at], r = L.rule.a[i];
+          sev[L.severity.a[i] + 1]++;
+          bytes += L.size.a[i];
+          if (r) rules.set(r, (rules.get(r) || 0) + 1);
+        }
+        write([L.paths[s], to - from, bytes, sev[4], sev[3], sev[2], sev[1], sev[0],
+          [...rules].sort((a, b) => b[1] - a[1]).map(([r, c]) => ruleInfo(r).label + " (" + c.toLocaleString("en-GB") + ")").join("; ")]);
+      }
+    }
+    parts.push(lines.join(""));
+    return new Blob(parts, { type: "text/csv;charset=utf-8" });
+  }
+
+  const operations = { node: ({ seq }) => node(seq), children, files, csv, tick };
+
+  self.onmessage = async ({ data }) => {
+    try {
+      if (data.type === "load") {
+        setRules(data.rules);
+        await load(data.file, data.includeDeleted);
+      } else {
+        self.postMessage({ type: "reply", id: data.id, result: operations[data.type](data) });
+      }
+    } catch (e) {
+      const message = e instanceof ListingError ? e.message
+        : e instanceof RangeError ? "The browser ran out of memory. Close other tabs, or split the listing."
+          : "Something went wrong reading this file. " + String(e && e.message || e).slice(0, 200);
+      if (data.type === "load") { L = null; self.postMessage({ type: "error", message }); }
+      else self.postMessage({ type: "reply", id: data.id, error: message });
+    }
+  };
+};

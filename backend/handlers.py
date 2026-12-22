@@ -1,16 +1,19 @@
 """HTTP request dispatcher for the JSON Export Browser API."""
 from __future__ import annotations
 
+import hmac
 import json
+import os
 import sqlite3
 import subprocess
+import tempfile
 import time
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .config import BASE_DIR, DATA_DIR, MAX_IMPORT_BYTES, WEB_DIR
+from .config import BASE_DIR, DATA_DIR, MAX_IMPORT_BYTES, MAX_LISTING_BYTES, TOKEN, UPDATES_DISABLED, WEB_DIR
 from .db import get_db
 from .importer import (
     hash_file_path,
@@ -19,7 +22,9 @@ from .importer import (
     store_export,
     validate_export_schema,
 )
+from . import listings as listings_mod
 from . import pii as pii_mod
+from .readers import ListingError
 
 
 class FileBrowserHandler(SimpleHTTPRequestHandler):
@@ -56,13 +61,53 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
                 time.sleep(base_sleep * attempt)
 
     # ------------------------------------------------------------------
+    # Access
+    # ------------------------------------------------------------------
+
+    def _authorised(self) -> bool:
+        """Check the access key, and refuse writes sent by other websites.
+
+        With JEB_TOKEN set, the first visit carries ``?token=`` and is swapped
+        for a cookie. Sends the error response itself when it returns False.
+        """
+        if self.command not in ("GET", "HEAD") and self.headers.get("Sec-Fetch-Site", "none") not in ("same-origin", "none"):
+            self._error_response(HTTPStatus.FORBIDDEN, "Cross-site request refused")
+            return False
+        if not TOKEN:
+            return True
+        url = urlparse(self.path)
+        given = parse_qs(url.query).get("token", [""])[0]
+        if self.command == "GET" and hmac.compare_digest(given.encode(), TOKEN.encode()):
+            self.send_response(HTTPStatus.SEE_OTHER)
+            self.send_header("Set-Cookie", f"jeb_token={TOKEN}; HttpOnly; SameSite=Strict; Path=/")
+            # A single leading slash, so this can never point at another host.
+            self.send_header("Location", "/" + url.path.lstrip("/\\"))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return False
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            key, _, value = part.strip().partition("=")
+            if key == "jeb_token" and hmac.compare_digest(value.encode(), TOKEN.encode()):
+                return True
+        self._error_response(HTTPStatus.UNAUTHORIZED, "Open the link printed when the app started.")
+        return False
+
+    def do_HEAD(self):
+        if self._authorised():
+            super().do_HEAD()
+
+    # ------------------------------------------------------------------
     # Routing
     # ------------------------------------------------------------------
 
     def do_GET(self):
+        if not self._authorised():
+            return None
         parsed = urlparse(self.path)
         params = parse_qs(parsed.query)
 
+        if parsed.path.startswith("/api/listing"):
+            return self._handle_listing_get(parsed.path, params)
         if parsed.path == "/api/overview":
             return self._handle_overview()
         if parsed.path == "/api/exports":
@@ -109,8 +154,12 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        if not self._authorised():
+            return None
         parsed = urlparse(self.path)
 
+        if parsed.path.startswith("/api/listing"):
+            return self._handle_listing_post(parsed.path, parse_qs(parsed.query))
         if parsed.path == "/api/import":
             return self._handle_import_json()
         if parsed.path == "/api/pii-patterns":
@@ -143,6 +192,8 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
         return self._error_response(HTTPStatus.NOT_FOUND, "Unknown endpoint")
 
     def do_PUT(self):
+        if not self._authorised():
+            return None
         parsed = urlparse(self.path)
         if parsed.path.startswith("/api/pii-patterns/"):
             try:
@@ -153,6 +204,8 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
         return self._error_response(HTTPStatus.NOT_FOUND, "Unknown endpoint")
 
     def do_DELETE(self):
+        if not self._authorised():
+            return None
         parsed = urlparse(self.path)
 
         if parsed.path.startswith("/api/pii-patterns/"):
@@ -173,6 +226,117 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
             return self._handle_delete_export(export_id)
 
         return self._error_response(HTTPStatus.NOT_FOUND, "Unknown endpoint")
+
+    # ------------------------------------------------------------------
+    # Listings (whole drives)
+    # ------------------------------------------------------------------
+
+    _LISTING_GETS = {
+        "summary": listings_mod.summary,
+        "folders": listings_mod.folders,
+        "hot-folders": listings_mod.hot_folders,
+        "files": listings_mod.files,
+    }
+
+    def _handle_listing_get(self, path: str, query: dict):
+        params = {k: v[0] for k, v in query.items()}
+        parts = path.strip("/").split("/")
+        conn = get_db()
+        try:
+            if parts == ["api", "listings"]:
+                return self._json_response({"listings": listings_mod.list_listings(conn),
+                                            "max_upload_bytes": MAX_LISTING_BYTES})
+            if len(parts) != 4 or parts[1] != "listing":
+                return self._error_response(HTTPStatus.NOT_FOUND, "Unknown endpoint")
+            listing_id, action = int(parts[2]), parts[3]
+            if action in self._LISTING_GETS:
+                return self._json_response(self._LISTING_GETS[action](conn, listing_id, params))
+            if action == "reviews":
+                return self._json_response(listings_mod.review_log(conn, listing_id))
+            if action == "export.csv":
+                chunks = listings_mod.export_csv(conn, listing_id, params)
+                kind = params.get("kind") or "folders"
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="{kind}.csv"')
+                self.end_headers()  # HTTP/1.0: the closed connection marks the end
+                try:
+                    for chunk in chunks:
+                        self.wfile.write(chunk)
+                except OSError:
+                    pass  # download cancelled
+                return None
+            return self._error_response(HTTPStatus.NOT_FOUND, "Unknown endpoint")
+        except LookupError as exc:
+            return self._error_response(HTTPStatus.NOT_FOUND, str(exc))
+        except ValueError as exc:
+            return self._error_response(HTTPStatus.BAD_REQUEST, str(exc))
+        finally:
+            conn.close()
+
+    def _handle_listing_post(self, path: str, query: dict):
+        params = {k: v[0] for k, v in query.items()}
+        parts = path.strip("/").split("/")
+        if parts == ["api", "listings"]:
+            return self._handle_listing_upload(params)
+        if len(parts) != 4 or parts[1] != "listing" or parts[3] not in ("review", "rescan", "ticks"):
+            return self._error_response(HTTPStatus.NOT_FOUND, "Unknown endpoint")
+        body = None
+        if parts[3] != "rescan":
+            body = self._read_json_body()
+            if body is None:
+                return None
+        conn = get_db()
+        try:
+            if parts[3] == "ticks":
+                return self._json_response(listings_mod.set_ticks(conn, int(parts[2]), body))
+            if parts[3] == "review":
+                return self._json_response(listings_mod.add_review(conn, int(parts[2]), body))
+            listings_mod.get_listing(conn, int(parts[2]))
+            return self._json_response(listings_mod.rescan_listing(conn, int(parts[2])))
+        except LookupError as exc:
+            return self._error_response(HTTPStatus.NOT_FOUND, str(exc))
+        except (ValueError, AttributeError) as exc:
+            return self._error_response(HTTPStatus.BAD_REQUEST, str(exc))
+        finally:
+            conn.close()
+
+    def _handle_listing_upload(self, params: dict):
+        """Stream the raw request body to a temp file, then import it."""
+        try:
+            left = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            left = 0
+        if left <= 0:
+            return self._error_response(HTTPStatus.BAD_REQUEST, "The file is empty.")
+        if left > MAX_LISTING_BYTES:
+            return self._error_response(HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                                        "Too large to upload. Use import_listing.py instead.")
+        fd, tmp = tempfile.mkstemp(prefix="upload-", dir=DATA_DIR)
+        conn = None
+        try:
+            with os.fdopen(fd, "wb") as out:
+                while left:
+                    chunk = self.rfile.read(min(left, 1 << 20))
+                    if not chunk:
+                        raise ListingError("The upload was cut short.")
+                    out.write(chunk)
+                    left -= len(chunk)
+            conn = get_db()
+            result, status = listings_mod.import_listing(
+                conn, Path(tmp), params.get("name", ""),
+                replace=params.get("replace") == "1",
+                source_name=params.get("file", "upload")), HTTPStatus.OK
+        except ListingError as exc:
+            result, status = {"error": str(exc)}, HTTPStatus.BAD_REQUEST
+        except Exception as exc:  # always answer the browser, and log the cause
+            self.log_error("listing import failed: %r", exc)
+            result, status = {"error": "Could not read that file."}, HTTPStatus.BAD_REQUEST
+        finally:
+            if conn:
+                conn.close()
+            os.unlink(tmp)
+        return self._json_response(result, status)
 
     # ------------------------------------------------------------------
     # Exports — list
@@ -1125,6 +1289,8 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
         )
 
     def _handle_updates_apply(self):
+        if UPDATES_DISABLED:
+            return self._error_response(HTTPStatus.FORBIDDEN, "Updates are turned off for this copy.")
         if not (BASE_DIR / ".git").exists():
             return self._error_response(
                 HTTPStatus.BAD_REQUEST,

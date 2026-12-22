@@ -9,3 +9,12 @@ frontend/node_modules/.tmp/
 .vscode/
 .idea/
 *.swp
+
+# Imported data is often confidential. Only the made-up examples are tracked.
+data/*
+!data/.gitkeep
+!data/examples/
+*.csv
+*.db
+*.db-wal
+*.db-shm

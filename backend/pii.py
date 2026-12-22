@@ -2,7 +2,7 @@
 
 Patterns live in the ``pii_patterns`` table and can be edited via the Settings
 UI. On first boot, the table is seeded from ``BUILTIN_PATTERNS`` below. A small
-in-process cache compiles keyword regexes lazily and invalidates itself when a
+in-process cache holds the enabled patterns and invalidates itself when a
 pattern is created/updated/deleted.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ import threading
 # Builtin defaults (seeded into DB on first run, also used by "Reset").
 # ---------------------------------------------------------------------------
 
-BUILTIN_PATTERNS: list[dict] = [
+CORE_PATTERNS: list[dict] = [
     # Legal agreements
     {"label": "Contract or agreement", "category": "Legal agreements", "severity": "high", "score": 35,
      "keywords": ["contract", "agreement", "msa", "sow", "statement of work", "order form", "master service"]},
@@ -29,11 +29,11 @@ BUILTIN_PATTERNS: list[dict] = [
 
     # Government ID
     {"label": "Passport or travel identity", "category": "Government ID", "severity": "high", "score": 40,
-     "keywords": ["passport", "travel document", "resident permit", "visa", "immigration"]},
+     "keywords": ["passport", "travel document", "resident permit", "visa application", "work visa", "immigration"]},
     {"label": "Driver license records", "category": "Government ID", "severity": "high", "score": 38,
      "keywords": ["driver license", "drivers license", "driving licence", "dmv", "vehicle registration"]},
     {"label": "National ID / SSN", "category": "Government ID", "severity": "high", "score": 44,
-     "keywords": ["ssn", "social security", "national id", "national insurance", "sin number", "tax id", "ein", "tin"]},
+     "keywords": ["ssn", "social security", "national id", "national insurance", "sin number", "tax id", "ein number", "tin number"]},
     {"label": "Birth certificate", "category": "Government ID", "severity": "high", "score": 40,
      "keywords": ["birth certificate", "birth record", "certificate of birth"]},
 
@@ -55,31 +55,32 @@ BUILTIN_PATTERNS: list[dict] = [
     {"label": "Tax forms and identifiers", "category": "Tax & payroll", "severity": "high", "score": 36,
      "keywords": ["w-2", "w2", "w-9", "w9", "1099", "tax return", "irs", "tax form"]},
     {"label": "Payroll / compensation records", "category": "Tax & payroll", "severity": "medium", "score": 24,
-     "keywords": ["payroll", "salary", "bonus", "compensation", "payslip", "direct deposit", "wage", "overtime"]},
+     "keywords": ["compensation", "direct deposit", "overtime"]},
 
     # Financial accounts
     {"label": "Banking / payment instructions", "category": "Financial accounts", "severity": "high", "score": 34,
-     "keywords": ["bank account", "routing number", "iban", "swift", "wire transfer", "payment instruction", "ach"]},
+     "keywords": ["routing number", "iban", "swift code", "wire transfer", "payment instruction", "ach payment",
+                  "bank account detail"]},
     {"label": "Credit card data", "category": "Financial accounts", "severity": "high", "score": 42,
-     "keywords": ["credit card", "card number", "cvv", "cardholder", "pci", "debit card"]},
-    {"label": "Invoice / billing records", "category": "Financial accounts", "severity": "medium", "score": 16,
+     "keywords": ["card number", "cvv", "cardholder", "pci"]},
+    {"label": "Invoice / billing records", "category": "Financial accounts", "severity": "low", "score": 16,
      "keywords": ["invoice", "billing", "purchase order", "receipt", "accounts payable", "accounts receivable"]},
     {"label": "Expense / reimbursement", "category": "Financial accounts", "severity": "low", "score": 12,
      "keywords": ["expense report", "reimbursement", "travel expense", "per diem"]},
     {"label": "Equity / stock grants", "category": "Financial accounts", "severity": "medium", "score": 22,
-     "keywords": ["stock grant", "equity", "rsu", "stock option", "vesting", "espp", "cap table"]},
+     "keywords": ["stock grant", "equity grant", "share scheme", "rsu", "stock option", "vesting", "espp", "cap table"]},
 
     # Health data
     {"label": "Medical / health records", "category": "Health data", "severity": "high", "score": 32,
      "keywords": ["medical", "health record", "patient", "diagnosis", "prescription", "phi", "hipaa"]},
     {"label": "Insurance claims", "category": "Health data", "severity": "high", "score": 28,
-     "keywords": ["insurance claim", "health insurance", "dental", "vision", "benefits enrollment", "cobra"]},
+     "keywords": ["insurance claim", "health insurance", "dental", "vision insurance", "benefits enrollment", "cobra election"]},
 
     # Employment / HR
     {"label": "Performance reviews", "category": "Employment records", "severity": "medium", "score": 20,
      "keywords": ["performance review", "annual review", "evaluation", "appraisal", "feedback", "pip", "performance improvement"]},
     {"label": "Termination / disciplinary", "category": "Employment records", "severity": "high", "score": 30,
-     "keywords": ["termination", "disciplinary", "separation agreement", "severance", "exit interview", "dismissal"]},
+     "keywords": ["termination letter", "termination of employment", "disciplinary", "separation agreement", "severance", "exit interview", "dismissal"]},
     {"label": "Offer letters / employment", "category": "Employment records", "severity": "medium", "score": 22,
      "keywords": ["offer letter", "employment agreement", "hire letter", "onboarding", "i-9", "work authorization", "e-verify"]},
     {"label": "Background checks", "category": "Sensitive personnel", "severity": "medium", "score": 26,
@@ -93,10 +94,96 @@ BUILTIN_PATTERNS: list[dict] = [
     {"label": "Credentials / secret tokens", "category": "Credentials & secrets", "severity": "high", "score": 36,
      "keywords": ["api key", "api_key", "secret", "token", "passwd", "password", "private key", "ssh key", "credential"]},
     {"label": "Certificates / keystores", "category": "Credentials & secrets", "severity": "medium", "score": 24,
-     "keywords": ["certificate", "keystore", "truststore", "pem", "pfx", "p12", "ssl cert"]},
+     "keywords": ["ssl certificate", "client certificate", "keystore", "truststore", "pem", "pfx", "p12", "ssl cert"]},
     {"label": "Audit / access logs", "category": "IT security", "severity": "medium", "score": 18,
-     "keywords": ["audit log", "access log", "auth log", "login history", "access control", "acl", "permission"]},
+     "keywords": ["audit log", "access log", "auth log", "login history", "access control list", "permissions report"]},
 ]
+
+
+# UK terms. Kept as a separate list so databases seeded before these existed
+# can be topped up once without touching patterns the user has edited.
+UK_PATTERNS: list[dict] = [
+    {"label": "UK payroll forms", "category": "Tax & payroll", "severity": "high", "score": 40,
+     "keywords": ["p45", "p46", "p60", "p11d", "p11", "p32", "starter checklist"]},
+    {"label": "PAYE / HMRC records", "category": "Tax & payroll", "severity": "medium", "score": 28,
+     "keywords": ["paye", "hmrc", "tax code", "utr", "self assessment", "student loan"]},
+    {"label": "Pay, salaries and timesheets", "category": "Tax & payroll", "severity": "high", "score": 34,
+     "keywords": ["payslip", "pay slip", "payroll", "salary", "salaries", "wage", "pay review", "pay rise",
+                  "holiday pay", "timesheet", "time sheet"]},
+    {"label": "Commission and bonus", "category": "Tax & payroll", "severity": "medium", "score": 25,
+     "keywords": ["commission", "bonus", "bonuses", "pay plan", "payplan",
+                  "-bonus credit", "-bonus debit", "-bonus rec", "-bonus reconciliation", "-bonus estimate"]},
+    {"label": "Pensions", "category": "Tax & payroll", "severity": "high", "score": 32,
+     "keywords": ["pension", "auto enrolment", "automatic enrolment"]},
+    {"label": "National Insurance", "category": "Government ID", "severity": "high", "score": 44,
+     "keywords": ["national insurance", "ni number", "nino"]},
+    {"label": "UK driving licence", "category": "Government ID", "severity": "high", "score": 38,
+     "keywords": ["driving licence", "driver licence", "drivers licence", "licence check", "dvla licence"]},
+    {"label": "Right to work / DBS", "category": "Government ID", "severity": "high", "score": 40,
+     "keywords": ["right to work", "dbs check", "dbs certificate", "crb check", "share code", "biometric residence",
+                  "proof of identity", "proof of id", "photo id", "proof of address"]},
+    {"label": "Sickness and absence", "category": "Health data", "severity": "high", "score": 42,
+     "keywords": ["sick", "sickness", "ssp", "smp", "sick note", "sicknote", "fit note", "fitnote", "occupational health",
+                  "maternity", "paternity", "absence", "return to work"]},
+    {"label": "Accidents and injuries", "category": "Health data", "severity": "high", "score": 38,
+     "keywords": ["accident", "riddor", "personal injury"]},
+    {"label": "Disability and NHS", "category": "Health data", "severity": "high", "score": 40,
+     "keywords": ["nhs", "disability", "blue badge", "reasonable adjustment", "gp letter"]},
+    {"label": "Motability scheme", "category": "Health data", "severity": "medium", "score": 27,
+     "keywords": ["motability"]},
+    {"label": "Special category data", "category": "Personal identifiers", "severity": "high", "score": 42,
+     "keywords": ["ethnicity", "ethnic origin", "religion", "trade union", "equal opportunities",
+                  "sexual orientation", "safeguarding"]},
+    {"label": "Grievance, disciplinary, redundancy", "category": "Employment records", "severity": "high", "score": 43,
+     "keywords": ["grievance", "disciplinary", "redundancy", "redundancies", "tupe", "settlement agreement",
+                  "employment tribunal", "tribunal", "acas", "dismissal", "whistleblowing"]},
+    {"label": "HR and staff files", "category": "Employment records", "severity": "high", "score": 36,
+     "keywords": ["human resources", "hr", "personnel", "current employees", "past employees", "employee file",
+                  "staff file", "staff list", "leavers", "new starter", "curriculum vitae", "cv", "cvs",
+                  "-cv joint", "-cv boot", "-12 hr", "-24 hr", "-48 hr", "-72 hr",
+                  "contract of employment", "next of kin", "job application", "interview notes", "probation"]},
+    {"label": "General staff records", "category": "Employment records", "severity": "medium", "score": 21,
+     "keywords": ["staff", "employee", "mileage"]},
+    {"label": "Holiday and leave", "category": "Employment records", "severity": "medium", "score": 20,
+     "keywords": ["holiday", "annual leave"]},
+    {"label": "Vehicle keeper records", "category": "Customer records", "severity": "medium", "score": 26,
+     "keywords": ["v5", "v5c", "log book", "logbook", "registered keeper", "sorn",
+                  "-accts v5", "-accounts v5", "-budget v5", "-forecast v5", "-draft v5"]},
+    {"label": "Customers and debtors", "category": "Customer records", "severity": "medium", "score": 26,
+     "keywords": ["customer", "debtor", "aged debt", "sales ledger", "deposit", "refund",
+                  "part exchange", "finance settlement", "settlement letter", "settlement figure"]},
+    {"label": "Customer finance and credit checks", "category": "Customer records", "severity": "high", "score": 36,
+     "keywords": ["finance agreement", "hire purchase", "pcp", "credit application", "credit check",
+                  "credit search", "experian", "equifax", "proof of income"]},
+    {"label": "Bank and card records", "category": "Financial accounts", "severity": "medium", "score": 24,
+     "keywords": ["bank", "banking", "cheque", "sort code", "chaps", "direct debit", "standing order", "barclaycard",
+                  "loan", "bank detail", "bank mandate"]},
+    {"label": "Card payments and receipts", "category": "Financial accounts", "severity": "medium", "score": 22,
+     "keywords": ["credit card", "debit card", "-company credit card", "-company debit card",
+                  "-virtual credit card"]},
+    {"label": "Company card spending", "category": "Business records", "severity": "low", "score": 17,
+     "keywords": ["company credit card", "company debit card", "virtual credit card", "corporate card",
+                  "purchasing card"]},
+    {"label": "Life event and legal status", "category": "Government ID", "severity": "high", "score": 40,
+     "keywords": ["marriage certificate", "death certificate", "deed poll", "probate", "power of attorney"]},
+    {"label": "Accounting system data", "category": "Financial accounts", "severity": "medium", "score": 22,
+     "keywords": ["sage", "quickbooks", "xero"]},
+    {"label": "Debt recovery and court", "category": "Legal agreements", "severity": "high", "score": 32,
+     "keywords": ["ccj", "county court", "court order", "bailiff", "attachment of earnings", "litigation",
+                  "solicitor", "small claim"]},
+    {"label": "Data protection requests", "category": "Personal identifiers", "severity": "high", "score": 34,
+     "keywords": ["subject access", "dsar", "gdpr request", "data breach"]},
+    {"label": "Recordings and CCTV", "category": "Personal identifiers", "severity": "medium", "score": 26,
+     "keywords": ["cctv footage", "cctv recording", "call recording", "hr recording", "voicemail"]},
+    {"label": "Supplier and ledger records", "category": "Business records", "severity": "low", "score": 10,
+     "keywords": ["supplier", "purchase ledger", "nominal ledger", "remittance", "statement", "credit note",
+                  "self billed", "self billing", "inv", "invs", "bacs", "proforma", "vat return", "bonus credit note", "bonus rec", "bonus reconciliation",
+                  "utility bill"]},
+]
+
+# A keyword that starts with "-" is an exception: "-bonus credit" stops the
+# rule matching any name that contains "bonus credit".
+BUILTIN_PATTERNS: list[dict] = CORE_PATTERNS + UK_PATTERNS
 
 
 # File extensions relevant for PII scanning (business/document files).
@@ -107,7 +194,9 @@ PII_RELEVANT_EXTENSIONS = {
     # Presentations
     "ppt", "pptx", "odp", "key",
     # Spreadsheets
-    "xls", "xlsx", "csv", "ods", "numbers", "tsv",
+    "xls", "xlsx", "xlsm", "xlsb", "xlt", "xltx", "csv", "ods", "numbers", "tsv",
+    # Print output, forms, web pages and drawings saved by office systems
+    "docm", "dot", "dotx", "prn", "pub", "one", "vsd", "vsdx", "htm", "html", "mht", "xps", "oft", "vcf", "ics",
     # Images
     "jpg", "jpeg", "png", "gif", "bmp", "tiff", "tif", "svg", "webp", "heic", "raw", "ico",
     # Archives
@@ -115,9 +204,9 @@ PII_RELEVANT_EXTENSIONS = {
     # Email
     "eml", "msg", "pst", "mbox", "ost",
     # Database files
-    "mdb", "accdb", "sql", "db", "sqlite", "dbf",
+    "mdb", "accdb", "sql", "db", "sqlite", "dbf", "bak", "mdf", "dta", "qbw",
     # Media
-    "mp3", "mp4", "avi", "mov", "wav", "wmv", "flv", "mkv", "m4a", "aac",
+    "mp3", "mp4", "avi", "mov", "wav", "wmv", "flv", "mkv", "m4a", "aac", "wma", "amr",
 }
 
 
@@ -128,25 +217,49 @@ ALLOWED_SEVERITIES = ("high", "medium", "low")
 # Seeding
 # ---------------------------------------------------------------------------
 
-def seed_builtin_patterns(conn: sqlite3.Connection) -> None:
-    """Insert builtin patterns if the table is empty. Idempotent."""
-    count = conn.execute("SELECT COUNT(*) FROM pii_patterns").fetchone()[0]
-    if count > 0:
-        return
+_UK_SEED_MIGRATION = 5  # row in schema_migrations; see backend/db.py
+
+
+def _insert_patterns(conn: sqlite3.Connection, patterns: list[dict]) -> None:
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     conn.executemany(
         """INSERT INTO pii_patterns
            (label, category, severity, score, keywords, enabled, is_builtin, updated_at)
            VALUES (?, ?, ?, ?, ?, 1, 1, ?)""",
-        [
-            (
-                p["label"], p["category"], p["severity"], p["score"],
-                json.dumps(p["keywords"]), now,
+        [(p["label"], p["category"], p["severity"], p["score"], json.dumps(p["keywords"]), now)
+         for p in patterns],
+    )
+
+
+def seed_builtin_patterns(conn: sqlite3.Connection) -> None:
+    """Seed an empty table, or add the UK terms once to an older database."""
+    count = conn.execute("SELECT COUNT(*) FROM pii_patterns").fetchone()[0]
+    if count == 0:
+        _insert_patterns(conn, BUILTIN_PATTERNS)
+    elif not conn.execute(
+        "SELECT 1 FROM schema_migrations WHERE id = ?", (_UK_SEED_MIGRATION,)
+    ).fetchone():
+        # Bring core rules up to date too, but only those never edited: seeded
+        # rows share one timestamp, and any edit or toggle gives a row its own.
+        seeded = conn.execute(
+            """SELECT updated_at FROM pii_patterns WHERE is_builtin = 1
+               GROUP BY updated_at HAVING COUNT(*) > 1 ORDER BY COUNT(*) DESC, updated_at LIMIT 1"""
+        ).fetchone()
+        if seeded:
+            conn.executemany(
+                """UPDATE pii_patterns SET severity = ?, score = ?, keywords = ?
+                   WHERE label = ? AND is_builtin = 1 AND updated_at = ?""",
+                [(p["severity"], p["score"], json.dumps(p["keywords"]), p["label"], seeded[0])
+                 for p in CORE_PATTERNS],
             )
-            for p in BUILTIN_PATTERNS
-        ],
+        have = {r["label"] for r in conn.execute("SELECT label FROM pii_patterns")}
+        _insert_patterns(conn, [p for p in UK_PATTERNS if p["label"] not in have])
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_migrations (id, applied_at) VALUES (?, datetime('now'))",
+        (_UK_SEED_MIGRATION,),
     )
     conn.commit()
+    invalidate_cache()
 
 
 def reset_to_builtins(conn: sqlite3.Connection) -> None:
@@ -172,7 +285,7 @@ def invalidate_cache() -> None:
 
 
 def load_patterns(conn: sqlite3.Connection) -> list[dict]:
-    """Load enabled patterns with compiled regexes. Cached in-process."""
+    """Load enabled patterns. Cached in-process."""
     global _cached_patterns
     with _cache_lock:
         if _cached_patterns is not None:
@@ -199,10 +312,6 @@ def load_patterns(conn: sqlite3.Connection) -> list[dict]:
                 "score": int(r["score"]),
                 "keywords": keywords,
                 "is_builtin": bool(r["is_builtin"]),
-                "_re": [
-                    re.compile(r"\b" + re.escape(kw) + r"\b", re.IGNORECASE)
-                    for kw in keywords if isinstance(kw, str) and kw
-                ],
             })
         _cached_patterns = compiled
         return compiled
@@ -342,23 +451,105 @@ def delete_pattern(conn: sqlite3.Connection, pattern_id: int) -> bool:
 # Scoring
 # ---------------------------------------------------------------------------
 
+def split_ext(name: str) -> tuple[str, str]:
+    """Split a file name into (stem, extension).
+
+    "Rota 12.05.24" has no extension: the end of a date, or anything with a
+    space in it, is part of the name.
+    """
+    stem, dot, ext = name.rpartition(".")
+    if not stem or not dot or not ext.isalnum() or ext.isdigit() or len(ext) > 12:
+        return name, ""
+    return stem, ext.lower()
+
+
 def is_pii_relevant(node: dict) -> bool:
     """Return True if a node should be considered for PII scanning."""
     if node.get("is_dir"):
         return True  # Always scan directory names
-    name = node.get("name", "")
-    idx = name.rfind(".")
-    if idx <= 0:
-        return True  # No extension — could be anything
-    ext = name[idx + 1:].lower()
-    return ext in PII_RELEVANT_EXTENSIONS
+    ext = split_ext(node.get("name", ""))[1]
+    return not ext or ext in PII_RELEVANT_EXTENSIONS  # none: could be anything
 
 
-def _text_matches_pattern(text: str, pattern: dict) -> bool:
-    for regex in pattern["_re"]:
-        if regex.search(text):
-            return True
-    return False
+_APOSTROPHE = re.compile(r"['\u2019]")
+_LETTERS_THEN_DIGIT = re.compile(r"([^\W\d_]{3,})(?=\d)")
+_DIGIT_THEN_LETTERS = re.compile(r"(\d)(?=[^\W\d_]{3,})")
+_CODE_THEN_YEAR = re.compile(r"(?<![^\W_])([A-Za-z]{2})(?=(?:19|20)\d\d(?!\d))")
+_CAMEL = re.compile(r"([a-z])(?=[A-Z])")
+_WORD = re.compile(r"[^\W_]+")
+
+# Current-style UK number plate. Removed before matching, because the last
+# three letters can spell a keyword (AB12 CCJ).
+VRM = re.compile(r"(?<![A-Za-z0-9])[A-HJ-PR-Y][A-HJ-PR-Y][0-9]{2} ?"
+                 r"(?!YTD|VAT|INV|REC|PAY|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)"
+                 r"[A-HJ-PR-Z]{3}(?![A-Za-z0-9])")
+
+
+def split_words(text: str) -> list[str]:
+    """Split a file name into lower-case words.
+
+    Underscores, dashes and dots separate words, and so does the join between
+    a word and a number: ``Payslip_JAN2024`` -> payslip, jan, 2024. Short codes
+    such as P45, P11D and V5C stay whole.
+    """
+    text = _APOSTROPHE.sub("", text)
+    text = _CODE_THEN_YEAR.sub(r"\1 ", text)  # CV2024, HR2023
+    text = _LETTERS_THEN_DIGIT.sub(r"\1 ", text)
+    text = _DIGIT_THEN_LETTERS.sub(r"\1 ", text)
+    return _WORD.findall(text.lower())
+
+
+class Matcher:
+    """Looks up whole words and phrases, so cost does not grow with the rules."""
+
+    def __init__(self, patterns: list[dict]):
+        # phrase -> [(pattern index, keyword, is an exception)]
+        self._index: dict[str, list[tuple[int, str, bool]]] = {}
+        self._max_words = 1
+        for i, pat in enumerate(patterns):
+            for kw in pat["keywords"]:
+                if not isinstance(kw, str):
+                    continue
+                words = split_words(kw)
+                if not words:
+                    continue
+                self._max_words = max(self._max_words, len(words))
+                forms = [" ".join(words)]
+                last = words[-1]
+                if (len(last) >= 4 and last.isalpha() and last[-1] != "s") or (
+                    not last.isalpha() and not last.isdigit()
+                ):
+                    forms.append(forms[0] + "s")  # invoice -> invoices, P60 -> P60s
+                for form in forms:
+                    self._index.setdefault(form, []).append((i, kw, kw.startswith("-")))
+
+    def scan(self, text: str) -> tuple[dict[int, str], set[int]]:
+        """Return ({pattern index: keyword that matched}, {excepted patterns})."""
+        hits: dict[int, str] = {}
+        blocked: set[int] = set()
+        text = VRM.sub(" ", text)
+        self._scan(split_words(text), hits, blocked)
+        camel = _CAMEL.sub(r"\1 ", text)
+        if camel != text:
+            self._scan(split_words(camel), hits, blocked)
+        for i in blocked:
+            hits.pop(i, None)
+        return hits, blocked
+
+    def find(self, text: str) -> dict[int, str]:
+        return self.scan(text)[0]
+
+    def _scan(self, words: list[str], hits: dict[int, str], blocked: set[int]) -> None:
+        index = self._index
+        for start in range(len(words)):
+            phrase = ""
+            for word in words[start:start + self._max_words]:
+                phrase = f"{phrase} {word}" if phrase else word
+                for i, kw, exception in index.get(phrase, ()):
+                    if exception:
+                        blocked.add(i)
+                    else:
+                        hits.setdefault(i, kw)
 
 
 def compute_pii(nodes_flat: list[dict],
@@ -372,19 +563,23 @@ def compute_pii(nodes_flat: list[dict],
     """
     relevant_nodes = [n for n in nodes_flat if is_pii_relevant(n)]
     signals: list[dict] = []
+    matcher = Matcher(patterns)
     for node in relevant_nodes:
-        text = f"{node.get('name', '')} {node.get('path', '')}"
-        for pat in patterns:
-            if _text_matches_pattern(text, pat):
-                signals.append({
-                    "pattern_label": pat["label"],
-                    "category": pat["category"],
-                    "severity": pat["severity"],
-                    "score": pat["score"],
-                    "location": node.get("path") or node.get("name") or "(unknown)",
-                    "node_path": node.get("path") or "",
-                    "node_name": node.get("name") or "",
-                })
+        # Each path part is matched alone so a phrase cannot span two folders.
+        hits = matcher.find(node.get("name") or "")
+        for part in re.split(r"[\\/]", node.get("path") or ""):
+            hits.update(matcher.find(part))
+        for i in sorted(hits):
+            pat = patterns[i]
+            signals.append({
+                "pattern_label": pat["label"],
+                "category": pat["category"],
+                "severity": pat["severity"],
+                "score": pat["score"],
+                "location": node.get("path") or node.get("name") or "(unknown)",
+                "node_path": node.get("path") or "",
+                "node_name": node.get("name") or "",
+            })
 
     total_raw = sum(s["score"] for s in signals)
     categories = set(s["category"] for s in signals)

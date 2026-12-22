@@ -10,13 +10,82 @@ A modern local web app to browse, import, and analyze nested JSON export files w
 - **Compare two exports** — side-by-side diff showing added, removed, and resized paths, with a net-size-delta summary
 - **Settings** — edit, disable, or add PII patterns (label, category, severity, weighted score, keyword list) through the UI; "Rescan all" applies new rules to existing imports
 - **Charts** — donut chart for file type distribution, horizontal bar chart for PII categories by weighted score
-- **Expanded PII detection** — 29 keyword-based patterns across 12 categories (legal, government ID, personal identifiers, contact info, tax/payroll, financial, health, employment, education, credentials, IT security) with density-weighted scoring. Patterns live in SQLite and are editable.
+- **Whole-drive listings** — import an `$MFT`, CSV, `dir` output or path list with millions of files at `/review.html`
+- **Expanded PII detection** — keyword-based patterns across 12 categories (legal, government ID, personal identifiers, contact info, tax/payroll, financial, health, employment, education, credentials, IT security) with density-weighted scoring. Patterns live in SQLite and are editable.
 - **Startup skip** — `data/*.json` files are hashed on startup; unchanged files are skipped (no reimport), keeping boot fast even with a large `data/` directory
 - **SQLite database** — all imported exports stored with full tree and PII signals; enables fast listing, searching, and querying across imports
 - **Dark / light mode** — toggle in the top nav; respects system preference on first visit
 - **Keyboard shortcuts** — `?` opens a cheatsheet; `g d / g s / g c` navigate to dashboard / settings / compare; `⌘K` or `/` focuses search
 - **Error boundary + toasts** — graceful error UI and non-blocking notifications
 - **Single-command startup** — `python3 app.py` serves the pre-built React frontend and API
+
+## Whole-drive listings
+
+Open <http://127.0.0.1:8000/review.html> to work with a full file server listing.
+It is built for millions of files and shows, by folder, what kind of data the
+file and folder names point to.
+
+It reads any of these, zipped or not, and works out which one it has been given:
+
+| Source | How to make it |
+| ------ | -------------- |
+| `$MFT` parsed by MFTECmd | `MFTECmd.exe -f "C:\evidence\$MFT" --csv "C:\evidence" --csvf mft.csv` |
+| CSV with a path column | `tools/Get-FileListing.ps1 -Path D:\Share -OutFile C:\Temp\listing.csv` |
+| `dir /s` output | `dir "D:\Share" /s /a-d /-c > listing.txt` |
+| Text list of paths | `dir "D:\Share" /s /b /a-d > listing.txt` or `find /srv/share -type f` |
+| JSON | the export format below, or PowerShell `ConvertTo-Json` |
+
+The page has copy buttons for these commands under **Import a listing**. Large
+files import faster from the command line:
+
+```bash
+python3 import_listing.py mft.csv --name "File server D"
+```
+
+To mark files that other evidence shows were copied, add `--status-csv` (a CSV
+with `Path` and `Status` columns) or `--status-folder "Share\Finance=Copied"`.
+Statuses are `Copied`, `Probably copied` and `Not reached`.
+
+### Choosing folders
+
+The folder tree works like a file browser with tick boxes. Untick a folder to
+leave it, and everything below it, out of every total, list and download. You
+can tick any subfolder back on. The choice is saved with the listing. If some
+files are marked as copied, **Only folders with copied files** ticks those for
+you.
+
+Uploads through the page are limited to 4 GB (`JEB_MAX_LISTING_MB`, default
+4096). There is no set limit on the number of files, and
+`import_listing.py` has no size limit.
+
+### Reading the results
+
+Each match says whether it came from the file's own name or only from a folder
+above it. Reviewers can record a decision per folder. Decisions are never
+overwritten, so the log is an audit trail. Folder, file and review lists
+download as CSV.
+
+Results are based on names only. They are a guide to what to check and do not
+prove what a file contains.
+
+### Browser-only version
+
+`docs/` holds a version with no server at all, suitable for GitHub Pages. The
+file is read inside the browser tab and is not uploaded. It also reads a raw
+`$MFT` directly. It does not save anything, so it has no copied-file status and
+no review log. Its rules are generated from the Python ones:
+
+```bash
+python3 tools/build_static.py
+```
+
+### Working with confidential data
+
+| Variable | Use |
+| -------- | --- |
+| `JEB_DATA_DIR`, `JEB_DB_DIR` | Keep imports and the database in a case folder, outside this checkout |
+| `JEB_TOKEN` | Require an access key. Loopback does not keep out other users logged on to the same machine |
+| `JEB_DISABLE_UPDATES=1` | Turn off the in-app update |
 
 ## Tech stack
 
@@ -53,7 +122,9 @@ JEB_HOST=0.0.0.0 JEB_PORT=8000 python3 app.py
 JEB_HOST=10.0.1.42 python3 app.py
 ```
 
-There is no built-in auth or TLS. For anything beyond localhost put it behind
+Set `JEB_TOKEN` whenever the app is reachable by anyone else. Without it, another
+website open in the same browser may be able to send changes to the app.
+`JEB_TOKEN` adds a shared access key, but there is no TLS or user accounts. For anything beyond localhost put it behind
 an IP allowlist and a TLS-terminating proxy (Azure App Gateway, Front Door,
 nginx, Caddy, …) and keep `JEB_HOST=127.0.0.1` so the proxy is the only path
 in.
@@ -206,7 +277,7 @@ Files that do not match this schema are rejected with a descriptive error messag
 
 ## PII detection
 
-Detection is heuristic — it scans file/folder **names and paths only**, not file contents. 28 keyword patterns are organized into categories:
+Detection is heuristic — it scans file/folder **names and paths only**, not file contents. keyword patterns, including UK terms such as P45, V5C and HMRC, are organized into categories:
 
 - Legal agreements (contracts, NDAs, terms of service)
 - Government ID (passports, driver licenses, SSN, birth certificates)
@@ -221,6 +292,11 @@ Detection is heuristic — it scans file/folder **names and paths only**, not fi
 - Credentials & secrets (API keys, passwords, certificates)
 - IT security (audit logs, access control)
 
+Matching works on whole words and treats underscores, dashes, dots, capitals and
+numbers as word breaks, so `Payslip_JAN2024` matches `payslip`. A keyword that
+starts with `-` is an exception: `-bonus credit` stops a rule matching "Bonus
+Credit Note".
+
 The risk score (0–100) uses weighted pattern scores, category breadth, and density bonuses. It is designed for triage, not as a compliance guarantee.
 
 ## Project structure
@@ -232,6 +308,9 @@ The risk score (0–100) uses weighted pattern scores, category breadth, and den
 │   ├── config.py             # Paths, host/port, limits
 │   ├── db.py                 # SQLite + migrations
 │   ├── pii.py                # Pattern engine (DB-backed)
+│   ├── readers.py            # Listing formats ($MFT CSV, CSV, JSON, dir, text)
+│   ├── listings.py           # Whole-drive listings: import, sort, review, export
+│   ├── names.py              # People, number plates and NI numbers in names
 │   ├── importer.py           # Schema validation, store_export, startup sync
 │   ├── handlers.py           # HTTP handler + route dispatch
 │   └── server.py             # Main entry (ThreadingHTTPServer)
