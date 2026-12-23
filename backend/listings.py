@@ -665,10 +665,41 @@ _YEAR = "CASE WHEN f.modified GLOB '[12][0-9][0-9][0-9][-/.]*' THEN SUBSTR(f.mod
     for a in (1, 2) for b in (1, 2)) + " ELSE '' END"
 
 
+# Used when a file's rule has been renamed or deleted since the last scan.
+_SCORE_FOR_SEVERITY = {3: 40, 2: 25, 1: 12}
+
+
+def _rule_scores(conn: sqlite3.Connection) -> dict[str, int]:
+    """Score of every rule and detector by label, whether or not it is switched on."""
+    scores = {d[0]: d[3] for d in (*DETECTORS, *FOLDER_DETECTORS)}
+    scores.update((r[0], int(r[1])) for r in conn.execute("SELECT label, score FROM pii_patterns"))
+    return scores
+
+
+def _likely(rows: list[list], scores: dict[str, int]) -> list[list]:
+    """[category, likelihood 0-100, files, rules] for the kept rows of cells(), likeliest first.
+
+    A file counts once, under its main rule, as it does in every other total here.
+    """
+    rules: dict[str, list] = {}  # rule -> [category, score, files]
+    for _, severity, rule, files, _, _, category in rows:
+        if rule:
+            entry = rules.setdefault(rule, [category or "Other", scores.get(rule, _SCORE_FOR_SEVERITY.get(severity, 0)), 0])
+            entry[2] += files
+    chance = pii.likelihood(rules.values())
+    out = []
+    for category, percent in chance.items():
+        mine = [r for r in rules.values() if r[0] == category]
+        out.append([category, percent, sum(r[2] for r in mine), len(mine)])
+    return sorted(out, key=lambda x: (-x[1], x[0]))
+
+
 def cells(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     """Ticked files at or below a folder, by year last changed, sensitivity and type.
 
-    Each row is [year, severity, rule, files, bytes, files matched on folder name only].
+    Each row of ``cells`` is [year, severity, rule, files, bytes, files matched
+    on folder name only]. ``likely`` says how likely each category of record is
+    to be in the folder: [category, likelihood 0-100, files, rules].
     """
     listing = get_listing(conn, listing_id)
     where, args = _status_sql(params)
@@ -678,14 +709,16 @@ def cells(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     if key not in _cells_cache:
         rows = conn.execute(
             f"""SELECT {_YEAR},
-                       f.severity, f.rule, COUNT(*), SUM(f.size), SUM(f.evidence = 'folder')
+                       f.severity, f.rule, COUNT(*), SUM(f.size), SUM(f.evidence = 'folder'), MAX(f.category)
                 FROM listing_files f JOIN listing_folders d
                   ON d.listing_id = f.listing_id AND d.seq = f.folder_seq AND d.ticked = 1
                 WHERE f.listing_id = ?{where} GROUP BY 1, 2, 3""", [listing_id, *args]).fetchall()
         for old in list(_cells_cache)[:-63]:
             _cells_cache.pop(old, None)
         _cells_cache[key] = [list(r) for r in rows]
-    return {"cells": _cells_cache[key]}
+    rows = _cells_cache[key]
+    # Scores are read each time: they can change in Settings without a rescan.
+    return {"cells": [r[:6] for r in rows], "likely": _likely(rows, _rule_scores(conn))}
 
 
 def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tuple[str, list]:

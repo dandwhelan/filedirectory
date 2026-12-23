@@ -160,6 +160,9 @@ Frontend (`frontend/src/`):
   A new ID-number detector also needs an entry in `_DETECTOR_KINDS` and the
   `regex` table in `tools/build_static.py`. Keep packs off by default: short
   national codes are ordinary words in other countries.
+- Likelihood per category is `pii.likelihood`. `listings.cells` returns it for a
+  folder as `likely`, and `cells` in `docs/worker.js` does the same sum, so
+  change both. A file counts once, under its main rule.
 - The file browser's "File type" filter uses the groups in `pii.FILE_KINDS`.
   The labels are repeated in `web/explorer.js`.
 - Pattern changes invalidate the in-process cache via

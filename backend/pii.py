@@ -834,11 +834,21 @@ def category_likelihood(signals: list[dict]) -> dict[str, int]:
         entry = rules.setdefault((s.get("category") or "Other", s.get("pattern_label") or ""), [0, 0])
         entry[0] = max(entry[0], int(s.get("score", 0)))
         entry[1] += 1
+    return likelihood((category, score, matches) for (category, _), (score, matches) in rules.items())
+
+
+def likelihood(rules) -> dict[str, int]:
+    """Likelihood per category from (category, rule score, number of matches), one per rule.
+
+    docs/worker.js does the same sum for a folder, so halves round up in both.
+    """
     miss: dict[str, float] = {}
-    for (category, _), (score, matches) in rules.items():
+    for category, score, matches in rules:
+        if matches < 1:
+            continue
         chance = min(max(score, 0), 99) / 100
         miss[category] = miss.get(category, 1.0) * (1 - chance) ** (1 + math.log10(matches))
-    return {category: round(100 * (1 - m)) for category, m in miss.items()}
+    return {category: int(100 * (1 - m) + 0.5) for category, m in miss.items()}
 
 
 def explain_score(signals: list[dict], total_relevant_nodes: int,

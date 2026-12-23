@@ -214,5 +214,38 @@ class FileTypeTests(_PiiTestBase):
             conn.close()
 
 
+class FolderLikelihoodTests(_PiiTestBase):
+    def test_each_folder_gets_its_own_likelihood(self):
+        src = Path(self._tmp.name) / "paths.txt"
+        north = [f"C:\\Share\\North\\payslip {n}.pdf" for n in range(10)] + ["C:\\Share\\North\\P45 leaver.pdf"]
+        src.write_text("\n".join([*north, "C:\\Share\\South\\brochure.pdf", "C:\\Share\\South\\payslip.pdf"]) + "\n",
+                       encoding="utf-8")
+        conn = get_db()
+        try:
+            lid = listings.import_listing(conn, src, "Likely")["id"]
+            seq = {f["name"]: f["seq"] for f in conn.execute(
+                "SELECT name, seq FROM listing_folders WHERE listing_id = ?", (lid,))}
+
+            def likely(folder):
+                out = listings.cells(conn, lid, {"folder": seq[folder]})
+                self.assertTrue(all(len(c) == 6 for c in out["cells"]))
+                return {category: (percent, files, rules) for category, percent, files, rules in out["likely"]}
+            north, south = likely("North")["Tax & payroll"], likely("South")["Tax & payroll"]
+            self.assertEqual(north[1:], (11, 2))
+            self.assertEqual(south[1:], (1, 1))
+            self.assertGreater(north[0], south[0])
+            self.assertLessEqual(north[0], 100)
+            # The parent folder covers both, so it is at least as likely as either.
+            self.assertGreaterEqual(likely("Share")["Tax & payroll"][0], north[0])
+
+            # A rule's score can change without a rescan, and the likelihood follows.
+            before = likely("South")["Tax & payroll"][0]
+            conn.execute("UPDATE pii_patterns SET score = 5 WHERE category = 'Tax & payroll'")
+            conn.commit()
+            self.assertLess(likely("South")["Tax & payroll"][0], before)
+        finally:
+            conn.close()
+
+
 if __name__ == "__main__":
     unittest.main()
