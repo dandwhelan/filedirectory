@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
-from . import config, pii, regions
+from . import config, contents, pii, regions
 from .names import DETECTORS, FOLDER_DETECTORS, NOTES, for_regions
 from .readers import FORMATS, ListingError, clean_path, read_listing
 
@@ -464,7 +464,7 @@ def _add(into: list[int], extra: list[int]) -> None:
 
 
 _trees: dict[tuple, _Tree] = {}
-_cells_cache: dict[tuple, list] = {}
+_cells_cache: dict[tuple, tuple[list, dict]] = {}
 
 
 def _forget() -> None:
@@ -710,7 +710,10 @@ def cells(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
 
     Each row of ``cells`` is [year, severity, rule, files, bytes, files matched
     on folder name only]. ``likely`` says how likely each category of record is
-    to be in the folder: [category, likelihood 0-100, files, rules].
+    to be in the folder: [category, likelihood 0-100, files, rules]. ``forms``
+    guesses what the matched files hold, from their type and size:
+    [form, its name, category, the two in words, files, bytes, highest
+    severity], most sensitive first.
     """
     listing = get_listing(conn, listing_id)
     where, args = _status_sql(params)
@@ -720,16 +723,35 @@ def cells(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     if key not in _cells_cache:
         rows = conn.execute(
             f"""SELECT {_YEAR},
-                       f.severity, f.rule, COUNT(*), SUM(f.size), SUM(f.evidence = 'folder'), MAX(f.category)
+                       f.severity, f.rule, COUNT(*), SUM(f.size), SUM(f.evidence = 'folder'), MAX(f.category),
+                       CASE WHEN f.rule = '' THEN '' ELSE {contents.form_sql()} END
                 FROM listing_files f JOIN listing_folders d
                   ON d.listing_id = f.listing_id AND d.seq = f.folder_seq AND d.ticked = 1
-                WHERE f.listing_id = ?{where} GROUP BY 1, 2, 3""", [listing_id, *args]).fetchall()
+                WHERE f.listing_id = ?{where} GROUP BY 1, 2, 3, 8""", [listing_id, *args]).fetchall()
+        # One pass over the files gives both answers: the form only splits the rows further.
+        # It is only worked out for files that matched, which keeps a large listing quick.
+        kept: dict[tuple, list] = {}
+        forms: dict[tuple, list] = {}
+        for year, severity, rule, files, size, on_folder, category, form in rows:
+            row = kept.setdefault((year, severity, rule), [year, severity, rule, 0, 0, 0, category])
+            row[3] += files
+            row[4] += size
+            row[5] += on_folder
+            if rule and category and form:
+                both = forms.setdefault((form, category), [0, 0, severity])
+                both[0] += files
+                both[1] += size
+                both[2] = max(both[2], severity)
         for old in list(_cells_cache)[:-63]:
             _cells_cache.pop(old, None)
-        _cells_cache[key] = [list(r) for r in rows]
-    rows = _cells_cache[key]
+        _cells_cache[key] = (list(kept.values()), forms)
+    rows, forms = _cells_cache[key]
+    place = {form: at for at, form in enumerate(contents.FORMS)}
     # Scores are read each time: they can change in Settings without a rescan.
-    return {"cells": [r[:6] for r in rows], "likely": _likely(rows, _rule_scores(conn))}
+    return {"cells": [r[:6] for r in rows], "likely": _likely(rows, _rule_scores(conn)),
+            "forms": [[form, contents.FORMS[form][0], category, contents.phrase(form, category), files, size, severity]
+                      for (form, category), (files, size, severity)
+                      in sorted(forms.items(), key=lambda x: (-x[1][2], -x[1][0], place[x[0][0]], x[0][1]))]}
 
 
 def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tuple[str, list]:
@@ -752,6 +774,11 @@ def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tup
     if params.get("category"):  # every rule in one group, as the likelihood counts them
         where += " AND f.category = ?"
         args.append(params["category"])
+    if params.get("form"):  # what a file likely holds, from its type and size
+        if params["form"] not in contents.FORMS:
+            raise ListingError("Unknown kind of contents.")
+        where += f" AND {contents.form_sql()} = ?"
+        args.append(params["form"])
     if params.get("year") == "none":  # no date, or one that cannot be right
         where += f" AND ({_YEAR} < '1980' OR {_YEAR} > ?)"
         args.append(str(time.gmtime().tm_year + 1))
@@ -798,6 +825,8 @@ def files(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
         order = f"{_SORTS[params['sort']] or f'{_YEAR} {down}, f.modified'} {down}, f.id"
     rows = [dict(r) for r in conn.execute(
         f"{_FILE_SQL}{where} ORDER BY {order} LIMIT ? OFFSET ?", [*args, limit + 1, offset])]
+    for r in rows:
+        r["contents"] = contents.guess(r["ext"], r["size"], r["category"])
     return {"files": rows[:limit], "has_more": len(rows) > limit, "offset": offset}
 
 

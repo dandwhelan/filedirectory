@@ -129,6 +129,16 @@ left out when the listing has no sizes or the type says nothing.
 
 ![A file's details with a Likely contents line](screenshots/likely-contents.png)
 
+A folder's details add the same guess up under **What is likely inside**: one
+row for each pairing, such as "Photos and scans showing ID documents" or "Large
+sheets about pay or tax details", with the number of files, most sensitive
+first. Only files whose name matched a rule are counted, and each counts once.
+Click a row to list exactly those files. The **Likely contents** filter above
+the results does the same for one kind, such as every mailbox or every zip
+bundle in the folder, matched or not.
+
+![A folder's details with What is likely inside](screenshots/likely-contents-folder.png)
+
 Results are based on names, types and sizes only. No file is opened. They are a
 guide to what to check and do not prove what a file contains.
 

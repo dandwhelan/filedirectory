@@ -1,29 +1,13 @@
-"""The guess at what is inside a file (``Visuals.contents`` in web/visuals.js).
-
-It is plain JavaScript with no build step, so it is run with Node. The test is
-skipped where Node is not installed.
-"""
+"""The guess at what is inside a file, from its type, its size and its group (backend/contents.py)."""
 import json
-import shutil
-import subprocess
+import sqlite3
 import unittest
 from pathlib import Path
 
-from backend import names, pii, regions
+from backend import contents, names, pii, regions
 
 ROOT = Path(__file__).resolve().parent.parent
-
-# Loads web/visuals.js with a stand-in for the page, then answers each case.
-RUN = r"""
-const vm = require("vm"), fs = require("fs");
-const page = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => "" : page), apply: () => page, construct: () => page });
-const window = {};
-vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), { window, document: page, addEventListener() {}, matchMedia: () => ({ matches: false }) });
-const cases = JSON.parse(fs.readFileSync(0, "utf8"));
-process.stdout.write(JSON.stringify(cases.map(([name, bytes, group]) => window.Visuals.contents(name, bytes, group))));
-"""
-
-KB, MB, GB = 1000, 1000 ** 2, 1000 ** 3
+KB, MB, GB = contents.KB, contents.MB, contents.GB
 
 
 def built_in_groups():
@@ -33,71 +17,84 @@ def built_in_groups():
                   | {d[1] for d in names.DETECTORS + names.FOLDER_DETECTORS})
 
 
-class SubjectsTest(unittest.TestCase):
-    """Runs without Node: reads the table of plain words straight from the file."""
-
-    def test_every_built_in_group_is_in_the_table(self):
-        text = (ROOT / "web" / "visuals.js").read_text(encoding="utf-8")
-        table = text[text.index("const SUBJECTS = {"):]
-        table = table[:table.index("};")]
-        groups = built_in_groups()
-        self.assertIn("Named people", groups)
-        for group in groups:
-            self.assertIn(json.dumps(group) + ": ", table, group)
-
-
-@unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class ContentsTest(unittest.TestCase):
-    def ask(self, cases):
-        done = subprocess.run(["node", "-e", RUN, str(ROOT / "web" / "visuals.js")], input=json.dumps(cases),
-                              capture_output=True, text=True, encoding="utf-8", check=True)
-        return json.loads(done.stdout)
-
     def test_size_changes_the_guess(self):
-        small, large = self.ask([["Driving licence.docx", 40 * KB, "Government ID"],
-                                 ["Driving licence.docx", 3 * MB, "Government ID"]])
+        small = contents.guess("docx", 40 * KB, "Government ID")
+        large = contents.guess("docx", 3 * MB, "Government ID")
         self.assertIn("no pictures", small)
-        self.assertIn("pictures or scans pasted in", large)
-        self.assertTrue(large.endswith("Possibly showing ID documents."))
+        self.assertEqual(large, "A document with pictures or scans pasted in. Possibly showing ID documents.")
+        self.assertEqual((contents.band("docx", 40 * KB)[0], contents.band("docx", 3 * MB)[0]), ("text", "scanned"))
 
     def test_type_changes_the_guess(self):
-        picture, sheet, mailbox = self.ask([["scan.JPG", 3 * MB, "Government ID"], ["pay.xlsx", 30 * MB, "Tax & payroll"],
-                                            ["staff.pst", 2 * GB, "Employment records"]])
-        self.assertTrue(picture.startswith("A photo or scan."))
-        self.assertIn("rows", sheet)
-        self.assertIn("mailbox", mailbox)
+        self.assertTrue(contents.guess("jpg", 3 * MB, "Government ID").startswith("A photo or scan."))
+        self.assertIn("rows", contents.guess("xlsx", 30 * MB, "Tax & payroll"))
+        self.assertIn("mailbox", contents.guess("pst", 2 * GB, "Employment records"))
 
     def test_a_tiny_picture_is_not_called_a_scan(self):
-        (tiny,) = self.ask([["licence.png", 12 * KB, "Government ID"]])
+        tiny = contents.guess("png", 12 * KB, "Government ID")
         self.assertIn("Too small", tiny)
         self.assertNotIn("Possibly", tiny)
+        self.assertEqual(contents.band("png", 12 * KB)[0], "icon")
 
     def test_nothing_to_go_on_gives_no_guess(self):
-        # No size in the listing, a type that says nothing, no extension, no name.
-        self.assertEqual(self.ask([["a.pdf", 0, "Health data"], ["setup.dll", 5 * MB, ""], ["README", 100, ""],
-                                   [None, 5, "x"], ["a.pdf", None, ""]]), [""] * 5)
+        # No size in the listing, a type that says nothing, no extension.
+        for ext, size in (("pdf", 0), ("pdf", None), ("pdf", -1), ("dll", 5 * MB), ("", 100)):
+            self.assertEqual(contents.guess(ext, size, "Health data"), "", (ext, size))
+            self.assertIsNone(contents.band(ext, size))
 
     def test_no_match_gives_the_form_alone(self):
-        self.assertEqual(self.ask([["notes.docx", 2 * MB, ""]]), ["A document with pictures or scans pasted in."])
+        self.assertEqual(contents.guess("docx", 2 * MB, ""), "A document with pictures or scans pasted in.")
+        self.assertEqual(contents.phrase("bundle", ""), "Zip bundles")
 
     def test_a_group_typed_in_settings_is_quoted(self):
-        (answer,) = self.ask([["boats.csv", 500 * KB, "Boat records"]])
-        self.assertTrue(answer.endswith("Possibly about \u201cBoat records\u201d."))
+        self.assertTrue(contents.guess("csv", 500 * KB, "Boat records").endswith("Possibly about \u201cBoat records\u201d."))
+        self.assertEqual(contents.phrase("icon", "Boat records"), "Icons and thumbnails matched as \u201cBoat records\u201d")
 
     def test_every_built_in_group_has_plain_words(self):
         groups = built_in_groups()
-        for group, answer in zip(groups, self.ask([["a.pdf", 50 * KB, g] for g in groups])):
-            self.assertIn("Possibly about ", answer, group)
-            self.assertNotIn("\u201c", answer, group)
+        self.assertIn("Named people", groups)
+        for group in groups:
+            self.assertIn(group, contents.SUBJECTS)
+            self.assertNotIn("\u201c", contents.phrase("picture", group), group)
 
-    def test_every_size_gets_an_answer(self):
-        # One file of each type the file type filter knows, at sizes from 1 byte to 100 GB.
-        types = sorted(t for _, kinds in pii.FILE_KINDS.values() for t in kinds)
-        sizes = [1, 999, 10 * KB, 500 * KB, 5 * MB, 50 * MB, 5 * GB, 100 * GB]
-        answers = self.ask([["x." + t, size, "Health data"] for t in types for size in sizes])
-        self.assertEqual(len(answers), len(types) * len(sizes))
-        for answer in answers:
-            self.assertTrue(answer == "" or answer.endswith("."), answer)
+    def test_every_band_names_a_form_and_ends_open(self):
+        seen = set()
+        for exts, bands in contents.BANDS:
+            for ext in exts.split():
+                self.assertNotIn(ext, seen, "listed twice")
+                seen.add(ext)
+            self.assertIsNone(bands[-1][0], exts)
+            limits = [b[0] for b in bands[:-1]]
+            self.assertEqual(limits, sorted(limits), exts)
+            for _, form, text, join in bands:
+                self.assertIn(form, contents.FORMS, exts)
+                self.assertFalse(text.endswith("."), text)
+                self.assertIn(join, ("", "about", "showing", "holding"))
+        self.assertEqual({b[1] for _, bands in contents.BANDS for b in bands}, set(contents.FORMS))
+
+    def test_the_sql_gives_the_same_form(self):
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        exts = sorted({e for exts, _ in contents.BANDS for e in exts.split()}
+                      | {t for _, kinds in pii.FILE_KINDS.values() for t in kinds} | {"", "dll"})
+        edges = sorted({b[0] for _, bands in contents.BANDS for b in bands if b[0]})
+        sizes = sorted({0, 1, 100 * GB} | {e + d for e in edges for d in (-1, 0, 1)})
+        sql = f"SELECT {contents.form_sql('?1', '?2')}"
+        for ext in exts:
+            for size in sizes:
+                self.assertEqual(conn.execute(sql, (ext, size)).fetchone()[0],
+                                 (contents.band(ext, size) or ("",))[0], (ext, size))
+
+    def test_the_file_browser_lists_the_same_kinds(self):
+        text = (ROOT / "web" / "explorer.js").read_text(encoding="utf-8")
+        line = next(row.strip() for row in text.splitlines() if row.strip().startswith("const FORM_KINDS = "))
+        self.assertEqual(json.loads(line[len("const FORM_KINDS = "):].rstrip(";")),
+                         [[form, name] for form, (name, _) in contents.FORMS.items()])
+
+    def test_the_browser_only_version_has_the_same_tables(self):
+        text = (ROOT / "docs" / "patterns.js").read_text(encoding="utf-8")
+        line = next(row for row in text.splitlines() if row.startswith('"contents": '))
+        self.assertEqual(json.loads(line[len('"contents": '):].rstrip(",")), json.loads(json.dumps(contents.table())))
 
 
 if __name__ == "__main__":

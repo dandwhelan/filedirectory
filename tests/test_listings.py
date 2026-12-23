@@ -212,6 +212,52 @@ class StoreTests(_PiiTestBase):
             self.conn, lid, {"kind": "files", "category": likely[0][0]})).decode("utf-8-sig"))))
         self.assertEqual(len(rows) - 1, likely[0][2])
 
+    def test_likely_contents_roll_up_lists_what_it_counted(self):
+        row = '{n},1,True,{parent},1,{path},{name},,{size},False,False,2024-01-02 03:04:05.1234567\n'
+        licences = ".\\Share\\Driving licences"
+        self.src.write_text(MFT_HEADER + (
+            '40,1,True,5,5,.,Share,,0,True,False,2024-01-01 00:00:00.0000000\n'
+            '41,1,True,40,1,.\\Share,Driving licences,,0,True,False,2024-01-01 00:00:00.0000000\n'
+            + row.format(n=42, parent=41, path=licences, name="Driving licence A.jpg", size=3_200_000)
+            + row.format(n=43, parent=41, path=licences, name="Driving licence B.docx", size=2_900_000)
+            + row.format(n=44, parent=41, path=licences, name="Driving licence C.docx", size=38_000)
+            + row.format(n=45, parent=41, path=licences, name="thumb.png", size=9_000)
+            + row.format(n=46, parent=41, path=licences, name="Driving licence D.pdf", size=0)
+            + row.format(n=47, parent=40, path=".\\Share", name="payroll 2025.xlsx", size=31_000_000)
+            + row.format(n=48, parent=40, path=".\\Share", name="notes.docx", size=2_000_000)
+            + row.format(n=49, parent=40, path=".\\Share", name="setup.dll", size=500_000)), encoding="utf-8")
+        lid = self.load()
+        every = {f["name"]: f for f in listings.files(self.conn, lid, {})["files"]}
+        self.assertEqual(len(every), 8)
+        self.assertEqual(every["Driving licence B.docx"]["contents"],
+                         "A document with pictures or scans pasted in. Possibly showing ID documents.")
+        self.assertEqual(every["notes.docx"]["contents"], "A document with pictures or scans pasted in.")
+        self.assertEqual((every["Driving licence D.pdf"]["contents"], every["setup.dll"]["contents"]), ("", ""))
+
+        out = listings.cells(self.conn, lid, {})
+        self.assertEqual(sum(c[3] for c in out["cells"]), 8)  # the other totals are as they were
+        forms = {(f[0], f[2]): f for f in out["forms"]}
+        self.assertEqual(forms[("picture", "Government ID")][3:], ["Photos and scans showing ID documents", 1, 3_200_000, 3])
+        self.assertEqual(forms[("scanned", "Government ID")][1], "Documents with scans or pictures")
+        self.assertEqual(forms[("icon", "Government ID")][3], "Icons and thumbnails matched as ID documents")
+        # Only files whose name matched are counted, and only those with a size and a known type.
+        self.assertEqual(sum(f[4] for f in out["forms"]), 5)
+        order = [(-f[6], -f[4]) for f in out["forms"]]  # most sensitive first, then the most files
+        self.assertEqual(order, sorted(order))
+        for form, _name, category, _words, files, size, severity in out["forms"]:
+            found = listings.files(self.conn, lid, {"form": form, "category": category})["files"]
+            self.assertEqual((len(found), sum(f["size"] for f in found)), (files, size), (form, category))
+            self.assertEqual({f["category"] for f in found}, {category})
+            self.assertEqual(max(listings._SEVERITY_NUMBER.get(f["severity"], f["severity"]) for f in found), severity)
+        # On its own the filter also lists files with no match.
+        alone = {f["name"] for f in listings.files(self.conn, lid, {"form": "scanned"})["files"]}
+        self.assertEqual(alone, {"Driving licence B.docx", "notes.docx"})
+        with self.assertRaises(ListingError):
+            listings.files(self.conn, lid, {"form": "no such form"})
+        # A folder that is not ticked is left out, as it is from every other total.
+        listings.set_ticks(self.conn, lid, {"ticks": {"Share\\Driving licences": False}})
+        self.assertEqual([(f[0], f[4]) for f in listings.cells(self.conn, lid, {})["forms"]], [("rows", 1)])
+
     def unpack(self, html: bytes) -> list:
         """The lines held inside an offline copy."""
         found = re.search(rb'<script type="application/octet-stream" id="pack">([A-Za-z0-9+/=]+)</script>', html)
