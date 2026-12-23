@@ -717,10 +717,10 @@ window.Explorer = (() => {
     function fileDetails(f) {
       const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [];
       details.replaceChildren(el("div", { className: "big-art" }, V.fileArt(f.name, f.severity)), el("h2", {}, f.name), pill(f.severity),
-        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)),
+        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)), ...line("Likely contents", V.contents(f.name, f.size, f.category)),
           ...line("Last changed", day(f.modified)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
         at().place === "find" ? el("button", { type: "button", onclick: () => openFolder(f.folder_seq) }, "Go to its folder") : "",
-        el("p", { className: "small" }, "Judged from the names only. The file has not been opened."));
+        el("p", { className: "small" }, "Judged from the names, type and size only. The file has not been opened."));
     }
     function folderDetails(f, inside) {
       const total = sum(f.counts), high = f.counts[0], pick = f.state === "off" ? null : (o) => find(o, f.seq), types = el("div");

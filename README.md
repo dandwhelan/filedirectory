@@ -118,8 +118,19 @@ records, such as a document or a spreadsheet, but nothing in its name or its
 folders points to any. It could still hold some. **System or program** covers
 file types that do not hold personal records.
 
-Results are based on names only. They are a guide to what to check and do not
-prove what a file contains.
+A picked file also gets a **Likely contents** line: a guess at the form of
+what is inside, from the file's type, its size and the group its name matched.
+A 3 MB Word file that matched a driving licence rule reads "A document with
+pictures or scans pasted in. Possibly showing ID documents", while a 40 KB one
+reads as text with no pictures. A 30 MB spreadsheet reads as hundreds of
+thousands of rows, a 15 KB one as a small sheet or a template. The size bands
+are rough working figures, the line never changes a file's label, and it is
+left out when the listing has no sizes or the type says nothing.
+
+![A file's details with a Likely contents line](screenshots/likely-contents.png)
+
+Results are based on names, types and sizes only. No file is opened. They are a
+guide to what to check and do not prove what a file contains.
 
 ### Offline copy
 
@@ -490,7 +501,7 @@ Both numbers are for triage. They come from names alone and are not a compliance
 ## Testing
 
 ```bash
-python3 -m unittest discover tests    # backend unit tests
+python3 -m unittest discover tests    # unit tests (one file needs Node and is skipped without it)
 cd frontend && npx tsc -b             # TypeScript type-check
 cd frontend && npm run lint           # ESLint
 ```

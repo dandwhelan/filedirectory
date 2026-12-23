@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-coD2bV84Dw6hTWX6y/w9MIeq8KOmUGI914SnC8vsSfI=' 'sha256-4OgIqr5vCJdUqXlUhns+CIVT1gAuHhF6qwHdkrp7z9s=' 'sha256-n3ffJ62UQ7EgoxbrDgcqXeYdL23er+Yze+2HsNAVNEE=' 'sha256-/4IRsXU9FhtCy9NyKTZDek1ETn+WXQao+oL1vYTiIa0=' 'sha256-lsH5UYvuhlXwYiv/wtqeAwsXZlQZz2zae3VJkeblVFw='; style-src 'sha256-1LBgzramiv7kASDkRg6LCPs8OvgpWNHQePuTX6JjqJw='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9PysNyKNR16A+/Pq5/oVkq24IQRfZQJSrDLjDv9wsmw=' 'sha256-dS62nF0zi8LEgFgEYNfFIvTydDyTA6leCTT2W9iVnx4=' 'sha256-n3ffJ62UQ7EgoxbrDgcqXeYdL23er+Yze+2HsNAVNEE=' 'sha256-/4IRsXU9FhtCy9NyKTZDek1ETn+WXQao+oL1vYTiIa0=' 'sha256-lsH5UYvuhlXwYiv/wtqeAwsXZlQZz2zae3VJkeblVFw='; style-src 'sha256-1LBgzramiv7kASDkRg6LCPs8OvgpWNHQePuTX6JjqJw='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -908,7 +908,55 @@ window.Visuals = (() => {
     paint();
   }
 
-  return { LEVELS, NAMES, noDate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+  // ---- a guess at what is inside a file -------------------------------------
+  // Worked out from the file's type and size and the group its name matched. The file is never
+  // opened, and the sizes are rough working figures, so every answer is worded as a guess.
+  // Each row: the types, then [smaller than this many bytes, what it likely is, how the subject joins on].
+  const KB = 1e3, MB = 1e6, GB = 1e9, ANY = Infinity;
+  const INSIDE = [
+    ["jpg jpeg png heic tif tiff bmp gif webp raw", [[30 * KB, "A small picture such as an icon, logo or thumbnail. Too small for a readable scan"],
+      [300 * KB, "A picture, screenshot or small scan", "showing"], [ANY, "A photo or scan", "showing"]]],
+    ["pdf", [[150 * KB, "A few pages of text", "about"], [1 * MB, "Several pages of text, or one or two scanned pages", "about"],
+      [20 * MB, "Scanned pages, or a document with pictures", "showing"], [ANY, "A long scanned document, or one with many pictures", "showing"]]],
+    // These are stored compressed, so text alone stays small. A large one has pictures in it.
+    ["docx docm dotx odt pages", [[100 * KB, "Text with no pictures, or only very small ones", "about"], [1 * MB, "Text with a few small pictures, such as a logo", "about"],
+      [ANY, "A document with pictures or scans pasted in", "showing"]]],
+    // The older types are not compressed, so the same text takes more room.
+    ["doc dot rtf wpd", [[500 * KB, "Text with no pictures, or only small ones", "about"], [3 * MB, "Text, perhaps with a few pictures", "about"],
+      [ANY, "A document with pictures or scans pasted in", "showing"]]],
+    ["txt", [[1 * MB, "Plain text", "about"], [ANY, "A lot of plain text, such as a log or an export", "about"]]],
+    ["xlsx xlsm xlsb ods numbers", [[50 * KB, "A small sheet: a few hundred rows at most, or a template", "about"], [1 * MB, "Thousands of rows", "about"],
+      [10 * MB, "Tens of thousands of rows, or pictures pasted in", "about"], [ANY, "A very large sheet: hundreds of thousands of rows, or many pictures pasted in", "about"]]],
+    ["xls xlt", [[150 * KB, "A small sheet: a few hundred rows at most, or a template", "about"], [3 * MB, "Thousands of rows", "about"],
+      [30 * MB, "Tens of thousands of rows, or pictures pasted in", "about"], [ANY, "A very large sheet: hundreds of thousands of rows, or many pictures pasted in", "about"]]],
+    ["csv tsv", [[20 * KB, "Up to a few hundred rows", "about"], [2 * MB, "Thousands of rows", "about"], [100 * MB, "Tens or hundreds of thousands of rows", "about"],
+      [ANY, "Millions of rows", "about"]]],
+    ["ppt pptx pps ppsx odp key", [[20 * MB, "Slides, usually with pictures", "about"], [ANY, "Slides with many pictures or video", "about"]]],
+    ["msg eml", [[150 * KB, "One email, with no attachment or a small one", "about"], [ANY, "One email with attachments", "about"]]],
+    ["pst ost mbox", [[1 * GB, "A mailbox: many emails and their attachments", "holding"], [ANY, "A large mailbox: likely thousands of emails and their attachments", "holding"]]],
+    ["vcf", [[3 * KB, "One contact"], [ANY, "A list of contacts"]]],
+    ["zip rar 7z tar gz bz2", [[ANY, "A bundle of other files. What is inside it is not in this listing", "holding"]]],
+    ["mdb accdb db sqlite dbf mdf bak sql dta qbw", [[1 * MB, "A small database or backup", "holding"], [100 * MB, "A database or backup with many records", "holding"],
+      [ANY, "A large database or backup, likely many thousands of records", "holding"]]],
+    ["mp3 m4a aac wma wav amr", [[1 * MB, "A short sound clip", "about"], [ANY, "A sound recording, such as a call, a meeting or a voice note", "about"]]],
+    ["mp4 avi mov wmv flv mkv", [[10 * MB, "A short video clip", "showing"], [ANY, "A video recording", "showing"]]],
+  ];
+  // The groups the built-in rules use. Any other group is quoted as it is written.
+  const SUBJECTS = { "Government ID": "ID documents", "Personal identifiers": "personal details", "Contact information": "contact details", "Tax & payroll": "pay or tax details",
+    "Financial accounts": "bank or card details", "Health data": "health details", "Employment records": "staff records", "Sensitive personnel": "sensitive staff matters",
+    "Education records": "education records", "Customer records": "customer details", "Credentials & secrets": "passwords or keys", "IT security": "IT security details",
+    "Legal agreements": "agreements", "Business records": "business records" };
+  // "" when there is nothing to go on: a type not in the table, or a listing with no sizes.
+  function contents(name, bytes, group) {
+    const ext = /\.([A-Za-z0-9]{1,7})$/.exec(String(name || ""))?.[1].toLowerCase() || "";
+    const row = INSIDE.find(([types]) => types.split(" ").includes(ext));
+    if (!row || !(bytes > 0)) return "";
+    const [, text, join] = row[1].find(([below]) => bytes < below);
+    const subject = group && join ? SUBJECTS[group] || `\u201C${group}\u201D` : "";
+    return text + "." + (subject ? ` Possibly ${join} ${subject}.` : "");
+  }
+
+  return { LEVELS, NAMES, noDate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural, contents };
 })();
 </script>
 <script>"use strict";
@@ -1630,10 +1678,10 @@ window.Explorer = (() => {
     function fileDetails(f) {
       const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [];
       details.replaceChildren(el("div", { className: "big-art" }, V.fileArt(f.name, f.severity)), el("h2", {}, f.name), pill(f.severity),
-        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)),
+        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)), ...line("Likely contents", V.contents(f.name, f.size, f.category)),
           ...line("Last changed", day(f.modified)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
         at().place === "find" ? el("button", { type: "button", onclick: () => openFolder(f.folder_seq) }, "Go to its folder") : "",
-        el("p", { className: "small" }, "Judged from the names only. The file has not been opened."));
+        el("p", { className: "small" }, "Judged from the names, type and size only. The file has not been opened."));
     }
     function folderDetails(f, inside) {
       const total = sum(f.counts), high = f.counts[0], pick = f.state === "off" ? null : (o) => find(o, f.seq), types = el("div");
