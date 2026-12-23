@@ -147,13 +147,45 @@ bundle in the folder, matched or not.
 Results are based on names, types and sizes only. No file is opened. They are a
 guide to what to check and do not prove what a file contains.
 
+### Confidence bar
+
+A match says a word points to a kind of record. Its **confidence** says how good
+that evidence is, from 0 to 6 points:
+
+| | Points |
+| --- | --- |
+| Where the word is | 2 in the file's own name, 1 in the folder the file is in, 0 in a folder further up |
+| What the word is | 3 an ID number or email address, 2 a phrase, a code such as P45 or a number plate, 1 one longer word or a person's name, 0 one short word such as "bank" |
+| The type of file | 1 for a document, spreadsheet, email or picture |
+| Agreement | 1 when a second rule matched too, or the name and a folder say the same |
+| Nothing else in the name | 1 when the name is nothing but the word: a folder called HR, not "HR lunch menu" |
+
+5 and 6 are **Strong**, 3 and 4 **Fair**, less than that **Weak**. Three small
+bars beside a file's type show which, and the Details panel lists where the
+points came from.
+
+The **Confidence** slider above the list sets the fewest points a match needs.
+The columns over it show how many matches have each number of points. Matches
+below the bar count as no match everywhere: totals, folder badges, charts,
+likelihood, filters, CSV downloads and offline copies. Nothing is thrown away.
+**left out** beside the slider lists them, each still saying what it matched,
+and moving the bar back counts them again. Sensitivity and confidence are
+separate: "bank" in a folder five levels up is still a Medium match, but a weak
+one. Investigate does not follow the bar.
+
+![The confidence bar at 3 points, with the matches it leaves out](screenshots/confidence-bar.jpg)
+
+A listing imported before this needs **More → Re-apply search terms** once, to
+work the points out.
+
 ### Offline copy
 
 **Download → Offline copy** saves one HTML file with the file browser and the
 results inside it. Whoever receives it double-clicks it. It needs no server, no
 install and no internet, and the page is not allowed to make any network
 request. It holds the ticked folders only, with every file's label, matching
-rule and matched word, and the folder decisions. The viewer is about 190 KB, and
+rule, matched word and confidence, the folder decisions, and the confidence bar
+where it stood. The viewer is about 190 KB, and
 the made-up 5,000-file example adds about 100 KB.
 
 ![An offline copy opened straight from disk](screenshots/offline-copy.png)
@@ -543,6 +575,7 @@ Both numbers are for triage. They come from names alone and are not a compliance
 │   ├── config.py             # Paths, host/port, limits
 │   ├── db.py                 # SQLite + migrations
 │   ├── pii.py                # Pattern engine (DB-backed), scoring, likelihood
+│   ├── confidence.py         # How sure a match is: the points behind the confidence bar
 │   ├── regions.py            # Country packs: each country's own terms
 │   ├── readers.py            # Listing formats ($MFT CSV, CSV, JSON, dir, text)
 │   ├── listings.py           # Whole-drive listings: import, sort, review, export, offline copy
@@ -573,7 +606,7 @@ Both numbers are for triage. They come from names alone and are not a compliance
 ## Testing
 
 ```bash
-python3 -m unittest discover tests    # unit tests (one file needs Node and is skipped without it)
+python3 -m unittest discover tests    # unit tests (a few need Node and are skipped without it)
 cd frontend && npx tsc -b             # TypeScript type-check
 cd frontend && npm run lint           # ESLint
 ```

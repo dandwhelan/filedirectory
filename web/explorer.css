@@ -61,6 +61,26 @@ svg .v3, svg .v2, svg .v1, svg .v0, svg .vx { fill:var(--c); }
 .views .rule { width:1px; background:var(--line); margin:6px 6px; }
 .options { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; } .options:empty { display:none; } .inline select { padding:5px 8px; }
 .choice { display:inline-flex; border:1px solid var(--line); border-radius:9px; background:var(--side); padding:2px; } .choice button { padding:4px 12px; border-radius:7px; font-size:15px; } .choice [aria-pressed=true] { background:var(--accent); color:var(--on-accent); font-weight:600; }
+/* The confidence bar: columns of matches by their points, with the slider under them. */
+.bar-box { display:flex; align-items:center; gap:4px 12px; font-size:15px; white-space:nowrap; } .bar-box > b { font-weight:650; }
+.bar-slide { display:grid; width:154px; } .bar-cols { display:flex; justify-content:space-between; align-items:flex-end; height:20px; }
+.bar-cols i { width:16px; min-height:2px; border-radius:3px 3px 0 0; background:var(--c); } .bar-cols .s3 { --c:var(--h5); } .bar-cols .s2 { --c:var(--h4); } .bar-cols .s1 { --c:var(--h3); } .bar-cols .out { --c:var(--line); }
+.bar-slide input[type=range] { appearance:none; -webkit-appearance:none; width:100%; height:16px; margin:0; padding:0; border:0; background:none; cursor:pointer; }
+.bar-slide input::-webkit-slider-runnable-track { height:4px; border-radius:2px; background:var(--line); } .bar-slide input::-moz-range-track { height:4px; border-radius:2px; background:var(--line); }
+.bar-slide input::-webkit-slider-thumb { -webkit-appearance:none; width:16px; height:16px; margin-top:-6px; border-radius:50%; border:2px solid var(--panel); background:var(--accent); box-shadow:0 1px 3px rgb(0 0 0 / .3); }
+.bar-slide input::-moz-range-thumb { width:12px; height:12px; border-radius:50%; border:2px solid var(--panel); background:var(--accent); box-shadow:0 1px 3px rgb(0 0 0 / .3); }
+.bar-slide input:disabled { cursor:default; opacity:.45; } .bar-says { color:var(--soft); font-size:14px; min-width:15.5em; } .bar-box .link { font-size:14px; min-width:6.5em; } .bar-box .gone { visibility:hidden; }
+.bar-box.not-ready { white-space:normal; } .not-ready .bar-slide, .not-ready .link { display:none; }
+@media (max-width:760px) { .bar-box { flex-wrap:wrap; white-space:normal; } .bar-says { min-width:0; } }
+.investigating .bar-box { display:none; }
+/* Three small bars beside a file's type: how sure the match is. */
+.sure { display:inline-flex; align-items:flex-end; gap:1.5px; height:11px; margin-right:6px; vertical-align:-1px; } .sure i { width:3px; border-radius:1px; background:var(--line); }
+.sure i:nth-child(1) { height:5px; } .sure i:nth-child(2) { height:8px; } .sure i:nth-child(3) { height:11px; }
+.sure.s1 i:nth-child(1), .sure.s2 i:nth-child(-n+2), .sure.s3 i { background:var(--h4); }
+.files td small.below-bar { color:var(--soft); font-style:italic; } .below-bar .sure i { background:var(--line) !important; }
+.why > span { display:flex; align-items:center; font-weight:600; } .why ul { margin:6px 0 0; display:grid; gap:4px; font-size:14px; color:var(--soft); }
+.why li { display:grid; grid-template-columns:24px 1fr; gap:4px; } .why li i { font-style:normal; font-weight:650; color:var(--ink); font-variant-numeric:tabular-nums; } .why .nil i { color:var(--soft); font-weight:400; }
+.guide dl.points { display:grid; grid-template-columns:max-content 1fr; gap:6px 16px; } .guide dl.points dt { font-weight:600; }
 .left-out { display:flex; gap:12px; align-items:center; margin-left:auto; padding:5px 6px 5px 14px; border-radius:9px; background:var(--pick); font-size:15px; } .left-out button { font-weight:650; background:var(--panel); border-radius:7px; padding:3px 12px; }
 .panes { display:grid; position:relative; grid-template-columns:var(--side-width,360px) minmax(0,1fr) var(--details-width,310px); min-height:0; gap:0; margin:0 16px; border:1px solid var(--line); border-radius:14px; overflow:hidden; background:var(--panel); box-shadow:var(--shadow); }
 .side { grid-area:1/1; container:folders / inline-size; background:var(--side); border-right:1px solid var(--line); overflow:auto; padding:12px 8px 30px; }

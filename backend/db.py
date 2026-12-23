@@ -286,6 +286,39 @@ def _migrate(conn: sqlite3.Connection) -> None:
         )
         _mark_applied(conn, 8)
 
+    # 009: how sure each match is (backend/confidence.py). listing_cells is
+    # totals worked out from listing_files, and the confidence has to be part
+    # of its key, so it is made again and filled from the files. Nothing is
+    # lost. A listing from before has no confidence until its search terms are
+    # applied again.
+    if not _applied(conn, 9):
+        for column in ("confidence", "why"):
+            if not _column_exists(conn, "listing_files", column):
+                conn.execute(f"ALTER TABLE listing_files ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
+        if not _column_exists(conn, "listing_cells", "confidence"):
+            conn.executescript(
+                """
+                DROP TABLE listing_cells;
+                CREATE TABLE listing_cells (
+                    listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+                    folder_seq INTEGER NOT NULL,
+                    status INTEGER NOT NULL,
+                    severity INTEGER NOT NULL,
+                    rule TEXT NOT NULL,
+                    evidence TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    files INTEGER NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    confidence INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (listing_id, folder_seq, status, severity, rule, evidence, confidence)
+                ) WITHOUT ROWID;
+                INSERT INTO listing_cells (listing_id, folder_seq, status, severity, rule, evidence, category, files, bytes, confidence)
+                SELECT listing_id, folder_seq, status, severity, rule, evidence, category, COUNT(*), SUM(size), confidence
+                FROM listing_files GROUP BY 1, 2, 3, 4, 5, 6, 10;
+                """
+            )
+        _mark_applied(conn, 9)
+
     conn.commit()
 
 

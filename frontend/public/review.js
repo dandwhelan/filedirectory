@@ -3,7 +3,7 @@
 // browser itself is in explorer.js.
 const $ = (id) => document.getElementById(id);
 const { el, icon, num, size } = Visuals;
-let maxUpload = 0, listings = [], listing = null, explorer = null, status = "", ticks = {};
+let maxUpload = 0, listings = [], listing = null, explorer = null, status = "", ticks = {}, confidence = 0;
 
 let sayTimer = 0, held = false;
 // What an import has to say is held, because the file browser clears this line at its first step.
@@ -23,7 +23,8 @@ async function call(url, options) {
 }
 const query = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== "" && v !== null && v !== undefined && v !== false)
   .map(([k, v]) => [k, v === true ? "1" : v])).toString();
-const url = (action, o = {}) => `/api/listing/${listing.id}/${action}?` + query({ status, ...o });
+// Every question carries the status filter and where the confidence bar is.
+const url = (action, o = {}) => `/api/listing/${listing.id}/${action}?` + query({ status, confidence: confidence || "", ...o });
 const post = (action, body) => call(`/api/listing/${listing.id}/${action}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const guard = (fn) => async (...a) => { try { say(""); return await fn(...a); } catch (e) { say(e.message); } };
 
@@ -65,6 +66,13 @@ function sourceFor(names, copied) {
     review: (o) => post("review", o),
     findings: () => call(`/api/listing/${listing.id}/findings`),
     check: (o) => post("check", o),
+    // The confidence bar: with a number it is moved there. It is kept for as long as the listing is open.
+    bar: async (level) => {
+      if (level === undefined) return call(url("confidence"));
+      const answer = await call(url("confidence", { confidence: level || "" }));
+      confidence = answer.bar;
+      return answer;
+    },
     ticked: () => Object.keys(ticks).length > 0,
     tick: (f, on) => save(() => {
       ticks = Object.fromEntries(Object.entries(ticks).filter(([p]) => p !== f.path && !(f.path ? p.startsWith(f.path + "\\") : true)));
@@ -82,6 +90,7 @@ async function openListing(id) {
   explorer?.close();
   listing = listings.find((l) => l.id === Number(id)) || listings[0];
   status = "";
+  confidence = 0;
   const all = await call(url("summary"));
   if (mine !== opening) return;
   ticks = all.ticks;
@@ -93,7 +102,7 @@ async function openListing(id) {
   show.value = status;
   const which = el("select", { onchange: guard(() => openListing(which.value)) }, ...listings.map((l) => el("option", { value: l.id }, l.name)));
   which.value = listing.id;
-  const save = (kind, o = {}) => { location.href = `/api/listing/${listing.id}/export.csv?` + query({ kind, ...o }); };
+  const save = (kind, o = {}) => { location.href = url("export.csv", { kind, ...o }); };
   $("start").hidden = true;
   $("browser").hidden = false;
   const l = all.listing;
@@ -103,10 +112,10 @@ async function openListing(id) {
     right: [
       el("button", { type: "button", onclick: showImport }, icon("add"), "Import"),
       Explorer.menu("Download", "download", [
-        ["Files here and below", () => save("files", { status, ...explorer.filters() }), "CSV of this folder or search, without folders left out"],
-        ["Folder summary", () => save("folders", { status }), "CSV of every ticked folder"],
+        ["Files here and below", () => save("files", explorer.filters()), "CSV of this folder or search, without folders left out"],
+        ["Folder summary", () => save("folders"), "CSV of every ticked folder"],
         ["Review log", () => save("reviews"), "CSV of every decision"],
-        ["Offline copy", () => { location.href = `/api/listing/${listing.id}/package.html?` + query({ status }); },
+        ["Offline copy", () => { location.href = url("package.html"); },
           "One HTML file with this view and its decisions inside, to open without the server. It holds every file name."]]),
       Explorer.menu("More", "more", [
         ["Re-apply search terms", guard(rescan), "After changing the terms. A large listing takes a minute or two."],
