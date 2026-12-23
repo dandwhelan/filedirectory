@@ -158,10 +158,18 @@ window.Explorer = (() => {
     const edge = el("div", { className: "edge", title: "Drag to resize", ariaHidden: "true" });
     edge.onpointerdown = (e) => { e.preventDefault(); edge.setPointerCapture(e.pointerId); };
     edge.onpointermove = (e) => { if (edge.hasPointerCapture(e.pointerId)) app.style.setProperty("--side-width", Math.max(230, Math.min(innerWidth * 0.55, e.clientX - app.querySelector(".panes").getBoundingClientRect().left)) + "px"); };
-    // Triage is the file browser. Investigate is the same listing read for signs of an intrusion.
+    // Triage is the file browser. Investigate is the same listing read for signs of an intrusion. Evidence, where
+    // a version has it, is what else a collection held and what was read from it.
+    const mode = (name, ...inside) => {
+      const b = el("button", { type: "button", onclick: () => {
+        if (name !== "triage") { if (at().place !== name) go({ place: name, folder: at().folder }); }
+        else if (["investigate", "evidence"].includes(at().place)) openFolder(at().folder);
+      } }, ...inside);
+      b.dataset.mode = name;
+      return b;
+    };
     const modes = source.findings ? el("div", { className: "choice mode", role: "group", ariaLabel: "What to do with this listing" },
-      el("button", { type: "button", onclick: () => { if (at().place === "investigate") openFolder(at().folder); } }, "Triage"),
-      el("button", { type: "button", onclick: () => { if (at().place !== "investigate") go({ place: "investigate", folder: at().folder }); } }, icon("pulse"), "Investigate")) : "";
+      ...(source.evidence ? [mode("evidence", "Evidence")] : []), mode("triage", "Triage"), mode("investigate", icon("pulse"), "Investigate")) : "";
     const help = menu("Help", "help", [
       ["Take the tour", () => startTour(), "A click-through of each part of this page"],
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
@@ -243,7 +251,7 @@ window.Explorer = (() => {
         if (last) b.setAttribute("aria-current", "page");
         return el("span", {}, i ? icon("chevron") : "", b);
       });
-      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low", investigate: "Investigate" }[place])));
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low", investigate: "Investigate", evidence: "Evidence" }[place])));
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
@@ -268,9 +276,9 @@ window.Explorer = (() => {
     }
     function paintViews() {
       for (const b of views.querySelectorAll("button")) b.ariaPressed = String(at().place === "folder" && b.dataset.view === view);
-      const investigating = at().place === "investigate";
-      app.classList.toggle("investigating", investigating);
-      if (modes) [...modes.children].forEach((b, i) => { b.ariaPressed = String(!!i === investigating); });
+      const now = at().place, apart = now === "investigate" || now === "evidence";
+      app.classList.toggle("investigating", apart);
+      if (modes) for (const b of modes.children) b.ariaPressed = String(b.dataset.mode === (apart ? now : "triage"));
     }
 
     // --------------------------------------------------------------- the tree
@@ -389,6 +397,7 @@ window.Explorer = (() => {
       if (now.place === "guide") return guide();
       if (now.place === "index") return labelIndex(mine);
       if (now.place === "investigate") return investigate(mine);
+      if (now.place === "evidence") return evidencePage(mine);
       const box = el("div", { className: "view " + view }), parts = [box], f = here.folder;
       if (f.state === "off") parts.unshift(el("p", { className: "notice" }, "This folder is left out of the totals. ", el("button", { type: "button", onclick: guard(async () => { await source.tick(f, true); await ticksChanged(); }) }, "Put it back")));
       if (view === "list" || view === "tiles") {
@@ -691,19 +700,31 @@ window.Explorer = (() => {
         found = source.findings().then((data) => {
           if (!data.ready) return data;
           const rules = new Map(data.catalogue.rules.map((r) => [r.id, r])), order = new Map(data.catalogue.questions.map((q, i) => [q.id, i]));
-          data.items = data.findings.map((f) => {
+          const items = data.findings.map((f) => {
             const rule = rules.get(f.rule), t = V.timeOf(f.when), late = V.timeOf(f.modified), early = V.timeOf(f.first);
             // The stretch a finding covers: first run to last run, or the oldest to the newest of many files.
             let from = null, to = null;
             if (t !== null && rule.many && early !== null && early < t) { from = early; to = t; }
             else if (t !== null && rule.clock === "created" && late !== null && late > t + 60e3) { from = t; to = late; }
             return { f, rule, q: order.get(rule.question), t, from, to };
-          }).sort((a, b) => (a.t === null) - (b.t === null) || a.t - b.t || a.f.id - b.f.id);
+          });
+          // Each run that Prefetch kept is a mark of its own, on the file that records it.
+          const recorded = new Set(data.findings.filter((f) => /\.pf$/i.test(f.name)).map((f) => f.name.toLowerCase()));
+          for (const it of [...items]) {
+            const ran = it.f.ran;
+            if (!ran || (!/\.pf$/i.test(it.f.name) && ran.files.some((x) => recorded.has(x.file.toLowerCase())))) continue;
+            for (const stamp of ran.runs) {
+              const t = V.timeOf(stamp);
+              if (t !== null && (it.t === null || Math.abs(t - it.t) > 60e3)) items.push({ f: it.f, rule: it.rule, q: it.q, t, from: null, to: null, run: stamp });
+            }
+          }
+          data.items = items.sort((a, b) => (a.t === null) - (b.t === null) || a.t - b.t || a.f.id - b.f.id);
           // Triage marks the files a stronger rule points at.
           flagged.clear();
-          data.items.forEach((it, index) => { it.index = index; if (it.rule.weight >= 2 && !it.f.gone) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it); });
-          signs = data.items.filter((it) => it.rule.weight >= 2).length;
+          data.items.forEach((it, index) => { it.index = index; if (it.rule.weight >= 2 && !it.f.gone && !it.run) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it); });
+          signs = data.items.filter((it) => it.rule.weight >= 2 && !it.run).length;
           inv.picked = Math.max(0, data.items.findIndex((it) => it.rule.weight === 3));
+          inv.fresh = true;
           return data;
         });
         found.catch(() => { found = null; });
@@ -725,26 +746,61 @@ window.Explorer = (() => {
       const { cells } = await source.cells({ folder: 0 });
       if (mine !== turn) return;
 
+      const has = data.evidence || {}, also = [has.journal && "the change journal", has.prefetch && "Prefetch", has.bin && "the Recycle Bin"].filter(Boolean);
+      // With Prefetch read, a mark on the time line is a finding or one run of a program.
+      const marks = items.some((it) => it.run) ? "marks" : "findings";
       const groups = new Map();
       items.forEach((it, i) => { if (!groups.has(it.rule.id)) groups.set(it.rule.id, { rule: it.rule, q: it.q, at: [] }); groups.get(it.rule.id).at.push(i); });
       const stageBox = el("div", { className: "inv-stage" }), range = el("span", { role: "status" }), finding = el("section", { className: "finding", ariaLabel: "The chosen finding" });
       const list = el("aside", { className: "inv-list", ariaLabel: "Checklist" });
+      // Up close, the findings in view are also listed in the order they happened.
+      const near = el("section", { className: "inv-near", ariaLabel: "Findings in view, in time order", hidden: true });
+      let inView = null, nearTimer = 0;
+      // Up close: the findings in view and, from a collection, everything else its evidence saw, in the order it happened.
+      const kinds = [["findings", "Findings"], ...(source.events ? [["journal", "Change journal"], ["prefetch", "Prefetch"], ["bin", "Recycle Bin"]].filter(([k]) => has[k]) : [])];
+      inv.hide = inv.hide || new Set();
+      inv.q = inv.q || "";
+      const close = () => inv.view === "time" && !!inView && inView[1] - inView[0] <= 3 * 864e5;
+      const nearKey = () => (inView ? [Math.floor(inView[0] / 1000), Math.ceil(inView[1] / 1000), inv.q, kinds.map(([k]) => +!inv.hide.has(k)).join("")].join("|") : "");
+      let seen = { key: "", rows: [], total: 0 }, asked = "", typing = 0;
+      const nearTitle = el("h3", {}), nearRows = el("div", {});
+      const chips = el("div", { className: "choice near-kinds", role: "group", ariaLabel: "What to list" }, ...kinds.map(([k, label]) => {
+        const b = el("button", { type: "button", ariaPressed: String(!inv.hide.has(k)), onclick: () => { if (inv.hide.has(k)) inv.hide.delete(k); else inv.hide.add(k); b.ariaPressed = String(!inv.hide.has(k)); paintNear(); } }, label);
+        return b;
+      }));
+      const filter = el("input", { type: "search", placeholder: "Filter by name", ariaLabel: "Filter the list by name", value: inv.q, oninput: () => { clearTimeout(typing); typing = setTimeout(() => { inv.q = filter.value.trim(); paintNear(); }, 200); } });
+      near.replaceChildren(el("div", { className: "near-top" }, nearTitle, ...(kinds.length > 1 ? [chips, filter] : [])), nearRows);
+      const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin" };
       const openedButton = el("button", { type: "button", className: "link", hidden: true }, "List the files last opened in this period");
       main.replaceChildren(top,
-        el("p", {}, `${plural(items.length, "finding")} from ${plural(groups.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC." : "Times are as the listing gives them."}`),
+        el("p", {}, `${plural(data.findings.length, "finding")} from ${plural(groups.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC." : "Times are as the listing gives them."}${also.length ? ` Also read: ${also.join(", ").replace(/, ([^,]*)$/, " and $1")}${data.utc ? "" : ", whose times are UTC"}.` : ""}`),
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "",
-        el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, el("p", { className: "inv-range small" }, range, openedButton), stageBox, finding), list), about);
+        el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, el("p", { className: "inv-range small" }, range, openedButton), stageBox, near, finding), list), about);
 
       const chart = V.investigate(stageBox, {
-        questions, cells, days: data.days, opened: data.opened,
+        questions, cells, days: data.days, opened: data.opened, changes: data.changes || [],
         marks: items.map((it) => ({ q: it.q, t: it.t, from: it.from, to: it.to, gone: !!it.f.gone, weight: it.rule.weight, checked: !!data.checked[it.rule.id],
-          tip: [it.rule.title, it.f.name + (it.f.files > 1 ? " and " + num(it.f.files - 1) + " more" : ""), it.t === null ? "No date" : V.sayTime(it.t), it.f.gone ? "Deleted record" : ""] })),
+          tip: [it.rule.title, it.f.name + (it.run ? " ran" : it.f.files > 1 ? " and " + num(it.f.files - 1) + " more" : ""), it.t === null ? "No date" : V.sayTime(it.t),
+            it.run ? "From its Prefetch file" : it.f.source === "journal" ? "Only in the change journal" : it.f.source === "bin" ? "Recycle Bin record" : it.f.gone ? "Deleted record" : ""] })),
       }, {
         pick: (i) => choose(i),
         brushed: (zoom) => { inv.zoom = zoom; },
-        range(from, to, all, shown) {
+        range(from, to, all, shown, closest) {
           press(zooms, ["all", "week", "day"], all ? "all" : inv.zoom);
-          range.textContent = `${V.sayTime(from)} to ${V.sayTime(to)}${data.utc ? " UTC" : ""}. ${shown === items.length ? "All" : num(shown) + " of " + num(items.length)} findings in view. Drag along the days underneath to look closer. `;
+          wider.disabled = all;
+          closer.disabled = closest;
+          const seconds = (ms) => (to - from < 6e5 ? ":" + String(new Date(ms).getUTCSeconds()).padStart(2, "0") : "");
+          const end = V.sayTime(to) + seconds(to), sameDay = V.dayOf(from) === V.dayOf(to);
+          range.textContent = `${V.sayTime(from)}${seconds(from)} to ${sameDay ? end.slice(V.sayTime(to, false).length + 1) : end}${data.utc ? " UTC" : ""}, ${V.sayLength(to - from)}. ${shown === items.length ? "All" : num(shown) + " of " + num(items.length)} ${marks} in view. Scroll or double-click to zoom in, drag to move. `;
+          inView = [from, to];
+          // The first time, start on the first strong finding in view, not on one from years before.
+          if (inv.fresh) {
+            inv.fresh = false;
+            const first = items.findIndex((it) => it.rule.weight === 3 && it.t !== null && it.t >= from && it.t <= to);
+            if (first >= 0 && first !== inv.picked) choose(first);
+          }
+          clearTimeout(nearTimer);
+          nearTimer = setTimeout(paintNear, 150);
           openedButton.hidden = !data.opened.length;
           openedButton.onclick = () => find({ opened: V.dayOf(Math.max(from, 0)) + ".." + V.dayOf(to) }, 0);
         },
@@ -752,9 +808,14 @@ window.Explorer = (() => {
       if (!chart.hasDates) inv.view = "question";
       if (!inv.zoom || inv.zoom === "custom") inv.zoom = chart.start;
       const zooms = V.choice("How much time to show", [["all", "Everything"], ["week", "Busiest week"], ["day", "Busiest day"]], inv.zoom, (k) => { inv.zoom = k; chart.zoom(k); });
-      const under = V.choice("What to count underneath", [["days", "Files changed"], ["opened", "Sensitive files opened"]], inv.series, (k) => { inv.series = k; chart.series(k); });
-      const tools = () => { zooms.hidden = under.hidden = inv.view !== "time"; if (!data.opened.length) under.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = true; } };
-      options.append(...(chart.hasDates ? [V.choice("How to arrange the findings", [["time", "By time"], ["question", "By question"]], inv.view, (k) => { inv.view = k; tools(); chart.show(k); })] : []), zooms, under);
+      const wider = el("button", { type: "button", ariaLabel: "Zoom out", title: "Zoom out", onclick: () => chart.wider() }, "\u2212");
+      const closer = el("button", { type: "button", ariaLabel: "Zoom in", title: "Zoom in", onclick: () => chart.closer() }, "+");
+      const steps = el("div", { className: "choice inv-zoom", role: "group", ariaLabel: "Zoom the time line" }, wider, closer);
+      const counts = [["days", "Files changed"], ...(data.changes?.length ? [["changes", "Journal changes"]] : []), ...(data.opened.length ? [["opened", "Sensitive files opened"]] : [])];
+      if (!counts.some(([k]) => k === inv.series)) inv.series = "days";
+      const under = V.choice("What to count underneath", counts, inv.series, (k) => { inv.series = k; chart.series(k); });
+      const tools = () => { zooms.hidden = steps.hidden = under.hidden = inv.view !== "time"; if (counts.length < 2) under.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = near.hidden = true; } };
+      options.append(...(chart.hasDates ? [V.choice("How to arrange the findings", [["time", "By time"], ["question", "By question"]], inv.view, (k) => { inv.view = k; tools(); chart.show(k); })] : []), zooms, steps, under);
       tools();
       chart.series(inv.series);
       if (inv.zoom !== "all") chart.zoom(inv.zoom, false);
@@ -765,6 +826,7 @@ window.Explorer = (() => {
         chart.pick(i);
         paintFinding();
         paintList();
+        paintNear();
         if (scroll) stageBox.scrollIntoView({ block: "nearest", behavior: "smooth" });
       }
       const setCheck = (rule, on) => guard(async () => {
@@ -779,22 +841,91 @@ window.Explorer = (() => {
         const which = [[r.clock === "created" ? f.created : r.clock === "accessed" ? f.accessed : r.clock === "born" ? "" : f.modified, r.clock === "created" ? r.times[0] : r.clock === "accessed" ? "Last opened" : r.times[1]],
           [f.born, "Name written here"], [f.created, r.times[0]], [f.modified, r.times[1]], [f.accessed, "Last opened"], [f.changed, "Record changed"]].find(([value]) => value && value === f.when);
         const row = (label, value) => value ? el("tr", {}, el("th", { scope: "row" }, label), el("td", {}, clock(value))) : "";
+        const journal = f.source === "journal", bin = f.source === "bin";
+        const when = it.run ? [el("b", {}, clock(it.run)), " ran, by its Prefetch file"]
+          : journal ? [el("b", {}, clock(f.when)), f.gone ? " deleted or renamed away" : " last seen"]
+            : bin ? [el("b", {}, clock(f.when)), " sent to the Recycle Bin"]
+              : [which ? el("b", {}, clock(f.when)) : "No date in this listing", which ? " " + which[1].toLowerCase() : ""];
+        const tag = journal ? "Only in the change journal" : bin ? "Recycle Bin record" : f.gone ? "Deleted record" : "";
         const step = (by) => el("button", { type: "button", disabled: !items[it.index + by], onclick: () => choose(it.index + by) }, by < 0 ? "Previous" : "Next");
         const mark = el("button", { type: "button", className: "main-button", ariaPressed: String(done), onclick: () => setCheck(r, !done) }, done ? icon("tick") : "", done ? "Checked" : "Mark as checked");
         finding.replaceChildren(
-          el("div", { className: "finding-top" }, el("span", { className: "small" }, `Finding ${num(it.index + 1)} of ${num(items.length)}, in time order`), el("span", { className: "gap" }), step(-1), step(1)),
+          el("div", { className: "finding-top" }, el("span", { className: "small" }, `${marks === "marks" ? "Mark" : "Finding"} ${num(it.index + 1)} of ${num(items.length)}, in time order`), el("span", { className: "gap" }), step(-1), step(1)),
           el("p", { className: "finding-q" }, el("i", { className: "dot q" + it.q }), questions[it.q].title, el("span", { className: "weight w" + r.weight }, WEIGHTS[r.weight])),
           el("h3", {}, r.title),
-          el("p", { className: "finding-when" }, which ? el("b", {}, clock(f.when)) : "No date in this listing", which ? " " + which[1].toLowerCase() : "",
-            f.gone ? el("span", { className: "gone-tag" }, "Deleted record") : ""),
-          el("p", { className: "finding-path" }, (f.folder ? f.folder + "\\" : "") + f.name, el("small", {}, " " + size(f.size))),
+          el("p", { className: "finding-when" }, ...when, tag ? el("span", { className: "gone-tag" }, tag) : ""),
+          el("p", { className: "finding-path" }, (journal && f.log && !f.log.known ? "(folder not known)\\" : f.folder ? f.folder + "\\" : "") + f.name, journal ? "" : el("small", {}, " " + size(f.size))),
+          journal ? el("p", { className: "small" }, f.log && f.log.known ? "The file list no longer has this file. The change journal keeps names for longer than the drive does, but not sizes."
+            : has.paths ? "The file list no longer has this file or its folder. The change journal keeps names for longer than the drive does, but not sizes."
+              : "The file list has no file of this name. The journal gives a folder as a record number, and only a $MFT read with it says which folder that is.") : "",
+          bin ? el("p", { className: "small" }, `This is where the file was before it was deleted. Its record in the Recycle Bin is ${f.binned}, and the file itself is the $R file beside it.`) : "",
           f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
           more > data.catalogue.cap && !r.many ? el("p", { className: "small" }, `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
           el("dl", {}, el("dt", {}, "Shows"), el("dd", {}, r.shows), el("dt", {}, "Cannot show"), el("dd", {}, r.cannot), el("dt", {}, "Next"), el("dd", {}, r.next)),
+          added(f),
           el("table", { className: "times" }, el("tbody", {}, row(r.times[0], f.created), row(r.times[1], f.modified), row("Last opened", f.accessed), row("Record changed", f.changed), f.born && f.born !== f.created ? row("Name written here", f.born) : "")),
           f.flags.includes("b") ? el("p", { className: "small" }, "The created time is earlier than the time the name was written to this folder. That happens when a file is copied or unpacked into place, and when times are changed on purpose.") : "",
           f.accessed ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date.") : "",
           el("div", { className: "finding-buttons" }, mark, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
+      }
+
+      // What the evidence adds to a finding: how often a program ran, what the journal saw of the name, and
+      // where to get more when the collection did not have it.
+      function added(f) {
+        const parts = [];
+        if (f.ran) {
+          const from = f.ran.files.map((x) => x.path).filter(Boolean)[0];
+          parts.push(el("dt", {}, "Prefetch"), el("dd", {}, `Ran ${plural(f.ran.count, "time")}${f.ran.files.length > 1 ? `, counted in ${num(f.ran.files.length)} Prefetch files` : ""}. `,
+            f.ran.runs.length ? `${f.ran.runs.length > 1 ? `The last ${num(f.ran.runs.length)} runs` : "Last run"}: ${f.ran.runs.map(clock).join(", ")}.` : "",
+            from ? el("span", { className: "more" }, "Ran from ", el("code", {}, from), ".") : "",
+            f.ran.outside.length ? el("span", { className: "more" }, "Loaded as it started, from outside Windows: ", ...f.ran.outside.flatMap((x, i) => [i ? ", " : "", el("code", {}, x)]), f.ran.more ? ` and ${num(f.ran.more)} more.` : ".") : ""));
+        }
+        if (f.log) {
+          parts.push(el("dt", {}, "Change journal"), el("dd", {},
+            el("ol", { className: "log" }, ...f.log.events.map(([t, what, other]) => el("li", {}, el("span", { className: "when" }, clock(t)), what + (other ? (what === "Renamed" ? " from " : " to ") + other : "")))),
+            f.log.n > f.log.events.length ? el("span", { className: "more" }, `${num(f.log.n)} records in all. These are the first eight and the newest eight.`) : "",
+            !f.log.known && f.source !== "journal" ? el("span", { className: "more" }, "Matched on the name alone: without a $MFT read with it, the journal does not say which folder each record was in.") : ""));
+        }
+        if (source.evidence) {
+          const hints = [];
+          if (!has.prefetch && /\.(exe|com|scr|pf)$/i.test(f.name)) hints.push("the Prefetch folder (C:\\Windows\\Prefetch) says how many times it ran, and when");
+          if (!has.journal) hints.push("the change journal (C:\\$Extend\\$J) says when this name was created, renamed or deleted");
+          if (hints.length) parts.push(el("dt", {}, "To see more"), el("dd", {}, "This was read from the file list alone. Opened with it, " + hints.join(", and ") + ". ",
+            el("button", { type: "button", className: "link", onclick: () => go({ place: "evidence", folder: at().folder }) }, "What to add")));
+        }
+        return parts.length ? el("dl", { className: "added" }, ...parts) : "";
+      }
+
+      async function fetchNear() {
+        const key = nearKey(), wanted = kinds.map(([k]) => k).filter((k) => k !== "findings" && !inv.hide.has(k));
+        if (asked === key) return;
+        asked = key;
+        try {
+          const got = wanted.length ? await source.events({ from: Math.floor(inView[0] / 1000), to: Math.ceil(inView[1] / 1000), q: inv.q, sources: wanted, limit: 300 }) : { rows: [], total: 0 };
+          if (mine !== turn || key !== nearKey()) return;
+          seen = { key, ...got };
+          paintNear();
+        } catch (e) { asked = ""; }
+      }
+      function paintNear() {
+        const q = inv.q.toLowerCase(), extra = kinds.length > 1 && close();
+        const found = close() && !inv.hide.has("findings") ? items.filter((it) => it.t !== null && it.t >= inView[0] && it.t <= inView[1] && (!q || it.f.name.toLowerCase().includes(q))) : [];
+        near.hidden = !found.length && !extra;
+        if (near.hidden) return;
+        if (extra && seen.key !== nearKey()) fetchNear();
+        const rows = extra && seen.key === nearKey() ? seen.rows : [], total = found.length + (extra && seen.key === nearKey() ? seen.total : 0);
+        const oneDay = V.dayOf(inView[0]) === V.dayOf(inView[1]), most = 200;
+        const when = (t, stamp) => (oneDay ? "" : V.sayTime(t, false).replace(/ \d{4}$/, " ")) + (stamp.length >= 19 ? stamp.slice(11, 19) : V.sayTime(t).slice(-5));
+        const lines = [...found.slice(0, most).map((it) => [it.t, 0, el("li", { className: it.index === inv.picked ? "now" : "" },
+          el("button", { type: "button", onclick: () => choose(it.index) }, el("span", { className: "when" }, when(it.t, it.run || it.f.when)), el("i", { className: "dot q" + it.q }),
+            el("span", { className: "what" }, it.f.name, it.run ? el("span", { className: "gone-tag" }, "Ran") : it.f.gone ? el("span", { className: "gone-tag" }, "Deleted") : ""), el("small", {}, it.rule.title)))]),
+        ...rows.map((r) => { const t = V.timeOf(r.t); return [t, 1, el("li", { className: "event" }, el("div", {}, el("span", { className: "when" }, when(t, r.t)), el("span", { className: "src " + r.source }, SOURCES[r.source]),
+          el("span", { className: "what" }, r.what + " ", el("b", {}, r.name), r.other ? " (was " + r.other + ")" : "", r.count > 1 ? ` (${num(r.count)} runs in all)` : ""), el("small", {}, r.known ? r.folder || "The top of the drive" : "Folder not known")))]; })];
+        lines.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+        nearTitle.textContent = `In view, in the order it happened (${num(total)})`;
+        nearRows.replaceChildren(el("ol", {}, ...lines.map((l) => l[2])),
+          total > lines.length ? el("p", { className: "small" }, `The first ${num(lines.length)} are listed. Zoom in, or filter by name, for the rest.`) : "",
+          !lines.length ? el("p", { className: "small" }, extra && seen.key !== nearKey() ? "Reading." : "Nothing here matches.") : "");
       }
 
       function paintList() {
@@ -804,7 +935,7 @@ window.Explorer = (() => {
         bar.style.width = done / all.length * 100 + "%";
         const row = (g) => {
           const box = el("input", { type: "checkbox", checked: !!data.checked[g.rule.id], ariaLabel: "Checked: " + g.rule.title, onchange: () => setCheck(g.rule, box.checked) });
-          const last = items[g.at[g.at.length - 1]], files = sum(g.at.map((i) => items[i].f.files));
+          const last = items[g.at[g.at.length - 1]], files = sum(g.at.map((i) => (items[i].run ? 0 : items[i].f.files)));
           const item = el("li", { className: (data.checked[g.rule.id] ? "done" : "") + (g.rule.id === now ? " now" : "") }, box,
             el("button", { type: "button", onclick: () => choose(g.at[g.at.length - 1], true) }, el("i", { className: "dot q" + g.q }), el("span", {}, g.rule.title),
               el("small", {}, (files > 1 ? plural(files, "file") + ". " : "") + (last.t === null ? "No date" : "Latest " + V.sayTime(last.t)))));
@@ -823,7 +954,53 @@ window.Explorer = (() => {
       }
       paintFinding();
       paintList();
-      chart.pick(inv.picked);
+      chart.pick(inv.picked, false);
+    }
+
+    // ------------------------------------------------------------ evidence
+
+    // What a collection held besides its file list: what was read, what is known but not read yet, and what
+    // would add more. The first three are read by the website; the rest are named so nobody has to guess.
+    const EVIDENCE = [
+      ["journal", "Change journal", "C:\\$Extend\\$J", "Every file created, renamed or deleted over the last days or weeks, with the time. It still has the names of files that are gone from the drive."],
+      ["prefetch", "Prefetch", "C:\\Windows\\Prefetch", "Which programs ran, how many times, and the last eight times each one ran."],
+      ["bin", "Recycle Bin records", "the $I files in C:\\$Recycle.Bin", "What was deleted, when, how big it was and where it had been."],
+      ["registry", "Registry hives", "C:\\Windows\\System32\\config, and NTUSER.DAT in each profile", "USB drives, programs set to start by themselves, Remote Desktop use and the folders someone browsed."],
+      ["srum", "SRUM", "C:\\Windows\\System32\\sru\\SRUDB.dat", "How much data each program sent and received, hour by hour, for the last month or two."],
+      ["logs", "Event logs", "C:\\Windows\\System32\\winevt\\Logs", "Sign-ins, new services and tasks, and logs being cleared."],
+      ["links", "Shortcuts and jump lists", "Recent, in each profile", "Which files, folders and drives were opened."],
+    ];
+    async function evidencePage(mine) {
+      const data = await source.evidence();
+      if (mine !== turn) return;
+      const top = el("div", { className: "results-top" }, el("h2", {}, "Evidence"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
+      const kind = (k) => (data.ready && data.kinds[k]) || { files: 0, read: 0 }, readable = new Set(["journal", "prefetch", "bin"]);
+      const j = data.ready && data.journal;
+      const detail = {
+        journal: () => (j ? `${num(j.kept)} changes, from ${V.sayTime(V.timeOf(j.first))} to ${V.sayTime(V.timeOf(j.last))} UTC.${j.dropped ? ` The journal had ${num(j.dropped)} older ones, which are counted on the time line's strip but not listed: the browser holds the newest ${num(j.kept)}.` : ""}${j.paths ? "" : " Without a $MFT read with it, the journal has names but not the folders they were in."}` : ""),
+        prefetch: () => `${plural(data.prefetch.programs, "program")}, ${plural(data.prefetch.runs, "run time")}.`,
+        bin: () => `${plural(data.bin.records, "record")}.`,
+      };
+      const line = (title, words, small) => el("li", {}, el("b", {}, title), el("span", {}, words), small ? el("small", {}, small) : "");
+      const read = [], waiting = [], absent = [];
+      if (data.ready) read.push(line("File list", data.index ? `${data.index}. The files and folders in Triage come from this.` : "There is no $MFT in this collection, so Triage lists only the files that were collected.", ""));
+      for (const [k, title, where, adds] of EVIDENCE) {
+        const n = kind(k).files, got = kind(k).read;
+        if (readable.has(k) && got) read.push(line(title, detail[k](), adds));
+        else if (n && !readable.has(k)) waiting.push(line(title, `${plural(n, "file")}. Investigate lists them by name, but Trawl does not read inside them yet.`, adds));
+        else if (!n) absent.push(line(title, `Not here. It is ${where}.`, adds));
+      }
+      const add = source.addEvidence ? el("button", { type: "button", className: "main-button", onclick: () => source.addEvidence() }, "Add files") : "";
+      main.replaceChildren(top,
+        el("p", {}, data.ready ? `This collection has ${plural(data.files, "file")}. Trawl reads the ones below inside this tab, and puts what they say on the Investigate time line.`
+          : "This is a file list by itself. Open it together with the files below and Trawl reads those too, and puts what they say on the Investigate time line."),
+        read.length ? el("section", { className: "ev" }, el("h3", {}, "Read"), el("ul", {}, ...read)) : "",
+        waiting.length ? el("section", { className: "ev" }, el("h3", {}, "In the collection, not read yet"), el("ul", {}, ...waiting)) : "",
+        absent.length ? el("section", { className: "ev" }, el("h3", {}, "Not in this collection"), el("ul", {}, ...absent)) : "",
+        data.ready && data.failed.length ? el("section", { className: "ev" }, el("h3", {}, "Could not be read"), el("ul", {}, ...data.failed.map((x) => line(x.path, x.why, "")))) : "",
+        add ? el("section", { className: "ev" }, el("h3", {}, "Add more"),
+          el("p", {}, "A collection zip from KAPE, CyLR or Velociraptor has most of these, and can be opened as it is. Loose files work too: the change journal is a file called $J, and Prefetch files end in .pf. What is open now is read again with them."), add) : "",
+        el("p", { className: "small" }, "These files are records Windows keeps about the machine. Trawl still does not open any document."));
     }
 
     // What counts as High, Medium and Low: every rule, by section and level.
@@ -926,7 +1103,7 @@ window.Explorer = (() => {
         { part: () => searchBox, title: "Search", text: "Type part of a name and press Enter. The results can be narrowed by sensitivity, group, type of data, date and file type." },
         { part: () => status.querySelector(".legend"), title: "What the colours mean", text: "High, Medium and Low mean a rule matched the name. No match means nothing in the name points to personal data, though the file could still hold some. Click a label to list its files." },
         { part: () => [...app.querySelectorAll(".titlebar .menu")].find((m) => m !== help && m.querySelector("summary").textContent.includes("Download")), title: "Take it with you", text: "Download saves the files on show, or a summary of every folder, as a spreadsheet." },
-        { part: () => modes, title: "Investigate", text: "Switch here to read the same listing for signs of an intrusion: tools that ran, remote access, saved passwords and more, on a time line with a checklist." },
+        { part: () => modes, title: "Investigate", text: "Switch here to read the same listing for signs of an intrusion: tools that ran, remote access, saved passwords and more, on a time line with a checklist." + (source.evidence ? " Evidence lists what else was read with it, such as the change journal and Prefetch, and what would add more." : "") },
         { part: () => help, title: "That is the tour", text: "Run it again from Help at any time. \u201CHow it works\u201D there has the same in writing." },
       ].filter((s) => seen(s.part()));
       if (!steps.length) return;

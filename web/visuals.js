@@ -366,7 +366,7 @@ window.Visuals = (() => {
 
   // ------------------------------------------------------------ investigate
 
-  const HOUR = 36e5, DAY = 864e5, MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const MINUTE = 6e4, HOUR = 36e5, DAY = 864e5, MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const two = (n) => String(n).padStart(2, "0");
   // "2024-03-13 22:02:11" as milliseconds, or null for no date or one written another way.
   function timeOf(text) {
@@ -378,14 +378,23 @@ window.Visuals = (() => {
     return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` + (clock ? ` ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}` : "");
   }
   const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const sayDay = (ms) => WEEKDAYS[new Date(ms).getUTCDay()] + " " + sayTime(ms, false);
+  // How long a stretch is, in round words: "3 days", "1 hour", "20 minutes".
+  function sayLength(ms) {
+    for (const [unit, name] of [[365.25 * DAY, "year"], [30.44 * DAY, "month"], [DAY, "day"], [HOUR, "hour"], [MINUTE, "minute"]]) {
+      const n = ms / unit;
+      if (n >= 1.95 || Math.abs(n - 1) < 0.03 || unit === MINUTE) { const k = Math.max(1, Math.round(n)); return `${k} ${name}${k === 1 ? "" : "s"}`; }
+    }
+  }
   // Labelled points along a stretch of time, no more than ``most`` of them.
   function ticks(from, to, most) {
     const span = to - from, out = [];
-    const step = [HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY, 14 * DAY].find((x) => span / x <= most);
+    const step = [1e4, 3e4, MINUTE, 2 * MINUTE, 5 * MINUTE, 10 * MINUTE, 15 * MINUTE, 30 * MINUTE, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY, 14 * DAY].find((x) => span / x <= most);
     if (step) {
       for (let t = Math.ceil(from / step) * step; t <= to; t += step) {
-        const d = new Date(t), date = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
-        out.push([t, step >= DAY || !d.getUTCHours() ? date : two(d.getUTCHours()) + ":00"]);
+        const d = new Date(t), date = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`, clock = two(d.getUTCHours()) + ":" + two(d.getUTCMinutes());
+        out.push([t, step >= DAY || t % DAY === 0 ? date : step < MINUTE ? clock + ":" + two(d.getUTCSeconds()) : clock]);
       }
       return out;
     }
@@ -403,7 +412,10 @@ window.Visuals = (() => {
   // sits at in milliseconds or null, and ``from`` to ``to`` the stretch it covers.
   // Grey dots stand for every other file. They open in the Dots view's clusters,
   // then the findings pull out into one cluster for each question, or into lanes
-  // along a time line with the other files counted by day underneath.
+  // along a time line with the other files counted by day underneath. The time line
+  // zooms from years down to a minute: the wheel, a drag, a double click, or ``closer``
+  // and ``wider``.
+  const CLOSEST = MINUTE;
   function investigate(box, model, on) {
     const { questions, marks } = model;
     const stage = svg("svg", { class: "inv", role: "img" });
@@ -424,7 +436,7 @@ window.Visuals = (() => {
     const dated = nodes.filter((n) => n.m.t !== null).sort((a, b) => a.m.t - b.m.t);
     const pad = dated.length ? Math.max(HOUR, (dated[dated.length - 1].m.t - dated[0].m.t) * 0.02) : 0;
     const full = dated.length ? [dated[0].m.t - pad, dated[dated.length - 1].m.t + pad] : null;
-    let view = "open", domain = full && [...full], series = "days", picked = -1, run = 0, opened = false, plot = null, drag = null;
+    let view = "open", domain = full && [...full], series = "days", picked = -1, run = 0, opened = false, plot = null, drag = null, pan = null, panned = false, queued = false;
 
     const put = (n, v) => {
       n.at = v;
@@ -505,11 +517,13 @@ window.Visuals = (() => {
         labels.push(text(10, laid.height, "Every other file: " + num(total), ""));
         height = laid.height + 30 + Math.ceil(grey.length / across) * 9;
       } else {
-        const side = width > 760 ? 176 : 0, left = side + 10, right = width - 14, top = 40, lane = side ? 48 : 62, wide = right - left;
+        const side = width > 760 ? 176 : 0, left = side + 10, right = width - 14, top = 48, lane = side ? 48 : 62, wide = right - left;
         const x = (t) => left + (t - domain[0]) / (domain[1] - domain[0]) * wide;
         const stripTop = top + questions.length * lane + 30, stripTall = 52;
         const sx = (t) => left + (t - full[0]) / (full[1] - full[0]) * wide;
-        plot = { left, right, stripTop, stripTall, t: (px) => full[0] + (Math.max(left, Math.min(right, px)) - left) / wide * (full[1] - full[0]) };
+        plot = { left, right, top, bottom: top + questions.length * lane, stripTop, stripTall, t: (px) => full[0] + (Math.max(left, Math.min(right, px)) - left) / wide * (full[1] - full[0]) };
+        // Up close the labels are only times, so the day is written above them.
+        if (domain[1] - domain[0] <= 2 * DAY) labels.push(text(left, 15, dayOf(domain[0]) === dayOf(domain[1]) ? sayDay(domain[0]) : sayTime(domain[0], false) + " to " + sayTime(domain[1], false), "strong small"));
         for (const [t, label] of ticks(domain[0], domain[1], Math.max(2, Math.floor(wide / 96)))) {
           back.append(svg("line", { x1: x(t), x2: x(t), y1: top - 6, y2: top + questions.length * lane, class: "inv-grid" }));
           labels.push(text(x(t), top - 14, label, "", "middle"));
@@ -543,7 +557,7 @@ window.Visuals = (() => {
         const most = Math.max(1, ...bins), base = stripTop + stripTall;
         bins.forEach((n, i) => { if (n) { const tall = Math.max(2, n / most * (stripTall - 4)); bars.append(tip(svg("rect", { x: left + i * wide / count + 0.5, y: base - tall, width: Math.max(1, wide / count - 1), height: tall, class: series === "opened" ? "opened" : "" }), sayTime(full[0] + i * each, false) + (each > DAY ? " to " + sayTime(full[0] + (i + 1) * each, false) : ""), plural(n, "file") + (series === "opened" ? " last opened" : " last changed"))); } });
         back.append(svg("line", { x1: left, x2: right, y1: base + 0.5, y2: base + 0.5, class: "inv-grid" }));
-        labels.push(text(side ? 12 : 8, side ? stripTop + stripTall / 2 + 5 : stripTop - 8, series === "opened" ? "Sensitive files opened" : "Every file, by day", "small"),
+        labels.push(text(side ? 12 : 8, side ? stripTop + stripTall / 2 + 5 : stripTop - 8, series === "opened" ? "Sensitive files opened" : series === "changes" ? "Changes in the journal, by day" : "Every file, by day", "small"),
           text(left, base + 18, sayTime(full[0], false), "small"), text(right, base + 18, sayTime(full[1], false), "small", "end"));
         // The other files fall into the days they were last changed.
         const filled = bins.map((n, i) => [i, n]).filter(([, n]) => n);
@@ -555,7 +569,7 @@ window.Visuals = (() => {
         for (const [k, v] of Object.entries({ x: a, y: stripTop - 4, width: Math.max(3, b - a), height: stripTall + 8 })) brush.setAttribute(k, v);
         for (const [k, v] of Object.entries({ x: left, y: stripTop - 6, width: wide, height: stripTall + 12 })) hit.setAttribute(k, v);
         height = base + 30;
-        on.range?.(domain[0], domain[1], domain[0] <= full[0] && domain[1] >= full[1], shown);
+        on.range?.(domain[0], domain[1], domain[0] <= full[0] && domain[1] >= full[1], shown, domain[1] - domain[0] <= CLOSEST * 1.01);
       }
       stage.dataset.view = view;
       stage.setAttribute("viewBox", `0 0 ${width} ${height}`);
@@ -605,7 +619,7 @@ window.Visuals = (() => {
       const began = performance.now(), { left, right, stripTop } = plot;
       const frame = (now) => {
         const t = Math.min(1, (now - began) / 1000), x = left + (right - left) * t;
-        for (const [k, v] of Object.entries({ x1: x, x2: x, y1: 30, y2: stripTop - 22, opacity: t < 0.85 ? 0.9 : (1 - t) / 0.15 * 0.9 })) sweep.setAttribute(k, v);
+        for (const [k, v] of Object.entries({ x1: x, x2: x, y1: 38, y2: stripTop - 22, opacity: t < 0.85 ? 0.9 : (1 - t) / 0.15 * 0.9 })) sweep.setAttribute(k, v);
         if (t < 1 && stage.isConnected) requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
@@ -621,26 +635,66 @@ window.Visuals = (() => {
     function zoom(to, animate = true) {
       if (!full) return;
       const next = to === "all" ? [...full] : to === "week" ? busiest(7 * DAY) : to === "day" ? busiest(DAY) : [Math.min(to[0], to[1]), Math.max(to[0], to[1])];
-      if (next[1] - next[0] < 10 * 60e3) { const mid = (next[0] + next[1]) / 2; next[0] = mid - 5 * 60e3; next[1] = mid + 5 * 60e3; }
+      if (next[1] - next[0] < CLOSEST) { const mid = (next[0] + next[1]) / 2; next[0] = mid - CLOSEST / 2; next[1] = mid + CLOSEST / 2; }
       domain = next;
       if (view === "time") draw(animate);
     }
+    // Wheel and drag redraw once a frame, without the marks gliding.
+    const soon = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; if (stage.isConnected && view === "time") draw(false); }); };
+    // Show ``length`` of time from ``from``, kept inside the whole stretch.
+    function move(from, length, animate) {
+      const a = Math.max(full[0], Math.min(full[1] - length, from));
+      if (a === domain[0] && a + length === domain[1]) return false;
+      domain = [a, a + length];
+      on.brushed?.("custom");
+      if (animate) draw(true); else soon();
+      return true;
+    }
+    // Closer (under 1) or wider (over 1), keeping the time ``at`` of the way across where it is.
+    function scale(factor, at = 0.5, animate = true) {
+      if (!full || view !== "time") return false;
+      const length = domain[1] - domain[0], next = Math.max(CLOSEST, Math.min(full[1] - full[0], length * factor));
+      return Math.abs(next - length) >= 1 && move(domain[0] + length * at - next * at, next, animate);
+    }
     // Drag along the days to choose a stretch. A click moves the box there, and a double click shows everything.
     const px = (e) => e.clientX - stage.getBoundingClientRect().left;
+    const py = (e) => e.clientY - stage.getBoundingClientRect().top;
+    const across = (e) => (px(e) - plot.left) / (plot.right - plot.left);
+    const overLanes = (e) => view === "time" && !!plot && px(e) >= plot.left && px(e) <= plot.right && py(e) >= plot.top - 34 && py(e) <= plot.bottom;
     stage.addEventListener("pointerdown", (e) => {
-      const y = e.clientY - stage.getBoundingClientRect().top;
+      const y = py(e);
+      // On the lanes a drag moves along the time line. It only begins once the pointer has moved, so a click still picks a mark.
+      if (overLanes(e) && e.button === 0) { pan = { x: px(e), from: domain[0], id: e.pointerId, moved: false }; return; }
       if (view !== "time" || !plot || y < plot.stripTop - 6 || y > plot.stripTop + plot.stripTall + 6 || px(e) < plot.left || px(e) > plot.right) return;
       stage.setPointerCapture(e.pointerId);
       drag = px(e);
       e.preventDefault();
     });
     stage.addEventListener("pointermove", (e) => {
+      if (pan && plot) {
+        const by = px(e) - pan.x, length = domain[1] - domain[0];
+        if (!pan.moved && Math.abs(by) < 5) return;
+        if (!pan.moved) { pan.moved = true; stage.setPointerCapture(pan.id); stage.classList.add("panning"); }
+        move(pan.from - by / (plot.right - plot.left) * length, length, false);
+        return;
+      }
       if (drag === null || !plot) return;
       const a = Math.max(plot.left, Math.min(drag, px(e))), b = Math.min(plot.right, Math.max(drag, px(e)));
       brush.setAttribute("x", a); brush.setAttribute("width", Math.max(3, b - a));
     });
-    stage.addEventListener("pointercancel", () => { drag = null; });
+    const endPan = () => {
+      if (!pan) return false;
+      panned = pan.moved;
+      pan = null;
+      stage.classList.remove("panning");
+      if (panned) setTimeout(() => { panned = false; }, 60);
+      return true;
+    };
+    stage.addEventListener("pointercancel", () => { drag = null; endPan(); });
+    // The click that ends a drag is not a click on whatever is under it.
+    stage.addEventListener("click", (e) => { if (panned) { panned = false; e.stopPropagation(); e.preventDefault(); } }, true);
     stage.addEventListener("pointerup", (e) => {
+      if (endPan()) return;
       if (drag === null || !plot) return;
       const a = drag, b = px(e);
       drag = null;
@@ -650,6 +704,26 @@ window.Visuals = (() => {
       zoom([mid - wide / 2, mid + wide / 2]);
     });
     hit.addEventListener("dblclick", () => { on.brushed?.("all"); zoom("all"); });
+    stage.addEventListener("dblclick", (e) => { if (overLanes(e)) scale(0.25, across(e)); });
+    // The wheel zooms when it starts over the lanes. A scroll of the page that passes over them carries on scrolling.
+    let wheeled = 0, zooming = false;
+    const page = box.ownerDocument;
+    const seen = (e) => {
+      if (!stage.isConnected) return page.removeEventListener("wheel", seen, true);
+      const now = performance.now();
+      if (now - wheeled > 300) zooming = stage.contains(e.target) && overLanes(e);
+      wheeled = now;
+    };
+    page.addEventListener("wheel", seen, { capture: true, passive: true });
+    stage.addEventListener("wheel", (e) => {
+      if (!zooming || !overLanes(e)) return;
+      const length = domain[1] - domain[0], sideways = e.shiftKey ? e.deltaY || e.deltaX : Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0;
+      const lines = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+      if (sideways) { if (move(domain[0] + sideways * lines / (plot.right - plot.left) * length, length, false)) e.preventDefault(); return; }
+      const factor = Math.exp(e.deltaY * lines * (e.ctrlKey ? 0.01 : 0.0022));
+      // Wider than everything is left to the page, so it scrolls.
+      if (scale(factor, across(e), false) || factor < 1 || e.ctrlKey) e.preventDefault();
+    }, { passive: false });
 
     box.replaceChildren(stage);
     resized(box, () => draw(false));
@@ -667,11 +741,13 @@ window.Visuals = (() => {
         setTimeout(() => { if (stage.isConnected) { stage.classList.add("sorted"); show(name); } }, 700);
       },
       show, zoom,
+      closer: () => scale(0.5), wider: () => scale(2),
       series(name) { series = name; if (view === "time") draw(false); },
-      pick(i) {
+      // A finding outside the stretch in view: move along to it, as close as before, unless ``follow`` is off.
+      pick(i, follow = true) {
         picked = i;
         const m = marks[i];
-        if (m && view === "time" && m.t !== null && (m.t < domain[0] || m.t > domain[1])) { on.brushed?.("all"); zoom("all"); }
+        if (follow && m && view === "time" && m.t !== null && (m.t < domain[0] || m.t > domain[1])) move(m.t - (domain[1] - domain[0]) / 2, domain[1] - domain[0], true);
         else showPicked();
       },
       checked(i, on_) { nodes[i].node.classList.toggle("checked", on_); },
@@ -1006,5 +1082,5 @@ window.Visuals = (() => {
     paint();
   }
 
-  return { LEVELS, NAMES, noDate, timeOf, sayTime, dayOf, investigate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+  return { LEVELS, NAMES, noDate, timeOf, sayTime, sayLength, dayOf, investigate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
 })();

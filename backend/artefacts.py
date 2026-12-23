@@ -49,6 +49,7 @@ _CHROMIUM = ("under/google/chrome/user data", "under/microsoft/edge/user data",
              "under/bravesoftware/brave-browser/user data")
 _FIREFOX = ("under/mozilla/firefox", "under/.mozilla/firefox")
 _OPENED = ("Created", "Last changed")
+_PAGES = (".aspx", ".ashx", ".asmx", ".asp", ".php", ".jsp", ".jspx", ".cfm")
 _NOT_TAKEN = ("That it was read or copied. Last opened is only the latest time, Windows often does not keep it "
               "up to date, and the browser itself opens the file all day.")
 
@@ -287,6 +288,14 @@ RULES = [
           "Who connected or when. Many support firms use it.",
           "Read the Application event log for ScreenConnect entries, and find out who installed it.", weight=2,
           clock="created", names=("screenconnect.clientservice.exe", "screenconnect.windowsclient.exe")),
+    _rule("screenconnect-commands", "remote", "Commands run through ScreenConnect",
+          "ScreenConnect writes each command an operator runs to a small script file here first. Created is when "
+          "the command was run.",
+          "What the command was, unless the file is collected: they are often removed afterwards. A support firm's "
+          "own commands land here too.",
+          "Collect the files and read them. Match their times against the other findings.", weight=2,
+          clock="created", ends=(".ps1", ".cmd", ".bat"),
+          where=("under/systemtemp/screenconnect", "under/windows/temp/screenconnect")),
     _rule("remote-tools", "remote", "Other remote control or tunnelling tool, by name",
           "A program for controlling this machine from elsewhere, or for tunnelling into the network, is on this drive.",
           _NOT_RUN + " Some are used for ordinary IT support.", _HASH, weight=2, clock="created",
@@ -328,6 +337,35 @@ RULES = [
           "Each request to a web site hosted here, with the caller's address.",
           "Requests from before the oldest log kept.", "Collect the logs for the days around the other findings.",
           many=True, starts=("u_ex", "u_in", "u_nc"), ends=(".log",), where=("under/inetpub/logs",)),
+    _rule("web-shell-spot", "remote", "Script page where a web site keeps none",
+          "A page that can run code, in aspnet_client or an uploads folder. A site keeps pictures and style files "
+          "there, which is why an attacker's web shell is so often found in them.",
+          "That it is a web shell. Trawl has not read it, and a few web applications do keep pages in these folders.",
+          "Collect the file and read it. Search the web server logs for its name: the first request shows the "
+          "address that used it.", weight=3, clock="created", ends=_PAGES,
+          where=("under/aspnet_client", "under/inetpub/*/uploads", "under/inetpub/*/*/uploads",
+                 "under/inetpub/*/upload", "under/inetpub/*/*/upload")),
+    _rule("web-pages", "remote", "Script pages of a web site hosted here",
+          "The newest script page under the web server's folders, and how many there are. A web shell is a script "
+          "page an attacker adds, so a page newer than the site's last update is where to look.",
+          "Whether any page is a web shell. Code can also be added to a page that was already there, which changes "
+          "its last changed time and leaves created alone.",
+          "List the web folders by created and by last changed, and read the newest pages. Match their times "
+          "against the web server logs.", many=True, clock="created", ends=_PAGES, where=("under/inetpub",),
+          outside=("under/inetpub/logs",)),
+    _rule("aspnet-compiled", "remote", "Pages the web server compiled (ASP.NET)",
+          "ASP.NET compiles a page the first time it is asked for and keeps the result here. Created on the newest "
+          "file is the last time a new or changed page was first run.",
+          "Which page it was: the names are random. The folder is emptied when the site is updated.",
+          "Compare the newest times here with the newest script pages and with the web server logs.",
+          many=True, clock="created", starts=("app_web_",), ends=(".dll",), where=("under/temporary asp.net files",)),
+    _rule("first-signin", "remote", "When each account first signed in here",
+          "Windows makes an account's profile the first time it signs in at this machine, at the keyboard or by "
+          "Remote Desktop. Created on NTUSER.DAT is that time.",
+          "Later sign-ins, or use over the network that makes no profile, such as opening a share.",
+          "Check any account whose first sign-in falls in the period you are looking at against the Security log "
+          "and the Remote Desktop logs.", clock="created", names=("ntuser.dat",),
+          where=("in/users/*", "in/documents and settings/*")),
 
     # --------------------------------------------------------------- persistence
     _rule("tasks", "persist", "Scheduled tasks",
