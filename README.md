@@ -1,6 +1,10 @@
-# JSON Export Browser
+# Trawl
 
-A modern local web app to browse, import, and analyze nested JSON export files with built-in PII risk detection.
+**Personal data triage for file listings.**
+
+Trawl takes a list of the files and folders on a drive or share (a JSON export, an `$MFT`, a CSV or `dir` output) and shows where personal data (PII) is likely to be, so you know which folders to check first. It judges by file and folder names alone and never opens a file. It runs as a local web app.
+
+Formerly called JSON Export Browser.
 
 ![The file browser showing folders ranked by how many sensitive files they hold](screenshots/file-browser.png)
 

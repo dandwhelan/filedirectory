@@ -1,4 +1,4 @@
-"""HTTP request dispatcher for the JSON Export Browser API."""
+"""HTTP request dispatcher for the Trawl API."""
 from __future__ import annotations
 
 import hmac

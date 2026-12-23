@@ -135,7 +135,7 @@
     screen("browser");
     explorer = Explorer.open($("browser"), source, {
       say,
-      left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "File listing triage", el("small", { title: name }, name))],
+      left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "Trawl", el("small", { title: name }, name))],
       right: [
         el("button", { type: "button", onclick: () => stop("") }, icon("add"), "Open another"),
         Explorer.menu("Download", "download", [
