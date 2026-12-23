@@ -82,7 +82,28 @@ window.Explorer = (() => {
     const main = el("section", { className: "main", tabIndex: -1, ariaLabel: "Contents" });
     const details = el("aside", { className: "details", ariaLabel: "Details" });
     const status = el("footer", { className: "statusbar" });
-    const toggle = el("button", { type: "button", className: "side-toggle", ariaExpanded: "false", onclick: () => { toggle.ariaExpanded = String(app.classList.toggle("side-open")); } }, icon("list"), "Folders");
+    // Either side panel can be closed. In a small window the details start closed,
+    // and picking a file opens them, unless they were closed by hand. On a phone
+    // the folders cover the list instead of sitting beside it.
+    const phone = matchMedia("(max-width:760px)"), small = matchMedia("(max-width:1400px)");
+    const panes = { side: true, details: !small.matches };
+    let byHand = false;
+    const toggle = el("button", { type: "button", className: "pane-toggle", onclick: () => {
+      if (phone.matches) app.classList.toggle("side-open");
+      else panes.side = !panes.side;
+      paintPanes();
+    } }, icon("paneleft"), el("span", {}, "Folders"));
+    const detailsToggle = el("button", { type: "button", className: "pane-toggle", onclick: () => { byHand = true; panes.details = !panes.details; paintPanes(); } }, icon("paneright"), el("span", {}, "Details"));
+    function paintPanes() {
+      app.classList.toggle("no-side", !panes.side);
+      app.classList.toggle("no-details", !panes.details);
+      for (const [button, open, what] of [[toggle, phone.matches ? app.classList.contains("side-open") : panes.side, "folders"], [detailsToggle, panes.details, "details"]]) {
+        button.ariaExpanded = String(open);
+        button.title = button.ariaLabel = (open ? "Hide the " : "Show the ") + what;
+      }
+    }
+    small.addEventListener("change", () => { if (app.isConnected && !byHand) panes.details = !small.matches; paintPanes(); });
+    phone.addEventListener("change", () => paintPanes());
     // Drag the edge of the folder pane to make it wider.
     const edge = el("div", { className: "edge", title: "Drag to resize", ariaHidden: "true" });
     edge.onpointerdown = (e) => { e.preventDefault(); edge.setPointerCapture(e.pointerId); };
@@ -92,10 +113,11 @@ window.Explorer = (() => {
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"]]);
     const app = el("div", { className: "explorer" },
       el("header", { className: "titlebar" }, ...left, el("span", { className: "gap" }), help, ...right),
-      el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox),
+      el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
       el("div", { className: "commands" }, views, options, banner),
       el("div", { className: "panes" }, side, edge, main, details), status);
     root.replaceChildren(app);
+    paintPanes();
 
     // ------------------------------------------------------------ moving about
 
@@ -106,7 +128,7 @@ window.Explorer = (() => {
       else { stack = stack.slice(0, pos + 1); stack.push(next); pos++; }
       history[replace || !pos ? "replaceState" : "pushState"]({ key, pos }, "");
       app.classList.remove("side-open");
-      toggle.ariaExpanded = "false";
+      paintPanes();
       return guard(show)(true);
     }
     const openFolder = (seq) => go({ place: "folder", folder: seq });
@@ -354,7 +376,7 @@ window.Explorer = (() => {
     async function fill(place, mine, folders, folderItem, query, fileItem, columns) {
       let shown = 0, offset = 0, rest = true, busy = false;
       const button = el("button", { type: "button" }, "Show more");
-      const last = columns ? el("tr", { className: "more" }, el("td", { colSpan: columns }, button)) : el("div", { className: "more" }, button);
+      const last = columns ? el("tr", { className: "more" }, el("td", {}, button)) : el("div", { className: "more" }, button);
       async function next() {
         if (busy) return;
         busy = true;
@@ -368,6 +390,7 @@ window.Explorer = (() => {
             const data = await source.files({ ...NO_FILTERS, ...query, offset, limit: PAGE });
             if (mine !== turn) return;
             place.append(...data.files.map(fileItem));
+            fitPaths(".path-line:empty");
             offset += data.files.length;
             rest = data.has_more;
           }
@@ -398,7 +421,45 @@ window.Explorer = (() => {
     }
     const pill = (s) => el("span", { className: "pill" }, el("i", { className: "dot " + V.colour(s) }), NAMES[s]);
     const verdict = (r) => r ? el("span", { className: "verdict" }, icon("tick"), DECISIONS[r.decision]) : "";
-    const ending = (path) => { const parts = path.split("\\"); return parts.length > 3 ? "\u2026\\" + parts.slice(-2).join("\\") : path || "(top level)"; };
+    // A folder's whole path, on up to two lines. If it is longer than that, folders
+    // come out of the middle: the first one and those nearest the file stay, and
+    // the whole path is in the tooltip. What fits depends on the width, so it is
+    // worked out once the element is on the page and again when the width changes.
+    const whole = new WeakMap(), ruler = document.createElement("canvas").getContext("2d"), widths = new Map();
+    let rulerFont = "", fitted = 0;
+    const pathLine = (path, tag = "small") => { const node = el(tag, { className: "path-line" }); whole.set(node, path); return node; };
+    function linesFor(text, room) {
+      let lines = 1, used = 0;
+      for (const piece of text.split(/(?<=[\\ ])/)) { // where the browser can break it
+        if (!widths.has(piece)) widths.set(piece, ruler.measureText(piece).width);
+        const wide = widths.get(piece);
+        if (used && used + wide > room) { lines++; used = 0; }
+        used += wide;
+        while (used > room) { lines++; used -= room; }
+      }
+      return lines;
+    }
+    function shorten(path, room) {
+      const parts = path.split("\\");
+      if (parts.length < 3 || linesFor(path, room) <= 2) return path;
+      for (let from = 2; from < parts.length; from++) {
+        const text = [parts[0], "\u2026", ...parts.slice(from)].join("\\");
+        if (linesFor(text, room) <= 2) return text;
+      }
+      return "\u2026\\" + parts[parts.length - 1];
+    }
+    function fitPaths(which = ".path-line") {
+      const nodes = [...main.querySelectorAll(which)];
+      if (!nodes.length) return;
+      const room = nodes[0].clientWidth - 1, font = getComputedStyle(nodes[0]).font; // the same for every row of a view
+      if (rulerFont !== font || widths.size > 50000) { ruler.font = rulerFont = font; widths.clear(); }
+      for (const node of nodes) {
+        const path = whole.get(node), text = room > 0 ? shorten(path, room) : path;
+        node.replaceChildren(...(text || "(top level)").split(/(?<=\\)/).flatMap((part, i) => i ? [el("wbr"), part] : [part]));
+        node.title = text === path ? "" : path;
+      }
+    }
+    new ResizeObserver(() => { if (main.clientWidth !== fitted) { fitted = main.clientWidth; requestAnimationFrame(() => fitPaths()); } }).observe(main);
     const day = (d) => (d || "").replace("T", " ").slice(0, 16);
 
     // Click a name to open it. Click elsewhere on the row for details, double click to open.
@@ -412,6 +473,11 @@ window.Explorer = (() => {
       node.classList.add("chosen");
       chosen = thing;
       paintDetails();
+      if (thing.file && !panes.details && !byHand) {
+        panes.details = true;
+        paintPanes();
+        node.scrollIntoView({ block: "nearest" });
+      }
     }
     const enterFolder = (f) => (e) => { e.stopPropagation(); if (e.detail < 2) enter(f.seq); };
     function folderRow(f, most) {
@@ -424,7 +490,7 @@ window.Explorer = (() => {
     }
     function fileRow(f, withFolder) {
       return selectable(el("tr", { className: "is-file" + (!withFolder && here.folder.state === "off" ? " off" : "") },
-        el("td", {}, el("div", { className: "cell" }, V.fileArt(f.name, f.severity), el("span", {}, el("button", { type: "button", className: "name" }, f.name), withFolder ? el("small", { title: f.folder }, ending(f.folder)) : ""))),
+        el("td", {}, el("div", { className: "cell" }, V.fileArt(f.name, f.severity), el("span", {}, el("button", { type: "button", className: "name" }, f.name), withFolder ? pathLine(f.folder) : ""))),
         el("td", {}, pill(f.severity), el("small", {}, f.rule || "")), el("td", { className: "n" }, size(f.size)), el("td", { className: "late" }, day(f.modified).split(" ")[0])), { file: f });
     }
     function folderTile(f) {
@@ -481,9 +547,10 @@ window.Explorer = (() => {
           const cut = f.path.lastIndexOf("\\"), fill = el("i", { className: "fill " + V.colour(now.severity) });
           fill.style.width = f.files / most * 100 + "%";
           return el("li", {}, el("button", { type: "button", onclick: () => openFolder(f.seq) }, V.folderArt(V.LEVELS.map((s) => s === now.severity ? 1 : 0)),
-            el("span", { className: "rank-name" }, el("b", {}, f.path.slice(cut + 1) || "All files"), el("small", { title: f.path }, cut > 0 ? ending(f.path.slice(0, cut)) : ""), el("small", {}, f.rules.join(" \u00b7 ")), verdict(f.review)),
+            el("span", { className: "rank-name" }, el("b", {}, f.path.slice(cut + 1) || "All files"), cut > 0 ? pathLine(f.path.slice(0, cut)) : "", el("small", {}, f.rules.join(" \u00b7 ")), verdict(f.review)),
             el("span", { className: "rank-bar" }, el("b", {}, num(f.files)), el("span", { className: "track" }, fill))));
         })) : el("p", { className: "empty" }, "No folders to show."));
+      fitPaths();
     }
 
     async function log(mine) {
@@ -491,19 +558,20 @@ window.Explorer = (() => {
       if (mine !== turn) return;
       main.replaceChildren(el("div", { className: "results-top" }, el("h2", {}, "Review log")), reviews.length
         ? el("table", { className: "files log" }, el("thead", {}, el("tr", {}, ...["Folder", "Decision", "Note", "Reviewer", "Time (UTC)"].map((t) => el("th", { scope: "col" }, t)))),
-          el("tbody", {}, ...reviews.map((r) => el("tr", {}, el("td", { title: r.path }, r.path ? ending(r.path) : "All files"), el("td", {}, DECISIONS[r.decision] || "Cleared"), el("td", {}, r.note), el("td", {}, r.reviewer), el("td", {}, r.reviewed_at.replace("T", " ").slice(0, 16))))))
-        : el("p", { className: "empty" }, "No folders have been reviewed yet. Open a folder and use the panel on the right."));
+          el("tbody", {}, ...reviews.map((r) => el("tr", {}, el("td", {}, r.path ? pathLine(r.path, "span") : "All files"), el("td", {}, DECISIONS[r.decision] || "Cleared"), el("td", {}, r.note), el("td", {}, r.reviewer), el("td", {}, r.reviewed_at.replace("T", " ").slice(0, 16))))))
+        : el("p", { className: "empty" }, "No folders have been reviewed yet. Open a folder and use the Details panel."));
+      fitPaths();
     }
 
     // The written guide.
     function guide() {
       const steps = [
         ["Start with the worst.", "High sensitivity files, top left, lists every one. Folders to check first ranks the folders that hold the most."],
-        ["Open a folder.", "The pane on the right shows how much of it looks sensitive, the types found, and how likely each type is to be there."],
+        ["Open a folder.", "The Details panel shows how much of it looks sensitive, the types found, and how likely each type is to be there. The Folders and Details buttons at the top close and open the side panels."],
         ["Click anything that counts files.", "A colour in a bar, a type, a likelihood row or a label in the bottom bar opens the list of files behind it."],
         ["Narrow the list.", "Search by name, then filter by sensitivity, group, type of data, date and file type."],
         ["Leave out what does not matter.", "Untick a folder and it drops out of the totals, the charts and the downloads."],
-        source.review ? ["Record a decision.", "Pick a folder and use Your decision on the right. Decisions are kept as a log and are never overwritten."] : null,
+        source.review ? ["Record a decision.", "Pick a folder and use Your decision in the Details panel. Decisions are kept as a log and are never overwritten."] : null,
         ["Take it with you.", "Download saves the files on show, or a summary of every folder, as a spreadsheet."]];
       main.replaceChildren(el("div", { className: "guide" },
         el("div", { className: "results-top" }, el("h2", {}, "How it works"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Close")),
@@ -537,11 +605,14 @@ window.Explorer = (() => {
       if (endTour) endTour();
       markOffered();
       if (offer) { offer.remove(); offer = null; }
+      const before = { ...panes }; // both side panels are shown for the tour, then put back
+      panes.side = panes.details = true;
+      paintPanes();
       const seen = (node) => node && node.getClientRects().length > 0;
       const steps = [
         { part: () => quick, title: "Start here", text: "Click High sensitivity files to see every one in a single list. Folders to check first ranks the folders that hold the most." },
         { part: () => tree, title: "Folders", text: "Click a folder\u2019s name to open it. The red number is how many highly sensitive files are inside. Untick a folder to leave it out of the totals, charts and downloads." },
-        { part: () => main, list: true, title: "What is in this folder", text: "Folders and files, most sensitive first. Click a row to see its details on the right. Click Open to go inside." },
+        { part: () => main, list: true, title: "What is in this folder", text: "Folders and files, most sensitive first. Click a row to see it in the Details panel. Click Open to go inside." },
         { part: () => views, list: true, title: "Other ways to look", text: "The same folder as tiles or charts. Bubbles and Blocks show where the files are, Years shows when they were last changed, and Types lists what the names suggest." },
         { part: () => details, list: true, title: "Details", text: "The folder or file you picked. Click a colour in the bar, a type, or a row under \u201CHow likely each type is here\u201D to list the files behind it." },
         { part: () => searchBox, title: "Search", text: "Type part of a name and press Enter. The results can be narrowed by sensitivity, group, type of data, date and file type." },
@@ -605,6 +676,8 @@ window.Explorer = (() => {
         document.removeEventListener("keydown", onKey);
         ring.remove();
         card.remove();
+        Object.assign(panes, before);
+        paintPanes();
         if (app.isConnected) help.querySelector("summary").focus({ preventScroll: true });
       }
       endTour = end;

@@ -32,6 +32,8 @@ window.Visuals = (() => {
 
   const ICONS = {
     chevron: "M9 5l7 7-7 7",
+    paneleft: "M4 5h16v14H4zM10 5v14",
+    paneright: "M4 5h16v14H4zM14 5v14",
     copy: "M9 9h10v11H9zM5 15V4h10",
     tick: "M5 13l4.5 4.5L19 7",
     up: "M12 19V5M6 11l6-6 6 6",

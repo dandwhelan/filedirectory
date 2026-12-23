@@ -187,6 +187,12 @@ Frontend (`frontend/src/`):
   `<!--` (the build stops if one does), and results must only go in as base64.
 - The file browser's "File type" filter uses the groups in `pii.FILE_KINDS`.
   The labels are repeated in `web/explorer.js`.
+- A folder path in a list is a `pathLine` in `web/explorer.js`: the whole path on
+  up to two lines, with folders taken out of the middle only when it does not
+  fit. `fitPaths` works it out from the width, so call it after adding rows.
+- Both side panels can be closed (`panes`, `paintPanes`). Details start closed at
+  1400px and below. List columns follow the width of the list, not the window
+  (`@container list` in `web/explorer.css`).
 - Pattern changes invalidate the in-process cache via
   `pii.invalidate_cache()`; the CRUD helpers do this automatically.
 

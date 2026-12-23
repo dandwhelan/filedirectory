@@ -36,8 +36,9 @@ It is built for millions of files and shows, by folder, what kind of data the
 file and folder names point to.
 
 It works like the file browser on your computer: folders on the left, what is
-inside in the middle, details on the right. The same folder can be shown as a
-list, tiles, or one of these:
+inside in the middle, details on the right. The Folders and Details buttons
+close and open the side panels, and Details starts closed on a small screen. The
+same folder can be shown as a list, tiles, or one of these:
 
 | View | Shows |
 | ---- | ----- |
@@ -437,7 +438,7 @@ count for more or less, change the score of the Employment records rules.
 ![Score breakdown with a likelihood bar for each type of record](screenshots/score-likelihood.png)
 
 The file browser shows the same likelihood for every folder. Click a folder and
-the panel on the right lists "How likely each type is here" for that folder and
+the Details panel lists "How likely each type is here" for that folder and
 everything below it, in both the server and the browser-only version. There,
 each file counts once, under its main type, and unticked folders are left out.
 
