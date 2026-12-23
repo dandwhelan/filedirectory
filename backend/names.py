@@ -68,21 +68,49 @@ def person_in(stem: str) -> str:
     return ""
 
 
-# (rule label, category, severity, score, function returning the match or "")
+# National ID numbers written into a file name. Only formats that are hard to
+# hit by accident are here: a bare run of nine digits could be anything.
+_SSN = re.compile(r"(?<![A-Za-z0-9-])(?!000|666|9[0-9][0-9])[0-9]{3}-(?!00)[0-9]{2}-(?!0000)[0-9]{4}(?![A-Za-z0-9-])")
+_PAN = re.compile(r"(?<![A-Za-z0-9])[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z](?![A-Za-z0-9])")
+_CPF = re.compile(r"(?<![A-Za-z0-9.])[0-9]{3}[.][0-9]{3}[.][0-9]{3}-[0-9]{2}(?![A-Za-z0-9])")
+_NIE = re.compile(r"(?<![A-Za-z0-9])[XYZ][0-9]{7}[A-HJ-NP-TV-Z](?![A-Za-z0-9])", re.I)
+_CODICE_FISCALE = re.compile(
+    r"(?<![A-Za-z0-9])[A-Z]{6}[0-9]{2}[A-EHLMPRST][0-9]{2}[A-Z][0-9]{3}[A-Z](?![A-Za-z0-9])", re.I)
+_SV_NUMMER = re.compile(
+    r"(?<![A-Za-z0-9])[0-9]{2}(?:0[1-9]|[12][0-9]|3[01])(?:0[1-9]|1[0-2])[0-9]{2}[A-Z][0-9]{3}(?![A-Za-z0-9])")
+
+
+def _found(pattern: re.Pattern, term: str):
+    return lambda s: term if pattern.search(s) else ""
+
+
+# (rule label, category, severity, score, function returning the match or "",
+#  country code, or "" to run whatever countries are switched on)
 DETECTORS = (
-    ("NI number in file name", "Government ID", 3, 46,
-     lambda s: "NI number" if _NINO.search(s) else ""),
-    ("Email address in file name", "Contact information", 2, 24,
-     lambda s: "email address" if _EMAIL.search(s) else ""),
-    ("Person's name in file name", "Named people", 2, 23, person_in),
-    ("Vehicle registration in file name", "Vehicle records", 1, 12,
-     lambda s: "registration" if VRM.search(s) else ""),
+    ("NI number in file name", "Government ID", 3, 46, _found(_NINO, "NI number"), "GB"),
+    ("Email address in file name", "Contact information", 2, 24, _found(_EMAIL, "email address"), ""),
+    ("Person's name in file name", "Named people", 2, 23, person_in, ""),
+    ("Vehicle registration in file name", "Vehicle records", 1, 12, _found(VRM, "registration"), "GB"),
+    ("US Social Security number in file name", "Government ID", 3, 46, _found(_SSN, "SSN"), "US"),
+    ("Indian PAN in file name", "Government ID", 3, 44, _found(_PAN, "PAN"), "IN"),
+    ("Brazilian CPF in file name", "Government ID", 3, 46, _found(_CPF, "CPF"), "BR"),
+    ("Spanish NIE in file name", "Government ID", 3, 44, _found(_NIE, "NIE"), "ES"),
+    ("Italian codice fiscale in file name", "Government ID", 3, 46, _found(_CODICE_FISCALE, "codice fiscale"), "IT"),
+    ("German social insurance number in file name", "Government ID", 3, 44,
+     _found(_SV_NUMMER, "Sozialversicherungsnummer"), "DE"),
 )
 
 # The same idea for folder names. "Smith - AB12 CDE" is usually one customer's
 # or one employee's paperwork, whatever the files inside are called.
 FOLDER_DETECTORS = (
-    ("Folder named after a person", "Named people", 2, 26, person_in),
-    ("Folder named after a vehicle", "Vehicle records", 2, 25,
-     lambda s: "registration" if VRM.search(s) else ""),
+    ("Folder named after a person", "Named people", 2, 26, person_in, ""),
+    ("Folder named after a vehicle", "Vehicle records", 2, 25, _found(VRM, "registration"), "GB"),
 )
+
+
+def for_regions(table: tuple, on: object = None) -> tuple:
+    """The detectors to run: the general ones and those of the countries in ``on``.
+
+    ``None`` means every country.
+    """
+    return table if on is None else tuple(d for d in table if not d[5] or d[5] in on)

@@ -2,6 +2,10 @@
 
 A modern local web app to browse, import, and analyze nested JSON export files with built-in PII risk detection.
 
+![The file browser showing folders ranked by how many sensitive files they hold](screenshots/file-browser.png)
+
+Every screenshot on this page uses made-up data.
+
 ## Features
 
 - **Dashboard** — grid of import cards with PII score badges, file counts, and sizes; searchable and sortable by name, date, PII score, or size; one-click Print (browser save-as-PDF) and Compare
@@ -9,8 +13,10 @@ A modern local web app to browse, import, and analyze nested JSON export files w
 - **Export detail view** — interactive file tree, stat cards, and PII findings table with filtering, sorting, and JSON/CSV export
 - **Compare two exports** — side-by-side diff showing added, removed, and resized paths, with a net-size-delta summary
 - **Settings** — edit, disable, or add PII patterns (label, category, severity, weighted score, keyword list) through the UI; "Rescan all" applies new rules to existing imports
+- **Countries** — tick the countries whose records could be in the data. Each adds its own terms and ID numbers (P45, Lohnabrechnung, CPF). Twelve countries are built in; see [Countries](#countries)
+- **Tunable scoring** — change the weights behind the 0–100 score and the Medium and High thresholds in Settings; "Explain score" shows how likely each type of record (HR, payroll, health) is to be present
 - **Charts** — donut chart for file type distribution, horizontal bar chart for PII categories by weighted score
-- **Whole-drive listings** — import an `$MFT`, CSV, `dir` output or path list with millions of files at `/review.html`
+- **Whole-drive listings** — import an `$MFT`, CSV, `dir` output or path list with millions of files at `/review.html`; filter the results by sensitivity, type of data, year and file type
 - **Expanded PII detection** — keyword-based patterns across 12 categories (legal, government ID, personal identifiers, contact info, tax/payroll, financial, health, employment, education, credentials, IT security) with density-weighted scoring. Patterns live in SQLite and are editable.
 - **Startup skip** — `data/*.json` files are hashed on startup; unchanged files are skipped (no reimport), keeping boot fast even with a large `data/` directory
 - **SQLite database** — all imported exports stored with full tree and PII signals; enables fast listing, searching, and querying across imports
@@ -77,6 +83,14 @@ above it. Reviewers can record a decision per folder. Decisions are never
 overwritten, so the log is an audit trail. Folder, file and review lists
 download as CSV.
 
+Search results have one row of filters: sensitivity, type of data, last
+changed, file type and where the match was found. **File type** groups the
+extensions (documents, spreadsheets, email, pictures, archives, databases, audio
+and video, everything else), so "high sensitivity spreadsheets in HR" is two
+choices. The filters combine, and the CSV download follows them.
+
+![Search results filtered to spreadsheets](screenshots/file-type-filter.png)
+
 Results are based on names only. They are a guide to what to check and do not
 prove what a file contains.
 
@@ -90,6 +104,11 @@ no review log. Its rules are generated from the Python ones:
 ```bash
 python3 tools/build_static.py
 ```
+
+It has no Settings page. The countries are chosen on the start page, under
+"Countries to look for", and remembered in that browser.
+
+![The start page of the browser-only version with the country list open](screenshots/browser-countries.png)
 
 ### Working with confidential data
 
@@ -283,19 +302,24 @@ Files that do not match this schema are rejected with a descriptive error messag
 | `PUT`    | `/api/pii-patterns/<id>` | Update (full) or toggle (`{enabled}`)     |
 | `DELETE` | `/api/pii-patterns/<id>` | Delete                                    |
 | `POST`   | `/api/pii-patterns/reset` | Reset patterns to builtin defaults       |
+| `GET`    | `/api/regions`        | Countries, whether each is on, and its rule count |
+| `PUT`    | `/api/regions`        | Set the countries that are on (`{"enabled": ["GB", "DE"]}`) |
+| `GET`    | `/api/scoring`        | Scoring weights in use, and the defaults     |
+| `PUT`    | `/api/scoring`        | Set the scoring weights                      |
+| `GET`    | `/api/export/<id>/explain` | Score breakdown and likelihood per type of record |
 | `POST`   | `/api/pii-rescan`     | Recompute PII for all imports                |
 | `POST`   | `/api/pii-rescan/<id>`| Recompute PII for one import                 |
 | `GET`    | `/api/export?file=<name>` | Legacy: load raw JSON by filename        |
 
 ## PII detection
 
-Detection is heuristic — it scans file/folder **names and paths only**, not file contents. keyword patterns, including UK terms such as P45, V5C and HMRC, are organized into categories:
+Detection is heuristic — it scans file/folder **names and paths only**, not file contents. Keyword patterns are organized into categories:
 
 - Legal agreements (contracts, NDAs, terms of service)
 - Government ID (passports, driver licenses, SSN, birth certificates)
 - Personal identifiers (date of birth, biometrics, photo ID)
 - Contact information (address books, email/phone lists)
-- Tax & payroll (W-2, 1099, salary, compensation)
+- Tax & payroll (tax returns, payslips, salary, compensation)
 - Financial accounts (banking, credit cards, invoices, equity)
 - Health data (medical records, insurance claims)
 - Employment records (reviews, terminations, offer letters)
@@ -309,7 +333,68 @@ numbers as word breaks, so `Payslip_JAN2024` matches `payslip`. A keyword that
 starts with `-` is an exception: `-bonus credit` stops a rule matching "Bonus
 Credit Note".
 
-The risk score (0–100) uses weighted pattern scores, category breadth, and density bonuses. It is designed for triage, not as a compliance guarantee.
+Accents are ignored, so `nomina` matches `nómina`, and a German umlaut can be
+spelt out: `Kuendigung` matches `Kündigung`.
+
+### Countries
+
+General English terms (payslip, grievance, bank statement) are always on. Terms
+that belong to one country are grouped into a pack, and a pack only takes part
+while its country is ticked in **Settings → Countries**. The United Kingdom and
+the United States are ticked to begin with.
+
+![Settings page with the Countries and Scoring cards](screenshots/settings-countries.png)
+
+| Country | Examples of what its pack adds | ID number spotted in a file name |
+| ------- | ------------------------------ | -------------------------------- |
+| United Kingdom | P45, P60, HMRC, DBS check, V5C | National Insurance number, number plate |
+| Ireland | PPSN, PRSI, Garda vetting, medical card | |
+| France | bulletin de paie, carte vitale, arrêt maladie, RIB | |
+| Germany | Lohnabrechnung, Personalakte, Krankmeldung, Kontoauszug | Sozialversicherungsnummer |
+| Italy | busta paga, codice fiscale, certificato medico | Codice fiscale |
+| Netherlands | loonstrook, BSN, personeelsdossier, ziekmelding | |
+| Spain | nómina, DNI, vida laboral, baja médica | NIE |
+| Canada | T4, SIN, record of employment, OHIP | |
+| United States | SSN, W-2, 1099, HIPAA, I-9 | Social Security number |
+| Brazil | holerite, CPF, carteira de trabalho, atestado | CPF |
+| India | Aadhaar, PAN card, Form 16, relieving letter | PAN |
+| Australia | TFN, superannuation, Centrelink, WWCC | |
+
+Keep a country off unless its records could be in the data. Short national
+codes are ordinary words elsewhere (Canada's SIN, Spain's NIE), so every extra
+pack adds false matches. When two ticked countries share a term, such as P45
+in the UK and Ireland, a file counts once.
+
+Country rules are ordinary rules: once a country is ticked they appear in the
+list in Settings with a country badge and can be edited, disabled or added to.
+A new rule can be given a country, or left as "General (always on)". To add a
+whole new country, add it to `REGIONS` and `PACKS` in `backend/regions.py`.
+
+Not covered yet: first names outside the UK list, and languages written
+without spaces between words (Chinese, Japanese, Thai), which whole-word
+matching cannot handle.
+
+### Score and likelihood
+
+The risk score (0–100) of an import uses weighted pattern scores, category breadth, and density bonuses:
+
+```
+score = intensity × (rule scores ÷ files) + breadth × types found
+        + min(density cap, density × matches ÷ files), up to 100
+```
+
+The six numbers (intensity 8, breadth 4, density 40, density cap 20, Medium
+from 35, High from 70) can be changed in **Settings → Scoring**.
+
+"Explain score" on an import also shows **how likely each type of record is to
+be there**. A rule's score is read as the chance, out of 100, that one match on
+it is the real thing. More matches on a rule raise that slowly, and separate
+rules in the same category count as independent evidence. To make "HR" matches
+count for more or less, change the score of the Employment records rules.
+
+![Score breakdown with a likelihood bar for each type of record](screenshots/score-likelihood.png)
+
+Both numbers are for triage. They come from names alone and are not a compliance guarantee.
 
 ## Project structure
 
@@ -319,10 +404,11 @@ The risk score (0–100) uses weighted pattern scores, category breadth, and den
 ├── backend/                  # Python API package
 │   ├── config.py             # Paths, host/port, limits
 │   ├── db.py                 # SQLite + migrations
-│   ├── pii.py                # Pattern engine (DB-backed)
+│   ├── pii.py                # Pattern engine (DB-backed), scoring, likelihood
+│   ├── regions.py            # Country packs: each country's own terms
 │   ├── readers.py            # Listing formats ($MFT CSV, CSV, JSON, dir, text)
 │   ├── listings.py           # Whole-drive listings: import, sort, review, export
-│   ├── names.py              # People, number plates and NI numbers in names
+│   ├── names.py              # People, number plates and national ID numbers in names
 │   ├── importer.py           # Schema validation, store_export, startup sync
 │   ├── handlers.py           # HTTP handler + route dispatch
 │   └── server.py             # Main entry (ThreadingHTTPServer)
@@ -339,6 +425,7 @@ The risk score (0–100) uses weighted pattern scores, category breadth, and den
 │   │   └── lib/              # API client, utils, theme
 │   ├── vite.config.ts
 │   └── package.json
+├── screenshots/              # Images for this README (made-up data)
 ├── CLAUDE.md                 # Agent / contributor guide
 └── README.md
 ```

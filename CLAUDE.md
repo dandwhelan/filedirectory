@@ -43,13 +43,19 @@ Backend (split from the old `app.py` monolith):
   compiled-regex cache, `compute_pii()` scoring. Patterns live in SQLite and
   are edited via the Settings UI — **don't hardcode new patterns here**, add
   them through `/api/pii-patterns`.
+- `backend/regions.py` — country packs. `REGIONS` lists the countries, `PACKS`
+  holds each one's rules. Every rule has a `region`: `""` is general English and
+  always on, a country code only matches while that country is ticked in
+  Settings (`pii.get_regions`). Chosen countries and scoring weights live in
+  the `app_settings` table.
 - `backend/importer.py` — schema validation, `store_export()`, `rescan_*()`,
   `sync_data_dir_to_db()` with sha256/mtime skip.
 - `backend/readers.py` — detects and reads listing formats, yields `Entry` rows.
 - `backend/listings.py` — whole-drive listings: `Classifier`, import, folder
   roll-ups, queries, reviews, CSV export. Folders are numbered depth first, so
   a subtree is the range `seq..end_seq`.
-- `backend/names.py` — detectors for people, number plates, NI numbers, emails.
+- `backend/names.py` — detectors for people, number plates, emails and national
+  ID numbers. Each detector names its country, or `""` to always run.
 - `import_listing.py` — command-line import for large listings.
 - `web/explorer.{js,css}`, `web/visuals.js` — the file browser and its charts,
   shared by the listings page and the browser-only version. They get data from a
@@ -76,7 +82,8 @@ Frontend (`frontend/src/`):
 - `pages/Dashboard.tsx` — grid, stats cards, search/sort, Compare + Print
   buttons, plus top-bar import actions ("Import JSON" and "All Local Folder").
 - `pages/ExportDetail.tsx` — tree + charts + PII table for one export.
-- `pages/Settings.tsx` — PII pattern editor (CRUD + rescan-all).
+- `pages/Settings.tsx` — countries, scoring weights and the PII pattern editor
+  (CRUD + rescan-all).
 - `pages/Diff.tsx` — side-by-side diff between two imports.
 - `pages/Trash.tsx` — list of soft-deleted exports with restore + purge.
 - `components/TreeView.tsx` — lazy-loaded tree (100 nodes/page).
@@ -129,6 +136,10 @@ Frontend (`frontend/src/`):
 | `PUT`  | `/api/pii-patterns/<id>` | Update (full doc or just `{enabled}`) |
 | `DELETE`| `/api/pii-patterns/<id>` | Delete |
 | `POST` | `/api/pii-patterns/reset` | Reset to builtins |
+| `GET`  | `/api/regions` | Countries, whether each is on, rule counts |
+| `PUT`  | `/api/regions` | Set the countries that are on (`{enabled: [codes]}`) |
+| `GET`  | `/api/scoring` | Scoring weights in use and the defaults |
+| `PUT`  | `/api/scoring` | Set the scoring weights |
 | `POST` | `/api/pii-rescan` | Recompute PII for all imports |
 | `POST` | `/api/pii-rescan/<id>` | Recompute PII for one import |
 
@@ -142,6 +153,15 @@ Frontend (`frontend/src/`):
 - PII matching is on whole words (`pii.split_words`, `pii.Matcher`). Don't loosen
   it without retesting `tests/test_pii.py` and `tests/test_listings.py`. A
   keyword starting with `-` is an exception.
+- Matching ignores accents (`pii.fold`) and also indexes a spelt-out form of
+  German umlauts. `docs/worker.js` mirrors both.
+- A new country: add it to `REGIONS` and `PACKS` in `backend/regions.py` with
+  labels that start with the country's name, then run `tools/build_static.py`.
+  A new ID-number detector also needs an entry in `_DETECTOR_KINDS` and the
+  `regex` table in `tools/build_static.py`. Keep packs off by default: short
+  national codes are ordinary words in other countries.
+- The file browser's "File type" filter uses the groups in `pii.FILE_KINDS`.
+  The labels are repeated in `web/explorer.js`.
 - Pattern changes invalidate the in-process cache via
   `pii.invalidate_cache()`; the CRUD helpers do this automatically.
 

@@ -577,17 +577,17 @@ function ScoreExplanationPanel({
             <Component
               label="Intensity"
               value={explanation.components.intensity}
-              hint={`raw_total (${explanation.raw_total}) ÷ relevant_nodes (${explanation.relevant_node_count}) × 8`}
+              hint={`raw_total (${explanation.raw_total}) ÷ relevant_nodes (${explanation.relevant_node_count}) × ${explanation.weights.intensity}`}
             />
             <Component
               label="Breadth"
               value={explanation.components.breadth}
-              hint={`${explanation.category_count} categor${explanation.category_count === 1 ? "y" : "ies"} × 4`}
+              hint={`${explanation.category_count} categor${explanation.category_count === 1 ? "y" : "ies"} × ${explanation.weights.breadth}`}
             />
             <Component
               label="Density bonus"
               value={explanation.components.density_bonus}
-              hint={`${explanation.signal_count} signal${explanation.signal_count === 1 ? "" : "s"} ÷ ${explanation.relevant_node_count} nodes (capped at 20)`}
+              hint={`${explanation.signal_count} signal${explanation.signal_count === 1 ? "" : "s"} ÷ ${explanation.relevant_node_count} nodes × ${explanation.weights.density} (capped at ${explanation.weights.density_cap})`}
             />
           </div>
           <div className="rounded-lg bg-background/60 px-3 py-2 text-xs">
@@ -600,35 +600,51 @@ function ScoreExplanationPanel({
               {explanation.stored_score} ({explanation.stored_band})
             </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <div className="mb-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                By severity
-              </div>
-              <div className="flex gap-2 text-xs">
-                <Pill label="High" value={explanation.by_severity.high} />
-                <Pill label="Medium" value={explanation.by_severity.medium} />
-                <Pill label="Low" value={explanation.by_severity.low} />
-              </div>
+          <div>
+            <div className="mb-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              By severity
             </div>
-            <div>
-              <div className="mb-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Top categories
-              </div>
-              <ul className="space-y-1 text-xs">
-                {explanation.by_category.slice(0, 5).map((c) => (
-                  <li key={c.category} className="flex justify-between">
-                    <span className="text-foreground">{c.category}</span>
+            <div className="flex gap-2 text-xs">
+              <Pill label="High" value={explanation.by_severity.high} />
+              <Pill label="Medium" value={explanation.by_severity.medium} />
+              <Pill label="Low" value={explanation.by_severity.low} />
+            </div>
+          </div>
+          <div>
+            <div className="mb-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              How likely each type of record is here
+            </div>
+            <ul className="space-y-1.5 text-xs">
+              {[...explanation.by_category]
+                .sort((a, b) => b.likelihood - a.likelihood)
+                .map((c) => (
+                  <li key={c.category} className="grid grid-cols-[11rem_1fr_auto] items-center gap-2">
+                    <span className="truncate text-foreground" title={c.category}>
+                      {c.category}
+                    </span>
+                    <span className="h-2 overflow-hidden rounded-full bg-muted">
+                      <span
+                        className="block h-full rounded-full bg-primary"
+                        style={{ width: `${c.likelihood}%` }}
+                      />
+                    </span>
                     <span className="tabular-nums text-muted-foreground">
-                      {c.count} hit{c.count === 1 ? "" : "s"} · raw {c.raw_score}
+                      <span className="font-semibold text-foreground">{c.likelihood}%</span>
+                      {" · "}
+                      {c.count} hit{c.count === 1 ? "" : "s"}, {c.rules} rule
+                      {c.rules === 1 ? "" : "s"}
                     </span>
                   </li>
                 ))}
-                {explanation.by_category.length === 0 && (
-                  <li className="italic text-muted-foreground">No matches</li>
-                )}
-              </ul>
-            </div>
+              {explanation.by_category.length === 0 && (
+                <li className="italic text-muted-foreground">No matches</li>
+              )}
+            </ul>
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              An estimate from file and folder names only. Each rule's score is the chance
+              that one match is the real thing; more matches and more rules in a type raise
+              it. Change the scores in Settings.
+            </p>
           </div>
         </div>
       )}

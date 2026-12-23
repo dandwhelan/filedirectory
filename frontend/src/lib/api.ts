@@ -86,9 +86,16 @@ export interface ScoreExplanation {
     breadth: number;
     density_bonus: number;
   };
+  weights: ScoringWeights;
   raw_total: number;
   category_count: number;
-  by_category: { category: string; count: number; raw_score: number }[];
+  by_category: {
+    category: string;
+    count: number;
+    raw_score: number;
+    rules: number;
+    likelihood: number;
+  }[];
   by_severity: { high: number; medium: number; low: number };
   formula: string;
 }
@@ -270,6 +277,8 @@ export interface PiiPattern {
   severity: "high" | "medium" | "low";
   score: number;
   keywords: string[];
+  /** Country code, or "" for a general rule that is always on. */
+  region: string;
   enabled: boolean;
   is_builtin: boolean;
   updated_at?: string;
@@ -281,6 +290,7 @@ export interface PiiPatternInput {
   severity: "high" | "medium" | "low";
   score: number;
   keywords: string[];
+  region?: string;
   enabled?: boolean;
 }
 
@@ -436,6 +446,59 @@ export async function restoreExport(id: number): Promise<void> {
 export async function purgeExport(id: number): Promise<void> {
   const res = await fetch(`${API_BASE}/export/${id}/purge`, { method: "POST" });
   if (!res.ok) throw new Error((await res.json()).error || "Failed to purge");
+}
+
+// --- Countries and scoring weights ---
+
+export interface Region {
+  code: string;
+  name: string;
+  continent: string;
+  enabled: boolean;
+  patterns: number;
+}
+
+export interface ScoringWeights {
+  intensity: number;
+  breadth: number;
+  density: number;
+  density_cap: number;
+  high_band: number;
+  medium_band: number;
+}
+
+export async function fetchRegions(): Promise<Region[]> {
+  const res = await fetch(`${API_BASE}/regions`);
+  if (!res.ok) throw new Error("Failed to load countries");
+  return (await res.json()).regions;
+}
+
+export async function saveRegions(enabled: string[]): Promise<Region[]> {
+  const res = await fetch(`${API_BASE}/regions`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error((await res.json()).error || "Failed to save countries");
+  return (await res.json()).regions;
+}
+
+export async function fetchScoring(): Promise<{ scoring: ScoringWeights; defaults: ScoringWeights }> {
+  const res = await fetch(`${API_BASE}/scoring`);
+  if (!res.ok) throw new Error("Failed to load scoring weights");
+  return res.json();
+}
+
+export async function saveScoring(
+  scoring: ScoringWeights
+): Promise<{ scoring: ScoringWeights; defaults: ScoringWeights }> {
+  const res = await fetch(`${API_BASE}/scoring`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(scoring),
+  });
+  if (!res.ok) throw new Error((await res.json()).error || "Failed to save scoring weights");
+  return res.json();
 }
 
 // --- Score explanation ---

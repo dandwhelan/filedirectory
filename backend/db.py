@@ -232,6 +232,18 @@ def _migrate(conn: sqlite3.Connection) -> None:
 
     # 005 is the one-off UK pattern top-up in pii.seed_builtin_patterns.
 
+    # 006: a country for each rule ("" is general English, always on) and a
+    # small key/value table for the chosen countries and the scoring weights.
+    if not _applied(conn, 6):
+        if not _column_exists(conn, "pii_patterns", "region"):
+            conn.execute("ALTER TABLE pii_patterns ADD COLUMN region TEXT NOT NULL DEFAULT ''")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID"
+        )
+        _mark_applied(conn, 6)
+
+    # 007 is the one-off country pack top-up in pii.seed_builtin_patterns.
+
     conn.commit()
 
 

@@ -63,7 +63,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // ---------------------------------------------------------------- rules
 
-  let R, RX, vrmAll, extensions, firstNames, notSurnames, index, maxWords = 1;
+  let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, maxWords = 1;
 
   function setRules(rules) {
     R = rules;
@@ -73,26 +73,48 @@ window.JEB_WORKER = function jebWorker() {
     extensions = new Set(R.extensions);
     firstNames = new Set(R.firstNames);
     notSurnames = new Set(R.notSurnames);
+    kindOf = new Map();
+    for (const [kind, list] of Object.entries(R.fileKinds)) for (const ext of list) kindOf.set(ext, kind);
     index = new Map();
     R.patterns.forEach((pattern, i) => {
       for (const keyword of pattern.keywords) {
-        const words = splitWords(keyword);
-        if (!words.length) continue;
-        maxWords = Math.max(maxWords, words.length);
-        const forms = [words.join(" ")];
-        const last = words[words.length - 1];
-        const alpha = /^\p{L}+$/u.test(last);
-        if ((last.length >= 4 && alpha && !last.endsWith("s")) || (!alpha && !/^\p{Nd}+$/u.test(last))) forms.push(forms[0] + "s");
-        for (const form of forms) {
-          if (!index.has(form)) index.set(form, []);
-          index.get(form).push([i, keyword, keyword.startsWith("-")]);
+        for (const words of spellings(keyword)) {
+          if (!words.length) continue;
+          maxWords = Math.max(maxWords, words.length);
+          const forms = [words.join(" ")];
+          const last = words[words.length - 1];
+          const alpha = /^\p{L}+$/u.test(last);
+          if ((last.length >= 4 && alpha && !last.endsWith("s")) || (!alpha && !/^\p{Nd}+$/u.test(last))) forms.push(forms[0] + "s");
+          for (const form of forms) {
+            if (!index.has(form)) index.set(form, []);
+            index.get(form).push([i, keyword, keyword.startsWith("-")]);
+          }
         }
       }
     });
   }
 
+  // pii.fold: drop accents, so "n\u00f3mina" and "nomina" are one word.
+  const NOT_ASCII = /[^\x00-\x7f]/;
+  function fold(text) {
+    if (!NOT_ASCII.test(text)) return text;
+    return text.normalize("NFD").replace(/\p{Mn}/gu, "").replace(/\u00df/g, "ss").replace(/\u1e9e/g, "SS");
+  }
+
+  // pii._spellings: a keyword's words, and those of its spelt-out umlauts.
+  const UMLAUTS = { "\u00e4": "ae", "\u00f6": "oe", "\u00fc": "ue", "\u00c4": "Ae", "\u00d6": "Oe", "\u00dc": "Ue" };
+  function spellings(keyword) {
+    const out = [splitWords(keyword)];
+    const spelt = keyword.normalize("NFC").replace(/[\u00e4\u00f6\u00fc\u00c4\u00d6\u00dc]/g, (c) => UMLAUTS[c]);
+    if (spelt !== keyword) {
+      const words = splitWords(spelt);
+      if (words.join(" ") !== out[0].join(" ")) out.push(words);
+    }
+    return out;
+  }
+
   function splitWords(text) {
-    return text.replace(RX.apostrophe, "")
+    return fold(text).replace(RX.apostrophe, "")
       .replace(RX.codeThenYear, "$1 ")
       .replace(RX.lettersThenDigit, "$1 ")
       .replace(RX.digitThenLetters, "$1 ")
@@ -1164,7 +1186,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // Positions in L.sorted that pass the filters. Kept for paging.
   function matches(f) {
-    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.year, f.evidence, f.q, f.sort, !!f.desc]);
+    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc]);
     if (L.cache && L.cache.key === key) return L.cache.found;
     const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
     const q = f.q.toLowerCase();
@@ -1179,6 +1201,7 @@ window.JEB_WORKER = function jebWorker() {
       if (f.year === "none" ? L.year.a[i] >= 1980 && L.year.a[i] <= last : f.year && L.year.a[i] !== Number(f.year)) continue;
       if (f.evidence === "name" && L.evidence.a[i] !== 1 && L.evidence.a[i] !== 3) continue;
       if (f.evidence === "folder" && L.evidence.a[i] !== 2) continue;
+      if (f.filetype && (kindOf.get(splitExt(L.names.get(i))[1]) || "other") !== f.filetype) continue;
       if (q && !inPath[L.folder.a[i]] && !L.names.get(i).toLowerCase().includes(q)) continue;
       found[n++] = i;
     }

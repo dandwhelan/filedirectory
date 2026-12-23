@@ -9,6 +9,8 @@ import {
   X,
   Check,
   ShieldAlert,
+  Globe2,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   createPiiPattern,
@@ -16,12 +18,18 @@ import {
   applyUpdates,
   deletePiiPattern,
   fetchPiiPatterns,
+  fetchRegions,
+  fetchScoring,
   rescanAll,
   resetPiiPatterns,
+  saveRegions,
+  saveScoring,
   togglePiiPattern,
   updatePiiPattern,
   type PiiPattern,
   type PiiPatternInput,
+  type Region,
+  type ScoringWeights,
   type UpdateCheck,
 } from "@/lib/api";
 import { cn, severityBg } from "@/lib/utils";
@@ -35,7 +43,17 @@ const EMPTY_DRAFT: Draft = {
   severity: "medium",
   score: 20,
   keywords: [],
+  region: "",
 };
+
+const WEIGHTS: { key: keyof ScoringWeights; label: string; hint: string; max: number }[] = [
+  { key: "intensity", label: "Intensity", hint: "Points per unit of average rule score per file", max: 100 },
+  { key: "breadth", label: "Breadth", hint: "Points for each type of record found", max: 50 },
+  { key: "density", label: "Density", hint: "Points per match per file", max: 200 },
+  { key: "density_cap", label: "Density cap", hint: "Most points density can add", max: 100 },
+  { key: "medium_band", label: "Medium from", hint: "Score where the Medium band starts", max: 99 },
+  { key: "high_band", label: "High from", hint: "Score where the High band starts", max: 100 },
+];
 
 export function Settings() {
   const toast = useToast();
@@ -49,12 +67,24 @@ export function Settings() {
   const [updateInfo, setUpdateInfo] = useState<UpdateCheck | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [regions, setRegions] = useState<Region[]>([]);
+  const [weights, setWeights] = useState<ScoringWeights | null>(null);
+  const [savedWeights, setSavedWeights] = useState<ScoringWeights | null>(null);
+  const [defaultWeights, setDefaultWeights] = useState<ScoringWeights | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchPiiPatterns();
+      const [data, countries, scoring] = await Promise.all([
+        fetchPiiPatterns(),
+        fetchRegions(),
+        fetchScoring(),
+      ]);
       setPatterns(data);
+      setRegions(countries);
+      setWeights((w) => w ?? scoring.scoring);
+      setSavedWeights(scoring.scoring);
+      setDefaultWeights(scoring.defaults);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to load patterns");
     } finally {
@@ -66,13 +96,62 @@ export function Settings() {
     load();
   }, [load]);
 
+  // Rules for countries that are switched off take no part in matching, so
+  // they are left out of the list until their country is ticked.
+  const regionNames = useMemo(
+    () => Object.fromEntries(regions.map((r) => [r.code, r.name])),
+    [regions]
+  );
+  const shown = useMemo(() => {
+    const on = new Set(regions.filter((r) => r.enabled).map((r) => r.code));
+    return patterns.filter((p) => !p.region || on.has(p.region));
+  }, [patterns, regions]);
+  const hidden = patterns.length - shown.length;
+
   const grouped = useMemo(() => {
     const by: Record<string, PiiPattern[]> = {};
-    for (const p of patterns) {
+    for (const p of shown) {
       (by[p.category] ||= []).push(p);
     }
     return Object.entries(by).sort(([a], [b]) => a.localeCompare(b));
-  }, [patterns]);
+  }, [shown]);
+
+  const continents = useMemo(() => {
+    const by: Record<string, Region[]> = {};
+    for (const r of regions) (by[r.continent] ||= []).push(r);
+    return Object.entries(by);
+  }, [regions]);
+
+  const setCountries = async (codes: string[], on: boolean) => {
+    const enabled = new Set(regions.filter((r) => r.enabled).map((r) => r.code));
+    for (const code of codes) {
+      if (on) enabled.add(code);
+      else enabled.delete(code);
+    }
+    try {
+      setRegions(await saveRegions([...enabled]));
+      toast.success("Countries saved. Use \"Rescan all\" to apply to existing imports.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save countries");
+    }
+  };
+
+  const weightsChanged =
+    !!weights && !!savedWeights && WEIGHTS.some(({ key }) => weights[key] !== savedWeights[key]);
+  const weightsAreDefault =
+    !!weights && !!defaultWeights && WEIGHTS.every(({ key }) => weights[key] === defaultWeights[key]);
+
+  const onSaveWeights = async () => {
+    if (!weights) return;
+    try {
+      const saved = await saveScoring(weights);
+      setWeights(saved.scoring);
+      setSavedWeights(saved.scoring);
+      toast.success("Scoring saved. Use \"Rescan all\" to apply to existing imports.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save scoring");
+    }
+  };
 
   const startEdit = (p: PiiPattern) => {
     setEditing(p.id);
@@ -83,6 +162,7 @@ export function Settings() {
       severity: p.severity,
       score: p.score,
       keywords: [...p.keywords],
+      region: p.region,
     });
   };
 
@@ -100,6 +180,7 @@ export function Settings() {
         severity: draft.severity,
         score: draft.score,
         keywords: draft.keywords,
+        region: draft.region ?? "",
       });
       toast.success("Pattern saved");
       cancelEdit();
@@ -166,6 +247,7 @@ export function Settings() {
         severity: newDraft.severity,
         score: newDraft.score,
         keywords: newDraft.keywords,
+        region: newDraft.region ?? "",
       });
       toast.success("Pattern created");
       setCreating(false);
@@ -214,9 +296,9 @@ export function Settings() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">PII detection settings</h1>
           <p className="text-sm text-muted-foreground">
-            Edit keyword patterns, severities, and weights. Changes take effect
-            for new imports immediately; use "Rescan all" to apply to existing
-            imports.
+            Choose the countries to look for, tune the score, and edit the
+            keyword rules. Changes take effect for new imports immediately; use
+            "Rescan all" to apply to existing imports.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -247,6 +329,108 @@ export function Settings() {
           </button>
         </div>
       </div>
+
+      <div className="mb-6 rounded-xl border border-border bg-card p-4">
+        <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-foreground">
+          <Globe2 size={15} /> Countries
+        </h2>
+        <p className="mb-3 text-xs text-muted-foreground">
+          General English terms are always on. Tick the countries whose records could be in
+          the data: each adds its own terms and ID numbers (P45, Lohnabrechnung, CPF). Leave
+          the others off, because short national codes are ordinary words elsewhere.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {continents.map(([continent, items]) => {
+            const allOn = items.every((r) => r.enabled);
+            return (
+              <fieldset key={continent} className="min-w-0">
+                <legend className="mb-1.5 flex w-full items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {continent}
+                  {items.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setCountries(items.map((r) => r.code), !allOn)}
+                      className="text-[11px] font-medium normal-case tracking-normal text-primary hover:underline"
+                    >
+                      {allOn ? "Clear" : "Select all"}
+                    </button>
+                  )}
+                </legend>
+                <div className="space-y-1">
+                  {items.map((r) => (
+                    <label
+                      key={r.code}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-accent"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={r.enabled}
+                        onChange={(e) => setCountries([r.code], e.target.checked)}
+                        className="h-4 w-4 accent-[var(--color-primary)]"
+                      />
+                      <span className="text-foreground">{r.name}</span>
+                      <span className="ml-auto text-[11px] tabular-nums text-muted-foreground">
+                        {r.patterns} rule{r.patterns === 1 ? "" : "s"}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            );
+          })}
+        </div>
+      </div>
+
+      {weights && (
+        <div className="mb-6 rounded-xl border border-border bg-card p-4">
+          <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-foreground">
+            <SlidersHorizontal size={15} /> Scoring
+          </h2>
+          <p className="mb-3 text-xs text-muted-foreground">
+            How the 0–100 score of an import is put together. Each rule's own score, in the
+            list below, is how strongly a match points to that type of record; "Explain
+            score" on an import shows the result for each type.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {WEIGHTS.map(({ key, label, hint, max }) => (
+              <label key={key} className="block text-xs" title={hint}>
+                <span className="mb-1 block font-medium text-muted-foreground">{label}</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={max}
+                  step="any"
+                  value={weights[key]}
+                  onChange={(e) =>
+                    setWeights({ ...weights, [key]: e.target.value === "" ? 0 : Number(e.target.value) })
+                  }
+                  className="h-9 w-full rounded-lg border border-input bg-background px-2 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+                />
+              </label>
+            ))}
+          </div>
+          <p className="mt-3 rounded-lg bg-muted/40 px-3 py-2 font-mono text-[11px] text-muted-foreground">
+            score = intensity × (rule scores ÷ files) + breadth × types found + min(density cap,
+            density × matches ÷ files), up to 100
+          </p>
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              onClick={() => defaultWeights && setWeights(defaultWeights)}
+              disabled={weightsAreDefault}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-input bg-background px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
+            >
+              <RotateCcw size={14} /> Defaults
+            </button>
+            <button
+              onClick={onSaveWeights}
+              disabled={!weightsChanged}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            >
+              <Save size={14} /> Save scoring
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="mb-6 rounded-xl border border-border bg-card p-4">
         <h2 className="mb-2 text-sm font-semibold text-foreground">App updates</h2>
@@ -303,7 +487,7 @@ export function Settings() {
           <h2 className="mb-3 text-sm font-semibold text-foreground">
             New pattern
           </h2>
-          <PatternEditor draft={newDraft} onChange={setNewDraft} />
+          <PatternEditor draft={newDraft} onChange={setNewDraft} regions={regions} />
           <div className="mt-3 flex justify-end gap-2">
             <button
               onClick={() => setCreating(false)}
@@ -332,6 +516,12 @@ export function Settings() {
         </div>
       ) : (
         <div className="space-y-6">
+          {hidden > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {hidden} rule{hidden === 1 ? "" : "s"} for countries that are switched off{" "}
+              {hidden === 1 ? "is" : "are"} not shown.
+            </p>
+          )}
           {grouped.map(([category, items]) => (
             <section key={category}>
               <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -354,7 +544,7 @@ export function Settings() {
                       editing === p.id ? (
                         <tr key={p.id} className="bg-muted/20">
                           <td colSpan={6} className="px-3 py-3">
-                            <PatternEditor draft={draft} onChange={setDraft} />
+                            <PatternEditor draft={draft} onChange={setDraft} regions={regions} />
                             <div className="mt-3 flex justify-end gap-2">
                               <button
                                 onClick={cancelEdit}
@@ -375,6 +565,14 @@ export function Settings() {
                         <tr key={p.id} className={cn(!p.enabled && "opacity-50")}>
                           <td className="px-3 py-2 font-medium text-foreground">
                             {p.label}
+                            {p.region && (
+                              <span
+                                className="ml-2 inline-flex rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+                                title={regionNames[p.region] ?? p.region}
+                              >
+                                {p.region}
+                              </span>
+                            )}
                             {p.is_builtin && (
                               <span className="ml-2 inline-flex rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                                 builtin
@@ -463,9 +661,11 @@ export function Settings() {
 function PatternEditor({
   draft,
   onChange,
+  regions,
 }: {
   draft: Draft;
   onChange: (d: Draft) => void;
+  regions: Region[];
 }) {
   const [kwInput, setKwInput] = useState("");
 
@@ -523,7 +723,7 @@ function PatternEditor({
       </label>
       <label className="block text-xs">
         <span className="mb-1 block font-medium text-muted-foreground">
-          Score (0–100)
+          Score (0–100): how strongly a match points to this
         </span>
         <input
           type="number"
@@ -535,6 +735,22 @@ function PatternEditor({
           }
           className="h-9 w-full rounded-lg border border-input bg-background px-2 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
         />
+      </label>
+      <label className="block text-xs sm:col-span-2">
+        <span className="mb-1 block font-medium text-muted-foreground">Country</span>
+        <select
+          value={draft.region ?? ""}
+          onChange={(e) => onChange({ ...draft, region: e.target.value })}
+          className="h-9 w-full rounded-lg border border-input bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+        >
+          <option value="">General (always on)</option>
+          {regions.map((r) => (
+            <option key={r.code} value={r.code}>
+              {r.name}
+              {r.enabled ? "" : " (switched off)"}
+            </option>
+          ))}
+        </select>
       </label>
       <div className="sm:col-span-2">
         <span className="mb-1 block text-xs font-medium text-muted-foreground">
