@@ -82,9 +82,6 @@ function LazyTreeNodeItem({ node, depth, filter, exportId }: LazyTreeNodeItemPro
   const hasChildren = isDir && node.has_children;
   const matches = nodeMatches(node, filter);
 
-  // Filter: hide non-matching leaf nodes
-  if (filter && !matches && !isDir) return null;
-
   const handleToggle = useCallback(async () => {
     if (!hasChildren) return;
 
@@ -120,6 +117,10 @@ function LazyTreeNodeItem({ node, depth, filter, exportId }: LazyTreeNodeItemPro
       setLoadingMore(false);
     }
   }, [exportId, node.id, children.length]);
+
+  // Filter: hide non-matching leaf nodes. Kept below the hooks, which must run
+  // on every render.
+  if (filter && !matches && !isDir) return null;
 
   return (
     <div>
