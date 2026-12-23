@@ -43,6 +43,7 @@ window.Visuals = (() => {
     drive: "M4 6h16v12H4zM4 13h16M16.5 15.5h.01",
     flag: "M6 21V4h11l-2.5 4L17 12H6",
     clock: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.5l3 2",
+    pulse: "M3 12h4l2.5-6 4 12 2.5-6h5",
     close: "M6 6l12 12M18 6L6 18",
     download: "M12 4v11M7 11l5 5 5-5M5 20h14",
     help: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM9.7 9.7a2.4 2.4 0 1 1 3.5 2.1c-.8.5-1.2 1-1.2 1.9M12 16.6h.01",
@@ -218,9 +219,9 @@ window.Visuals = (() => {
     return [...map.values()].sort((a, b) => b.files - a.files);
   }
   // Dealt a level at a time, so each sensitivity gets exactly its fair share.
-  function makeDots(cells) {
+  function makeDots(cells, room = 1000) {
     const total = sum(cells.map((c) => c.files)), dots = [];
-    for (const a of deal(group(cells, "severity"), Math.min(1000, total)))
+    for (const a of deal(group(cells, "severity"), Math.min(room, total)))
       for (const b of deal(group(a.g.cells, "rule"), a.n))
         for (const c of deal(group(b.g.cells, "year"), b.n))
           for (let i = 0; i < c.n; i++) dots.push({ severity: a.g.key, rule: b.g.key, year: c.g.key });
@@ -361,6 +362,320 @@ window.Visuals = (() => {
     resized(box, () => draw(false));
     draw(true);
     return { each, group(name) { by = name; draw(true); } };
+  }
+
+  // ------------------------------------------------------------ investigate
+
+  const HOUR = 36e5, DAY = 864e5, MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const two = (n) => String(n).padStart(2, "0");
+  // "2024-03-13 22:02:11" as milliseconds, or null for no date or one written another way.
+  function timeOf(text) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?/.exec(text || "");
+    return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) : null;
+  }
+  function sayTime(ms, clock = true) {
+    const d = new Date(ms);
+    return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` + (clock ? ` ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}` : "");
+  }
+  const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+  // Labelled points along a stretch of time, no more than ``most`` of them.
+  function ticks(from, to, most) {
+    const span = to - from, out = [];
+    const step = [HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY, 14 * DAY].find((x) => span / x <= most);
+    if (step) {
+      for (let t = Math.ceil(from / step) * step; t <= to; t += step) {
+        const d = new Date(t), date = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+        out.push([t, step >= DAY || !d.getUTCHours() ? date : two(d.getUTCHours()) + ":00"]);
+      }
+      return out;
+    }
+    const months = [1, 3, 6, 12, 24, 60, 120].find((m) => span / (m * 30.44 * DAY) <= most) || 240, year = new Date(from).getUTCFullYear();
+    for (let i = 0; ; i += months) {
+      const t = Date.UTC(year, i, 1), d = new Date(t);
+      if (t > to) break;
+      if (t >= from) out.push([t, months >= 12 ? String(d.getUTCFullYear()) : MONTHS[d.getUTCMonth()] + " " + d.getUTCFullYear()]);
+    }
+    return out;
+  }
+
+  // The Investigate stage. ``model.marks`` are the findings: {q, t, from, to, gone,
+  // weight, checked, tip}. ``q`` is the number of its question, ``t`` the time it
+  // sits at in milliseconds or null, and ``from`` to ``to`` the stretch it covers.
+  // Grey dots stand for every other file. They open in the Dots view's clusters,
+  // then the findings pull out into one cluster for each question, or into lanes
+  // along a time line with the other files counted by day underneath.
+  function investigate(box, model, on) {
+    const { questions, marks } = model;
+    const stage = svg("svg", { class: "inv", role: "img" });
+    const back = svg("g", { class: "inv-back" }), bars = svg("g", { class: "inv-bars" }), words = svg("g"), cloud = svg("g", { class: "inv-cloud" }), layer = svg("g");
+    const brush = svg("rect", { class: "inv-brush", rx: 5 }), span = svg("rect", { class: "inv-span", rx: 2 }), ring = svg("rect", { class: "inv-ring" });
+    const sweep = svg("line", { class: "inv-sweep" }), hit = svg("rect", { class: "inv-hit" });
+    stage.append(back, hit, bars, brush, words, cloud, span, layer, ring, sweep);
+    const cells = readCells(model.cells || []), total = sum(cells.map((c) => c.files));
+    const grey = makeDots(cells, 140).map((d) => ({ d, round: true, node: svg("circle", { class: colour(d.severity), r: 0 }) }));
+    grey.forEach((g) => cloud.append(g.node));
+    const nodes = marks.map((m, i) => {
+      const node = svg("rect", { class: `inv-mark q${m.q}${m.gone ? " gone" : ""}${m.checked ? " checked" : ""}` });
+      tip(node, ...m.tip);
+      node.addEventListener("click", () => on.pick(i));
+      layer.append(node);
+      return { m, i, node };
+    });
+    const dated = nodes.filter((n) => n.m.t !== null).sort((a, b) => a.m.t - b.m.t);
+    const pad = dated.length ? Math.max(HOUR, (dated[dated.length - 1].m.t - dated[0].m.t) * 0.02) : 0;
+    const full = dated.length ? [dated[0].m.t - pad, dated[dated.length - 1].m.t + pad] : null;
+    let view = "open", domain = full && [...full], series = "days", picked = -1, run = 0, opened = false, plot = null, drag = null;
+
+    const put = (n, v) => {
+      n.at = v;
+      if (n.round) { n.node.setAttribute("cx", v.x.toFixed(1)); n.node.setAttribute("cy", v.y.toFixed(1)); n.node.setAttribute("r", (v.w / 2).toFixed(2)); }
+      else {
+        n.node.setAttribute("x", (v.x - v.w / 2).toFixed(1)); n.node.setAttribute("y", (v.y - v.h / 2).toFixed(1));
+        n.node.setAttribute("width", v.w.toFixed(1)); n.node.setAttribute("height", v.h.toFixed(1)); n.node.setAttribute("rx", v.r.toFixed(1));
+      }
+      n.node.setAttribute("opacity", v.o.toFixed(2));
+      n.node.classList.toggle("away", v.o < 0.05);
+    };
+    const text = (x, y, words_, cls = "", anchor = "start") => svg("text", { x, y, class: cls, "text-anchor": anchor }, words_);
+
+    // The busiest stretch of this length, with a little room each side.
+    function busiest(length) {
+      let best = 0, most = 0;
+      for (let a = 0, b = 0; a < dated.length; a++) {
+        while (b < dated.length && dated[b].m.t - dated[a].m.t <= length) b++;
+        if (b - a > most) { most = b - a; best = a; }
+      }
+      const from = dated[best].m.t, to = dated[best + most - 1].m.t, room = Math.max((length - (to - from)) / 2, length * 0.06);
+      return [from - room, to + room];
+    }
+
+    // Sunflower heads in rows, as the Dots view lays out its clusters.
+    function heads(groups, width, top, step, size) {
+      const rows = [[]], labels = [];
+      let used = 0;
+      for (const g of groups) {
+        g.r = step * Math.sqrt(g.items.length) + 8;
+        g.w = Math.max(g.r * 2, 150) + 22;
+        if (used + g.w > width && rows[rows.length - 1].length) { rows.push([]); used = 0; }
+        rows[rows.length - 1].push(g);
+        used += g.w;
+      }
+      let y = top;
+      for (const row of rows) {
+        const tall = Math.max(...row.map((g) => g.r));
+        let x = (width - sum(row.map((g) => g.w))) / 2;
+        for (const g of row) {
+          const cx = x + g.w / 2, cy = y + tall;
+          g.items.forEach((n, i) => {
+            const a = i * 2.399963, r = step * Math.sqrt(i + 0.5);
+            n.to = { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), w: size, h: size, r: size / 2, o: 1 };
+          });
+          labels.push(text(cx, cy + g.r + 22, g.title, "strong", "middle"), text(cx, cy + g.r + 42, g.note, "", "middle"));
+          x += g.w;
+        }
+        y += tall * 2 + 64;
+      }
+      return { labels, height: y };
+    }
+
+    function plan() {
+      const width = Math.max(300, box.clientWidth), labels = [];
+      back.replaceChildren(); bars.replaceChildren();
+      plot = null;
+      let height;
+      if (view === "open") {
+        // Where the Dots view would put them, with the findings hidden among the rest.
+        const laid = LAYOUTS.severity(grey.map((g) => g.d), cells, width, 420);
+        const spot = new Map(laid.spots.map(([d, x, y, r]) => [d, { x, y, w: r * 2, h: r * 2, r, o: 1 }]));
+        grey.forEach((g) => { g.to = spot.get(g.d); });
+        nodes.forEach((n, i) => { const g = grey.length ? grey[(i * 7) % grey.length].to : { x: width / 2, y: 200, w: 8, h: 8, r: 4 }; n.to = { ...g, o: 0 }; });
+        laid.labels.forEach((l) => labels.push(text(l.x, l.y, l.text, l.cls || "", l.anchor)));
+        height = Math.max(laid.height, 300);
+      } else if (view === "question") {
+        const most = Math.max(1, ...questions.map((_, q) => nodes.filter((n) => n.m.q === q).length));
+        const step = Math.max(6.5, Math.min(13, 250 / Math.sqrt(most)));
+        const groups = questions.map((q, i) => ({ title: q.title, items: nodes.filter((n) => n.m.q === i).sort((a, b) => b.m.weight - a.m.weight || (a.m.t || 0) - (b.m.t || 0)) }))
+          .filter((g) => g.items.length);
+        groups.forEach((g) => { g.note = plural(g.items.length, "finding"); });
+        const laid = heads(groups, width, 16, step, step * 0.84);
+        labels.push(...laid.labels);
+        // Every other file waits in a band underneath.
+        const across = Math.max(1, Math.floor((width - 20) / 9));
+        grey.forEach((g, i) => { g.to = { x: 14 + (i % across) * 9, y: laid.height + 14 + Math.floor(i / across) * 9, w: 5.4, h: 5.4, r: 2.7, o: 0.9 }; });
+        labels.push(text(10, laid.height, "Every other file: " + num(total), ""));
+        height = laid.height + 30 + Math.ceil(grey.length / across) * 9;
+      } else {
+        const side = width > 760 ? 176 : 0, left = side + 10, right = width - 14, top = 40, lane = side ? 48 : 62, wide = right - left;
+        const x = (t) => left + (t - domain[0]) / (domain[1] - domain[0]) * wide;
+        const stripTop = top + questions.length * lane + 30, stripTall = 52;
+        const sx = (t) => left + (t - full[0]) / (full[1] - full[0]) * wide;
+        plot = { left, right, stripTop, stripTall, t: (px) => full[0] + (Math.max(left, Math.min(right, px)) - left) / wide * (full[1] - full[0]) };
+        for (const [t, label] of ticks(domain[0], domain[1], Math.max(2, Math.floor(wide / 96)))) {
+          back.append(svg("line", { x1: x(t), x2: x(t), y1: top - 6, y2: top + questions.length * lane, class: "inv-grid" }));
+          labels.push(text(x(t), top - 14, label, "", "middle"));
+        }
+        let shown = 0;
+        questions.forEach((q, i) => {
+          const y = top + i * lane, mid = y + (side ? lane / 2 : lane / 2 + 8), mine = dated.filter((n) => n.m.q === i);
+          back.append(svg("rect", { x: 0, y, width, height: lane, class: "inv-lane" + (i % 2 ? " odd" : "") }));
+          const inside = mine.filter((n) => n.m.t >= domain[0] && n.m.t <= domain[1]);
+          shown += inside.length;
+          if (side) labels.push(text(12, mid + 5, q.title, inside.length ? "strong" : "faint"), text(side - 6, mid + 5, inside.length ? num(inside.length) : "", "", "end"));
+          else labels.push(text(8, y + 15, q.title + (inside.length ? "  " + num(inside.length) : ""), inside.length ? "strong small" : "faint small"));
+          // Marks that would sit on top of each other share a column instead.
+          const room = side ? lane - 12 : lane - 26;
+          for (let a = 0; a < inside.length;) {
+            let b = a + 1;
+            while (b < inside.length && x(inside[b].m.t) - x(inside[a].m.t) < 8) b++;
+            const k = b - a, tall = Math.max(2.5, Math.min(28, room / k - 2)), each = Math.min(tall + 2, room / k);
+            for (let j = a; j < b; j++) inside[j].to = { x: x(inside[a].m.t), y: mid - (k * each - (each - tall)) / 2 + (j - a) * each + tall / 2, w: 6, h: tall, r: Math.min(3, tall / 2), o: 1 };
+            a = b;
+          }
+          for (const n of mine) if (!inside.includes(n)) n.to = { x: n.m.t < domain[0] ? left - 30 : right + 30, y: mid, w: 6, h: 20, r: 3, o: 0 };
+        });
+        for (const n of nodes) if (n.m.t === null) n.to = { x: right, y: top - 20, w: 6, h: 6, r: 3, o: 0 };
+        // Underneath: every file counted by day, over the whole stretch, with the part in view boxed.
+        const days = model[series] || [], count = Math.max(8, Math.floor(wide / 7)), bins = new Array(count).fill(0), each = (full[1] - full[0]) / count;
+        for (const [day, n] of days) {
+          const at = Math.floor((timeOf(day) + DAY / 2 - full[0]) / each);
+          if (at >= 0 && at < count) bins[at] += n;
+        }
+        const most = Math.max(1, ...bins), base = stripTop + stripTall;
+        bins.forEach((n, i) => { if (n) { const tall = Math.max(2, n / most * (stripTall - 4)); bars.append(tip(svg("rect", { x: left + i * wide / count + 0.5, y: base - tall, width: Math.max(1, wide / count - 1), height: tall, class: series === "opened" ? "opened" : "" }), sayTime(full[0] + i * each, false) + (each > DAY ? " to " + sayTime(full[0] + (i + 1) * each, false) : ""), plural(n, "file") + (series === "opened" ? " last opened" : " last changed"))); } });
+        back.append(svg("line", { x1: left, x2: right, y1: base + 0.5, y2: base + 0.5, class: "inv-grid" }));
+        labels.push(text(side ? 12 : 8, side ? stripTop + stripTall / 2 + 5 : stripTop - 8, series === "opened" ? "Sensitive files opened" : "Every file, by day", "small"),
+          text(left, base + 18, sayTime(full[0], false), "small"), text(right, base + 18, sayTime(full[1], false), "small", "end"));
+        // The other files fall into the days they were last changed.
+        const filled = bins.map((n, i) => [i, n]).filter(([, n]) => n);
+        grey.forEach((g, i) => {
+          const [bin, n] = filled.length ? filled[(i * 13) % filled.length] : [i % count, 0];
+          g.to = { x: left + (bin + 0.5) * wide / count, y: base - 2 - ((i * 7) % 10) / 10 * Math.max(2, n / most * (stripTall - 6)), w: 4, h: 4, r: 2, o: 0 };
+        });
+        const a = Math.max(left, sx(domain[0])), b = Math.min(right, sx(domain[1]));
+        for (const [k, v] of Object.entries({ x: a, y: stripTop - 4, width: Math.max(3, b - a), height: stripTall + 8 })) brush.setAttribute(k, v);
+        for (const [k, v] of Object.entries({ x: left, y: stripTop - 6, width: wide, height: stripTall + 12 })) hit.setAttribute(k, v);
+        height = base + 30;
+        on.range?.(domain[0], domain[1], domain[0] <= full[0] && domain[1] >= full[1], shown);
+      }
+      stage.dataset.view = view;
+      stage.setAttribute("viewBox", `0 0 ${width} ${height}`);
+      stage.style.height = height + "px";
+      stage.setAttribute("aria-label", view === "time" ? `${num(marks.length)} findings on a time line, in one row for each question.` : `${num(marks.length)} findings grouped by the question each one helps to answer.`);
+      words.replaceChildren(...labels);
+    }
+
+    // The ring round the chosen finding, and the stretch of time it covers.
+    function showPicked() {
+      const n = nodes[picked], on_ = n && n.at && n.at.o > 0.5;
+      ring.setAttribute("opacity", on_ ? 1 : 0);
+      span.setAttribute("opacity", 0);
+      if (!on_) return;
+      for (const [k, v] of Object.entries({ x: n.at.x - n.at.w / 2 - 4, y: n.at.y - n.at.h / 2 - 4, width: n.at.w + 8, height: n.at.h + 8, rx: Math.min(n.at.r + 4, 7) })) ring.setAttribute(k, v);
+      if (view !== "time" || n.m.from === null || !plot) return;
+      const wide = plot.right - plot.left, x = (t) => Math.max(plot.left, Math.min(plot.right, plot.left + (t - domain[0]) / (domain[1] - domain[0]) * wide));
+      const a = x(n.m.from), b = x(n.m.to);
+      if (b - a < 3) return;
+      for (const [k, v] of Object.entries({ x: a, y: n.at.y - 2, width: b - a, height: 4, opacity: 1, class: "inv-span q" + n.m.q })) span.setAttribute(k, v);
+    }
+
+    function draw(animate, slow) {
+      plan();
+      const all = [...grey, ...nodes], mine = ++run;
+      const finish = () => { all.forEach((n) => put(n, n.to)); showPicked(); };
+      if (!animate || calm() || all.length > 1500) return finish();
+      const from = all.map((n) => n.at || { ...n.to, y: n.to.y + 30, o: 0 }), began = performance.now(), length = slow ? 900 : 650;
+      const wait = all.map((_, i) => (slow ? i / all.length * 380 : 0));
+      const frame = (now) => {
+        if (mine !== run) return;
+        let busy = false;
+        all.forEach((n, i) => {
+          const t = Math.max(0, Math.min(1, (now - began - wait[i]) / length)), k = 1 - Math.pow(1 - t, 3), a = from[i], b = n.to;
+          if (t < 1) busy = true;
+          put(n, { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k, r: a.r + (b.r - a.r) * k, o: a.o + (b.o - a.o) * k });
+        });
+        showPicked();
+        if (busy) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      setTimeout(() => { if (mine === run) { run++; finish(); } }, length + 700); // a hidden tab gets no frames
+    }
+    // A line that passes once over the lanes as they fill.
+    function scan() {
+      if (calm() || !plot) return;
+      const began = performance.now(), { left, right, stripTop } = plot;
+      const frame = (now) => {
+        const t = Math.min(1, (now - began) / 1000), x = left + (right - left) * t;
+        for (const [k, v] of Object.entries({ x1: x, x2: x, y1: 30, y2: stripTop - 22, opacity: t < 0.85 ? 0.9 : (1 - t) / 0.15 * 0.9 })) sweep.setAttribute(k, v);
+        if (t < 1 && stage.isConnected) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      setTimeout(() => sweep.setAttribute("opacity", 0), 1300);
+    }
+
+    function show(name, animate = true) {
+      const was = view;
+      view = name === "time" && !full ? "question" : name;
+      draw(animate, was === "open");
+      if (view === "time" && was !== "time" && animate) scan();
+    }
+    function zoom(to, animate = true) {
+      if (!full) return;
+      const next = to === "all" ? [...full] : to === "week" ? busiest(7 * DAY) : to === "day" ? busiest(DAY) : [Math.min(to[0], to[1]), Math.max(to[0], to[1])];
+      if (next[1] - next[0] < 10 * 60e3) { const mid = (next[0] + next[1]) / 2; next[0] = mid - 5 * 60e3; next[1] = mid + 5 * 60e3; }
+      domain = next;
+      if (view === "time") draw(animate);
+    }
+    // Drag along the days to choose a stretch. A click moves the box there, and a double click shows everything.
+    const px = (e) => e.clientX - stage.getBoundingClientRect().left;
+    stage.addEventListener("pointerdown", (e) => {
+      const y = e.clientY - stage.getBoundingClientRect().top;
+      if (view !== "time" || !plot || y < plot.stripTop - 6 || y > plot.stripTop + plot.stripTall + 6 || px(e) < plot.left || px(e) > plot.right) return;
+      stage.setPointerCapture(e.pointerId);
+      drag = px(e);
+      e.preventDefault();
+    });
+    stage.addEventListener("pointermove", (e) => {
+      if (drag === null || !plot) return;
+      const a = Math.max(plot.left, Math.min(drag, px(e))), b = Math.min(plot.right, Math.max(drag, px(e)));
+      brush.setAttribute("x", a); brush.setAttribute("width", Math.max(3, b - a));
+    });
+    stage.addEventListener("pointercancel", () => { drag = null; });
+    stage.addEventListener("pointerup", (e) => {
+      if (drag === null || !plot) return;
+      const a = drag, b = px(e);
+      drag = null;
+      on.brushed?.("custom");
+      if (Math.abs(b - a) >= 5) return zoom([plot.t(a), plot.t(b)]);
+      const wide = domain[1] - domain[0] >= full[1] - full[0] ? Math.min(3 * DAY, (full[1] - full[0]) / 4) : domain[1] - domain[0], mid = plot.t(a);
+      zoom([mid - wide / 2, mid + wide / 2]);
+    });
+    hit.addEventListener("dblclick", () => { on.brushed?.("all"); zoom("all"); });
+
+    box.replaceChildren(stage);
+    resized(box, () => draw(false));
+    // Old system files stretch the line back for years. Start on the busiest week when most findings are in it.
+    const inWeek = full && full[1] - full[0] > 30 * DAY ? busiest(7 * DAY) : null;
+    return {
+      hasDates: !!full,
+      start: inWeek && dated.filter((n) => n.m.t >= inWeek[0] && n.m.t <= inWeek[1]).length * 2 >= dated.length ? "week" : "all",
+      // The first drawing: the Dots view's clusters, then the findings pull out.
+      open(name) {
+        if (opened || calm()) { opened = true; return show(name, false); }
+        opened = true;
+        view = "open";
+        draw(false);
+        setTimeout(() => { if (stage.isConnected) { stage.classList.add("sorted"); show(name); } }, 700);
+      },
+      show, zoom,
+      series(name) { series = name; if (view === "time") draw(false); },
+      pick(i) {
+        picked = i;
+        const m = marks[i];
+        if (m && view === "time" && m.t !== null && (m.t < domain[0] || m.t > domain[1])) { on.brushed?.("all"); zoom("all"); }
+        else showPicked();
+      },
+      checked(i, on_) { nodes[i].node.classList.toggle("checked", on_); },
+    };
   }
 
   // Redraw when the box changes width, and stop once it has left the page.
@@ -691,5 +1006,5 @@ window.Visuals = (() => {
     paint();
   }
 
-  return { LEVELS, NAMES, noDate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+  return { LEVELS, NAMES, noDate, timeOf, sayTime, dayOf, investigate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
 })();

@@ -21,6 +21,7 @@ Every screenshot on this page uses made-up data.
 - **Tunable scoring** — change the weights behind the 0–100 score and the Medium and High thresholds in Settings; "Explain score" shows how likely each type of record (HR, payroll, health) is to be present, and the file browser shows the same for each folder
 - **Charts** — donut chart for file type distribution, horizontal bar chart for PII categories by weighted score
 - **Whole-drive listings** — import an `$MFT`, CSV, `dir` output or path list with millions of files at `/review.html`; filter the results by sensitivity, type of data, year and file type
+- **Investigate** — the same listing read for signs of an intrusion: tools that ran, remote access, saved passwords and more, on a time line with a checklist; see [Investigate](#investigate)
 - **Expanded PII detection** — keyword-based patterns across 12 categories (legal, government ID, personal identifiers, contact info, tax/payroll, financial, health, employment, education, credentials, IT security) with density-weighted scoring. Patterns live in SQLite and are editable.
 - **Startup skip** — `data/*.json` files are hashed on startup; unchanged files are skipped (no reimport), keeping boot fast even with a large `data/` directory
 - **SQLite database** — all imported exports stored with full tree and PII signals; enables fast listing, searching, and querying across imports
@@ -160,6 +161,57 @@ the made-up 5,000-file example adds about 100 KB.
 An offline copy holds every file name, so treat it like the listing itself. It
 is a snapshot: the labels in it do not change when the rules do, and decisions
 cannot be added to it.
+
+### Investigate
+
+The **Triage | Investigate** switch at the top reads the same listing for signs
+of an intrusion. It looks for about 95 kinds of file that an investigator asks
+about, grouped by the question each one helps to answer:
+
+| Question | Examples |
+| -------- | -------- |
+| Tools that ran | Prefetch files for known attack tools, PowerShell history, programs and scripts in temporary folders, a renamed copy of `finger.exe` |
+| Left the network | rclone and its settings, MEGA, WinSCP, large archives in staging folders, SRUM, browser history |
+| Remote access | AnyDesk, TeamViewer, ScreenConnect, the RDP picture cache, OpenSSH |
+| Persistence | Scheduled tasks, Startup folders, the WMI repository, browser extensions |
+| Devices and drives | The USB set-up log, recent shortcuts, jump lists |
+| Passwords and keys | Chrome and Edge `Login Data`, `Cookies` and `Local State`, Firefox `logins.json`, Windows Credential Manager, cloud and SSH keys, password vaults |
+| Logs and traces | Event logs, Recycle Bin records, Defender detections, programs whose created time may have been set back |
+
+There are rules for Linux and NAS listings too: shell history, cron, systemd
+units, SSH keys and programs in `/dev/shm`.
+
+![Findings on a time line, one row for each question, with a checklist](screenshots/investigate.jpg)
+
+Findings are drawn on a time line with one row for each question, or as one
+cluster for each question. Drag along the days under the time line to look
+closer. Each finding gives its times, what it shows, what it cannot show and
+what to do next. The checklist has one line for each kind of file found: tick it
+once it has been looked at. The server keeps the ticks with the listing's name.
+The browser-only version keeps them until the tab is closed.
+
+A `$MFT`, raw or as an MFTECmd CSV, gives the most: created, last changed,
+record changed and last opened times, the time the name was written, and
+deleted records. Other formats give the times they have. A Chainsaw CSV holds
+only the records Chainsaw flagged.
+
+**Last opened.** A file's details show when it was last opened. Under the time
+line, **Sensitive files opened** counts the High and Medium files by the day
+they were last opened, and **List the files last opened in this period** opens
+them in Triage. Windows keeps only the latest time and does not always keep it
+up to date, and virus scans and backups move it.
+
+In Triage, a file behind one of the stronger findings carries a badge, and
+**Signs to investigate** in the side list counts them.
+
+To see it without a listing of your own, open the browser-only version and
+click **See a made-up break-in**. It loads 5,000 made-up business files and a
+made-up two-week intrusion, and opens on the time line.
+
+Investigate reads names, sizes and times only. A name is not proof, because
+tools are renamed, and a missing name does not prove a tool was never there. A
+listing imported before this version has to be imported again. An offline copy
+holds the triage results only.
 
 ### Browser-only version
 
@@ -494,6 +546,7 @@ Both numbers are for triage. They come from names alone and are not a compliance
 │   ├── regions.py            # Country packs: each country's own terms
 │   ├── readers.py            # Listing formats ($MFT CSV, CSV, JSON, dir, text)
 │   ├── listings.py           # Whole-drive listings: import, sort, review, export, offline copy
+│   ├── artefacts.py          # Investigate: the files an investigator asks about
 │   ├── names.py              # People, number plates and national ID numbers in names
 │   ├── importer.py           # Schema validation, store_export, startup sync
 │   ├── handlers.py           # HTTP handler + route dispatch

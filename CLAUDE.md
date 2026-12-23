@@ -55,6 +55,9 @@ Backend (split from the old `app.py` monolith):
 - `backend/listings.py` — whole-drive listings: `Classifier`, import, folder
   roll-ups, queries, reviews, CSV export. Folders are numbered depth first, so
   a subtree is the range `seq..end_seq`.
+- `backend/artefacts.py` — Investigate: `QUESTIONS`, `RULES` (one per kind of
+  file an investigator asks about) and `Spotter`, which is shown every file of a
+  listing and keeps the ones a rule is about.
 - `backend/names.py` — detectors for people, number plates, emails and national
   ID numbers. Each detector names its country, or `""` to always run.
 - `import_listing.py` — command-line import for large listings.
@@ -134,6 +137,8 @@ Frontend (`frontend/src/`):
 | `GET`  | `/api/listings` | List whole-drive listings |
 | `POST` | `/api/listings?name=&file=` | Import a listing (raw file as the body) |
 | `GET`  | `/api/listing/<id>/{summary,folders,hot-folders,files,reviews,export.csv}` | Query a listing |
+| `GET`  | `/api/listing/<id>/findings` | What Investigate found, the catalogue and the ticked checks |
+| `POST` | `/api/listing/<id>/check` | Tick or untick one kind of file on the checklist (`{rule, on}`) |
 | `GET`  | `/api/listing/<id>/package.html` | Download the ticked folders as an offline copy |
 | `POST` | `/api/listing/<id>/ticks` | Set the ticked folders (`{ticks: {path: bool}}` or `{only_copied: true}`) |
 | `POST` | `/api/listing/<id>/review` | Record a folder decision (append-only) |
@@ -211,6 +216,32 @@ Frontend (`frontend/src/`):
   in `docs/worker.js` mirror the Python, so change both. A roll-up row must
   list exactly the files it counted. `contents.form_sql` is the size bands as
   SQL and is tested against `contents.band`.
+- Investigate's rules are source, not settings: add one with `_rule(...)` in
+  `backend/artefacts.py` and run `tools/build_static.py`, which puts them in
+  `docs/patterns.js` as `artefacts`. A rule matches a name, or a start and an
+  ending, in folders written as `under/a/b` (there and below) or `in/a/b`
+  (directly there). Every rule says what it shows, what it cannot show and what
+  to do next. `Spotter.see` is mirrored by `spot` in `docs/worker.js`, and
+  `listings.findings` by the worker's `findings`, so change both;
+  `tests/test_artefacts.py` runs the worker in Node and compares the two.
+- A listing's findings are worked out at import and stored
+  (`listing_findings`, `listing_forensics`), so a listing from before needs
+  importing again. A deleted record is shown to the `Spotter` but only listed as
+  a file when deleted records were asked for. Checks are kept by listing name in
+  `listing_checks`; the website keeps them in memory.
+- The Investigate page is `investigate` in `web/explorer.js` and its drawing is
+  `V.investigate` in `web/visuals.js`. The switch is only there when the source
+  has `findings`, so an offline copy has none. Each question has a colour,
+  `--q0` to `--q6` in `web/explorer.css`: a new question needs one, in light and
+  dark.
+- The website's demo is `docs/sample.js`: 5,000 made-up business files and a
+  made-up break-in, written out as an MFTECmd CSV so it has every time and
+  deleted records. "See a made-up break-in" loads it and opens on Investigate
+  (`start: "investigate"` in `Explorer.open`). A new kind of rule is worth a
+  file or two there. Keep it made up.
+- When a file was last opened is `listing_files.accessed`. `_file_filter` and
+  `matches` in `docs/worker.js` both take `opened` as `2024-03-13..2024-03-14`.
+  It is not in an offline copy's lines.
 - A folder path in a list is a `pathLine` in `web/explorer.js`: the whole path on
   up to two lines, with folders taken out of the middle only when it does not
   fit. `fitPaths` works it out from the width, so call it after adding rows.
@@ -263,7 +294,7 @@ tens of GB. Key facts for planning:
 ## Testing status
 
 - Backend: unit tests in `tests/` (PII scoring, CRUD validation, startup skip,
-  listing formats, sorting, reviews, access key). Run with `python3 -m unittest discover tests`.
+  listing formats, sorting, reviews, access key, Investigate). Run with `python3 -m unittest discover tests`.
 - Frontend: `npx tsc -b` and `npm run lint`. No unit-test framework is set up;
   propose one before adding tests.
 

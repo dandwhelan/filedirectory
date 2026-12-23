@@ -63,6 +63,8 @@ function sourceFor(names, copied) {
     log: () => call(url("reviews")),
     index: async () => ({ ...await call("/api/label-index"), note: "These are the search terms as they are set now. After a change, use Re-apply search terms in the More menu to update this listing." }),
     review: (o) => post("review", o),
+    findings: () => call(`/api/listing/${listing.id}/findings`),
+    check: (o) => post("check", o),
     ticked: () => Object.keys(ticks).length > 0,
     tick: (f, on) => save(() => {
       ticks = Object.fromEntries(Object.entries(ticks).filter(([p]) => p !== f.path && !(f.path ? p.startsWith(f.path + "\\") : true)));

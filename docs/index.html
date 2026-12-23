@@ -34,6 +34,7 @@
       <label class="dropzone" for="file"><span id="drop-art"></span><span><b>Drop a listing here, or choose a file</b><small>$MFT, CSV, JSON, <code>dir /s</code> output or a list of paths. Zip and gzip are fine.</small><input id="file" type="file" class="sr"></span></label>
       <div class="under">
         <button id="demo" type="button" class="second-button">Try it with made-up data</button>
+        <button id="demo-investigate" type="button" class="second-button">See a made-up break-in</button>
         <label class="check"><input id="deleted" type="checkbox"> Include deleted records ($MFT only)</label>
       </div>
       <details class="countries">
@@ -55,7 +56,7 @@
       <li><h3>It stays in this tab</h3><p>Your file is read inside this browser tab. This page has no code that sends it anywhere, and its security policy tells the browser to refuse network requests from its scripts.</p></li>
       <li><h3>Mind the machine</h3><p>That policy cannot protect you from browser extensions, page translation, online spell checkers or a changed copy of this page. For client data, use a copy of the page and a machine you trust.</p></li>
       <li><h3>No upload limit</h3><p>Nothing is uploaded, so the limit is this computer's memory. The largest tested are a 1.3 GB raw $MFT and an 800 MB CSV of 1.3 million files. JSON stops at 250 MB.</p></li>
-      <li><h3>Names only</h3><p>Results are likely types judged from file and folder names. They do not prove what is inside a file, and a file with no match may still hold personal data.</p></li>
+      <li><h3>Names, sizes and dates only</h3><p>No file is opened. Personal data is judged from file and folder names, and Investigate also reads sizes, dates and the deleted records in a $MFT. Neither proves what is inside a file, and a file with no match may still hold personal data.</p></li>
     </ul>
   </section>
 </main>

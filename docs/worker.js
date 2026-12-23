@@ -64,6 +64,7 @@ window.JEB_WORKER = function jebWorker() {
   // ---------------------------------------------------------------- rules
 
   let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, bandsOf, maxWords = 1;
+  let A = null; // the Investigate rules, indexed as artefacts.Spotter does
 
   function setRules(rules) {
     R = rules;
@@ -77,6 +78,19 @@ window.JEB_WORKER = function jebWorker() {
     for (const [kind, list] of Object.entries(R.fileKinds)) for (const ext of list) kindOf.set(ext, kind);
     bandsOf = new Map();
     for (const [list, bands] of R.contents.bands) for (const ext of list) bandsOf.set(ext, bands);
+    A = null;
+    if (R.artefacts) {
+      const rules = R.artefacts.rules.map((r) => ({ ...r, nameSet: new Set(r.names), skipSet: new Set(r.skip),
+        whereRx: r.where ? new RegExp(r.where) : null, outsideRx: r.outside ? new RegExp(r.outside) : null }));
+      const byName = new Map(), byEnd = new Map(), placed = [];
+      const put = (map, key, i) => { if (!map.has(key)) map.set(key, []); map.get(key).push(i); };
+      rules.forEach((r, i) => {
+        if (r.whereRx) { placed.push(i); return; }
+        for (const name of r.names) put(byName, name, i);
+        for (const ext of new Set(r.ends.map((end) => end.slice(end.lastIndexOf("."))))) put(byEnd, ext, i);
+      });
+      A = { rules, byName, byEnd, placed, any: new RegExp(placed.map((i) => "(?:" + rules[i].where + ")").join("|")) };
+    }
     index = new Map();
     R.patterns.forEach((pattern, i) => {
       for (const keyword of pattern.keywords) {
@@ -282,6 +296,9 @@ window.JEB_WORKER = function jebWorker() {
       severity: new Numbers(Int8Array), rule: new Numbers(Uint16Array), year: new Numbers(Uint16Array),
       evidence: new Numbers(Uint8Array), status: new Numbers(Uint8Array),
       lastPath: "", lastFolder: 0, badStatus: 0, hasStatus: false, warnings: [],
+      // Investigate: last opened as Unix seconds, and what the artefact rules found.
+      accessed: new Numbers(Uint32Array), spots: new Map(), spotTotals: new Map(), hereOf: [], examined: 0, goneSeen: 0,
+      checked: new Map(),
     };
   }
 
@@ -316,7 +333,59 @@ window.JEB_WORKER = function jebWorker() {
     return m ? Number(m[1] || m[2]) : 0;
   }
 
-  function addFile(folder, name, size, modified, status) {
+  // "2024-03-13 22:02:11" as Unix seconds, or 0 for no date or one written another way.
+  function secondsOf(text) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?/.exec(text);
+    if (!m) return 0;
+    const s = Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) / 1000;
+    return s > 0 && s < 4294967296 ? s : 0;
+  }
+  const stampOf = (s) => (s ? new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ") : "");
+
+  // As artefacts.Spotter.see. ``f`` is the folder's number, or -1 for a deleted
+  // file that is not listed. ``more`` holds the times only some listings have.
+  const NO_RULES = [], NO_MORE = { created: "", changed: "", born: "", gone: false, zero: false, accessed: "" };
+  const fits = (r, low) => (!r.starts.length && !r.ends.length ? !r.names.length
+    : (!r.starts.length || r.starts.some((x) => low.startsWith(x))) && (!r.ends.length || r.ends.some((x) => low.endsWith(x))));
+  function clockOf(r, created, modified, changed, born, accessed) {
+    const order = r.clock === "created" ? [created, modified] : r.clock === "accessed" ? [accessed, modified, created]
+      : r.clock === "born" ? [born, modified, created] : [modified, created];
+    return [...order, born, changed].find((t) => t) || "";
+  }
+  function spot(f, folder, name, size, modified, more) {
+    L.examined++;
+    if (more.gone) L.goneSeen++;
+    const low = name.toLowerCase();
+    let here = f >= 0 ? L.hereOf[f] : undefined, path = null;
+    if (here === undefined) {
+      path = folder.toLowerCase();
+      here = A.any.test(path) ? A.placed.filter((i) => A.rules[i].whereRx.test(path)) : NO_RULES;
+      if (f >= 0) L.hereOf[f] = here;
+    }
+    const named = A.byName.get(low), dot = low.lastIndexOf("."), ended = dot >= 0 ? A.byEnd.get(low.slice(dot)) : undefined;
+    if (!named && !ended && !here.length) return; // nearly every file leaves here
+    const hits = new Set(named || NO_RULES);
+    if (ended) for (const i of ended) if (fits(A.rules[i], low)) hits.add(i);
+    for (const i of here) if (A.rules[i].nameSet.has(low) || fits(A.rules[i], low)) hits.add(i);
+    if (!hits.size) return;
+    if (path === null) path = folder.toLowerCase();
+    const { created, changed, born, zero, accessed } = more, gone = more.gone ? 1 : 0;
+    const back = !!(created && born && created < born);
+    for (const i of hits) {
+      const r = A.rules[i];
+      if (r.skipSet.has(low) || size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
+      if (r.check === "backdated" && !(back && zero)) continue;
+      const at = clockOf(r, created, modified, changed, born, accessed);
+      const key = i + "|" + path + "\\" + low + "|" + gone, old = L.spots.get(key);
+      if (!old) L.spotTotals.set(i, (L.spotTotals.get(i) || 0) + 1);
+      if (!old || at >= old.at) {
+        L.spots.set(key, { rule: i, f, folder: copy(folder), name: copy(name), size, created, modified, changed, born, accessed,
+          gone, flags: (back ? "b" : "") + (zero && created ? "z" : ""), at });
+      }
+    }
+  }
+
+  function addFile(folder, name, size, modified, status, more) {
     const f = folderIndex(folder);
     let number = 0;
     if (status) {
@@ -335,6 +404,8 @@ window.JEB_WORKER = function jebWorker() {
     L.rule.push(c.rule);
     L.evidence.push(c.evidence);
     L.status.push(number);
+    L.accessed.push(more ? secondsOf(more.accessed) : 0);
+    if (A) spot(f, folder, name, size, modified, more || NO_MORE);
     if (L.names.length > 20e6) throw new ListingError("More than 20 million files. Split the listing.");
   }
 
@@ -366,6 +437,7 @@ window.JEB_WORKER = function jebWorker() {
             reviews: new Map(Object.entries(row.reviews || {}).filter(([, r]) => r && typeof r.decision === "string")) };
           L.term = new Strings();
           L.also = new Strings();
+          L.spots = null; // a copy holds triage results only
         } else if (typeof row === "string") {
           folder = row;
         } else if (Array.isArray(row) && typeof row[0] === "string") {
@@ -581,19 +653,31 @@ window.JEB_WORKER = function jebWorker() {
       if (small) head.set(entry, n); else big.set(entry, n);
       return false;
     }
+    const goneSeen = new Set();
     const parse = csvParser(",", (row) => {
-      const cell = (i) => (i < row.length ? row[i] : "");
+      const cell = (i) => (i >= 0 && i < row.length ? row[i] : "");
       if (!header) return;
-      if (cell(col.ads) === "True" || (cell(col.use) !== "True" && !includeDeleted)) return;
+      const gone = cell(col.use) !== "True";
+      if (cell(col.ads) === "True") return;
       const folder = cleanPath(cell(col.parent));
       const name = cell(col.name);
       if (cell(col.dir) === "True") {
-        if (name !== "." && name) folderIndex(folder ? folder + "\\" + name : name);
+        if (name !== "." && name && (includeDeleted || !gone)) folderIndex(folder ? folder + "\\" + name : name);
         return;
       }
       if (!name) return;
+      // MFTECmd leaves a 0x30 time empty when it is the same as the 0x10 one.
+      const created = cell(col.created);
+      const more = { created: created.slice(0, 19), changed: cell(col.changed).slice(0, 19), born: (cell(col.born) || created).slice(0, 19),
+        gone, zero: created.length > 20 && !/[^0]/.test(created.slice(20)), accessed: cell(col.accessed).slice(0, 19) };
+      if (gone && !includeDeleted) {
+        // A deleted file is not listed, but Investigate still looks at it.
+        const key = cell(col.entry) + "|" + cell(col.seq) + "|" + cell(col.pentry) + "|" + name;
+        if (A && !goneSeen.has(key)) { goneSeen.add(key); spot(-1, folder, name, toInt(cell(col.size)), cell(col.modified).slice(0, 19), more); }
+        return;
+      }
       if (seen(Number(cell(col.entry)), Number(cell(col.seq)), Number(cell(col.pentry)), name)) return;
-      addFile(folder, name, toInt(cell(col.size)), cell(col.modified).slice(0, 19), "");
+      addFile(folder, name, toInt(cell(col.size)), cell(col.modified).slice(0, 19), "", more);
     });
     return {
       line(text, eol) {
@@ -605,6 +689,7 @@ window.JEB_WORKER = function jebWorker() {
           dir: at("isdirectory"), size: at("filesize"), modified: at("lastmodified0x10"),
           entry: at("entrynumber"), seq: at("sequencenumber"), pentry: at("parententrynumber") };
         if (Object.values(col).some((i) => i < 0)) throw new ListingError("The MFTECmd CSV is missing some columns. Export it again without removing any.");
+        Object.assign(col, { created: at("created0x10"), born: at("created0x30"), changed: at("lastrecordchange0x10"), accessed: at("lastaccess0x10") });
       },
       end: () => parse.end(),
     };
@@ -626,7 +711,9 @@ window.JEB_WORKER = function jebWorker() {
         const at = (n) => (columns.has(n) ? columns.get(n) : -1);
         c = { full: pick(columns, R.columns.path), folder: pick(columns, R.columns.folder), name: pick(columns, R.columns.name),
           size: pick(columns, R.columns.size), date: pick(columns, R.columns.date), dir: pick(columns, R.columns.isDir),
-          attr: at("attributes"), status: at("status"), mode: at("mode"), deleted: pick(columns, R.columns.deleted || []) };
+          attr: at("attributes"), status: at("status"), mode: at("mode"), deleted: pick(columns, R.columns.deleted || []),
+          created: pick(columns, R.columns.created || []), born: pick(columns, R.columns.born || []),
+          changed: pick(columns, R.columns.changed || []), accessed: pick(columns, R.columns.accessed || []) };
         parse = csvParser(delimiter, (row) => {
           const cell = (i) => (i >= 0 && i < row.length ? row[i] : "");
           let folder, name;
@@ -639,12 +726,17 @@ window.JEB_WORKER = function jebWorker() {
             folder = cleanPath(cell(c.folder));
             name = cell(c.name);
           }
-          if (!name || (!includeDeleted && ["true", "1", "yes"].includes(cell(c.deleted).toLowerCase()))) return;
+          if (!name) return;
+          const gone = ["true", "1", "yes"].includes(cell(c.deleted).toLowerCase());
           if (["true", "1", "yes"].includes(cell(c.dir).toLowerCase()) || cell(c.attr).includes("Directory") || cell(c.mode).startsWith("d")) {
-            folderIndex(folder ? folder + "\\" + name : name);
-          } else {
-            addFile(folder, name, toInt(cell(c.size)), when(cell(c.date)), cell(c.status));
+            if (includeDeleted || !gone) folderIndex(folder ? folder + "\\" + name : name);
+            return;
           }
+          const more = { created: when(cell(c.created)), changed: when(cell(c.changed)), born: when(cell(c.born)), gone, zero: false,
+            accessed: when(cell(c.accessed)) };
+          // A deleted file is not listed, but Investigate still looks at it.
+          if (gone && !includeDeleted) { if (A) spot(-1, folder, name, toInt(cell(c.size)), when(cell(c.date)), more); }
+          else addFile(folder, name, toInt(cell(c.size)), when(cell(c.date)), cell(c.status), more);
         });
       },
       end: () => { if (parse) parse.end(); },
@@ -857,6 +949,12 @@ window.JEB_WORKER = function jebWorker() {
     const baseEntry = new Numbers(Float64Array, -1), baseSeq = new Numbers(Uint16Array);
     const recSize = new Numbers(Float64Array, -1);
     const recTime = new Numbers(Float64Array, Infinity); // Unix seconds
+    // For Investigate: created, record changed and last opened, and when each name was written. 0 is unknown.
+    const recCreated = new Numbers(Uint32Array), recChanged = new Numbers(Uint32Array), recAccessed = new Numbers(Uint32Array);
+    const linkBorn = new Numbers(Uint32Array);
+    const whole = (b, o) => { const s = seconds(b, o); return s > 0 && s < 4294967296 ? s : 0; };
+    // No fraction of a second: the 64-bit time divides by ten million.
+    const noFraction = (b, o) => { const low = u32(b, o), high = u32(b, o + 4); return (low || high) && ((high % 1e7) * 4967296 + low) % 1e7 === 0; };
     const linkRec = new Numbers(Int32Array), linkParent = new Numbers(Float64Array);
     const linkParentSeq = new Numbers(Uint16Array), linkSpace = new Numbers(Uint8Array);
     const linkName = new Strings();
@@ -889,7 +987,7 @@ window.JEB_WORKER = function jebWorker() {
       }
       const flags = u16(b, 22);
       const used = Math.min(u32(b, 24), recordSize);
-      recFlags.set(number, 1 | (flags & 1 ? 2 : 0) | (flags & 2 ? 4 : 0));
+      recFlags.set(number, 1 | (flags & 1 ? 2 : 0) | (flags & 2 ? 4 : 0)); // 8 is added for a created time with no fraction
       recSeq.set(number, u16(b, 16));
       const base = u32(b, 32) + u16(b, 36) * 4294967296;
       if (base || u16(b, 38)) { baseEntry.set(number, base); baseSeq.set(number, u16(b, 38)); }
@@ -903,14 +1001,19 @@ window.JEB_WORKER = function jebWorker() {
         if (!nonResident) {
           const contentLen = u32(b, at + 16), c = at + u16(b, at + 20);
           if (c + contentLen > at + len) { damaged++; return; }
-          if (type === 0x10 && contentLen >= 16) recTime.set(number, seconds(b, c + 8));
-          else if (type === 0x30 && contentLen >= 66) {
+          if (type === 0x10 && contentLen >= 16) {
+            recTime.set(number, seconds(b, c + 8));
+            recCreated.set(number, whole(b, c));
+            if (noFraction(b, c)) recFlags.a[number] |= 8;
+            if (contentLen >= 32) { recChanged.set(number, whole(b, c + 16)); recAccessed.set(number, whole(b, c + 24)); }
+          } else if (type === 0x30 && contentLen >= 66) {
             const nameLen = b[c + 64];
             if (66 + nameLen * 2 > contentLen) { damaged++; return; }
             linkRec.push(number);
             linkParent.push(u32(b, c) + u16(b, c + 4) * 4294967296);
             linkParentSeq.push(u16(b, c + 6));
             linkSpace.push(b[c + 65]);
+            linkBorn.push(whole(b, c + 8));
             linkName.push(utf16.decode(b.subarray(c + 66, c + 66 + nameLen * 2)));
           } else if (type === 0x80 && !named) recSize.set(number, contentLen);
         } else if (type === 0x80 && !named && len >= 64) {
@@ -1004,7 +1107,8 @@ window.JEB_WORKER = function jebWorker() {
     const stamp = (s) => s === Infinity ? "" : new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
     for (let n = 0; n < records; n++) {
       if (first[n] < 0 || !(recFlags.get(n) & 1)) continue;
-      if (!(recFlags.get(n) & 2) && !includeDeleted) continue;
+      const gone = !(recFlags.get(n) & 2), listed = includeDeleted || !gone;
+      if (!listed && (!A || recFlags.get(n) & 4)) continue;
       let long = false;
       for (let i = first[n]; i >= 0; i = after[i]) if (linkSpace.a[i] !== 2) long = true;
       const isFolder = recFlags.get(n) & 4;
@@ -1018,7 +1122,11 @@ window.JEB_WORKER = function jebWorker() {
         const key = folder + "\\" + name;
         if (seen.has(key)) continue;
         seen.add(key);
-        addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "");
+        const more = { created: stampOf(recCreated.get(n)), changed: stampOf(recChanged.get(n)), born: stampOf(linkBorn.a[i]), gone,
+          zero: !!(recFlags.get(n) & 8), accessed: stampOf(recAccessed.get(n)) };
+        // A deleted file is not listed, but Investigate still looks at it.
+        if (listed) addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", more);
+        else spot(-1, folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), more);
       }
     }
     if (damaged) L.warnings.push(damaged.toLocaleString("en-GB") + " damaged records or attributes were skipped, so some files may be missing.");
@@ -1115,6 +1223,14 @@ window.JEB_WORKER = function jebWorker() {
     }
     const seqOf = new Int32Array(n);
     order.forEach((old, seq) => { seqOf[old] = seq; });
+    // A finding's folder, by its new number. A deleted file's folder may have been listed after it.
+    if (L.spots) {
+      for (const row of L.spots.values()) {
+        const f = row.f >= 0 ? row.f : L.byPath.get(row.folder);
+        row.seq = f === undefined ? -1 : seqOf[f];
+      }
+    }
+    L.hereOf = null;
 
     // As listings._drop_repeats: not for either kind of $MFT.
     const removed = new Uint8Array(files);
@@ -1147,7 +1263,7 @@ window.JEB_WORKER = function jebWorker() {
       own[at + 5] += L.size.a[f];
     }
 
-    Object.assign(L, { paths, info, parent, end, sorted, start: count, own, all: rollUp(own, parent), byPath: null, parents: null,
+    Object.assign(L, { format, paths, info, parent, end, sorted, start: count, own, all: rollUp(own, parent), byPath: null, parents: null,
       cache: null, cells: new Map(), ticks: new Map(), version: 0, on: new Uint8Array(n), has: new Uint8Array(n) });
     applyTicks();
     // As readers.PARTIAL.
@@ -1366,12 +1482,19 @@ window.JEB_WORKER = function jebWorker() {
 
   // Positions in L.sorted that pass the filters. Kept for paging.
   function matches(f) {
-    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc]);
+    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc, f.opened]);
     if (L.cache && L.cache.key === key) return L.cache.found;
     const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
     const q = f.q.toLowerCase();
     const inPath = q ? L.paths.map((p) => p.toLowerCase().includes(q)) : null;
     const found = new Int32Array(to - from), last = new Date().getUTCFullYear() + 1;
+    // Last opened between two days, as "2024-03-13..2024-03-14".
+    let openFrom = 0, openTo = 0;
+    if (f.opened) {
+      const [a, b = a] = f.opened.split("..");
+      if (!/^\d{4}-\d\d-\d\d$/.test(a) || !/^\d{4}-\d\d-\d\d$/.test(b)) throw new ListingError("Give the days as 2024-03-13..2024-03-14.");
+      openFrom = secondsOf(a); openTo = secondsOf(b) + 86400;
+    }
     let n = 0;
     for (let at = from; at < to; at++) {
       const i = L.sorted[at];
@@ -1381,6 +1504,7 @@ window.JEB_WORKER = function jebWorker() {
       if (f.category && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).category === f.category)) continue;
       if (f.form && (band(L.names.get(i), L.size.a[i]) || [""])[0] !== f.form) continue;
       if (f.year === "none" ? L.year.a[i] >= 1980 && L.year.a[i] <= last : f.year && L.year.a[i] !== Number(f.year)) continue;
+      if (f.opened && !(L.accessed.a[i] >= openFrom && L.accessed.a[i] < openTo)) continue;
       if (f.evidence === "name" && L.evidence.a[i] !== 1 && L.evidence.a[i] !== 3) continue;
       if (f.evidence === "folder" && L.evidence.a[i] !== 2) continue;
       if (f.filetype && (kindOf.get(splitExt(L.names.get(i))[1]) || "other") !== f.filetype) continue;
@@ -1406,7 +1530,8 @@ window.JEB_WORKER = function jebWorker() {
     const c = L.term ? { severity: L.severity.a[i], rule: L.rule.a[i], evidence: L.evidence.a[i], term: L.term.get(i), also: L.also.get(i) }
       : classify(L.info[seq], name, true);
     const info = c.rule ? ruleInfo(c.rule) : null;
-    return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i), status: R.statuses[L.status.a[i]],
+    return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i),
+      accessed: stampOf(L.accessed.a[i] || 0), status: R.statuses[L.status.a[i]],
       severity: c.severity, rule: info ? info.label : "", category: info ? info.category : "",
       contents: guess(name, L.size.a[i], info ? info.category : "", info ? info.label : ""),
       evidence: EVIDENCE[c.evidence], term: c.term, also: c.also };
@@ -1415,6 +1540,54 @@ window.JEB_WORKER = function jebWorker() {
   function files({ filters, offset, limit }) {
     const found = matches(filters);
     return { files: Array.from(found.subarray(offset, offset + limit), fileRow), has_more: offset + limit < found.length, total: found.length };
+  }
+
+  // ---------------------------------------------------------------- Investigate
+
+  // As artefacts.Spotter.findings and listings.findings.
+  function findings() {
+    if (!L.spots || !A) return { ready: false, why: "An offline copy holds the triage results only. Open the original listing to use Investigate." };
+    if (!L.found) {
+      const byRule = new Map();
+      for (const row of L.spots.values()) { if (!byRule.has(row.rule)) byRule.set(row.rule, []); byRule.get(row.rule).push(row); }
+      const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+      const found = [];
+      for (const i of [...byRule.keys()].sort((a, b) => a - b)) {
+        const rule = A.rules[i];
+        const rows = byRule.get(i).map((r) => [r, r.folder.toLowerCase(), r.name.toLowerCase()])
+          .sort((a, b) => order(b[0].at, a[0].at) || order(a[1], b[1]) || order(a[2], b[2]) || a[0].gone - b[0].gone).map((x) => x[0]);
+        const dated = rows.map((r) => r.at).filter((t) => t);
+        for (const r of rule.many ? rows.slice(0, 1) : rows.slice(0, R.artefacts.cap)) {
+          found.push({ id: found.length + 1, rule: rule.id, folder: r.folder, name: r.name, size: r.size, created: r.created, modified: r.modified,
+            changed: r.changed, born: r.born, accessed: r.accessed, gone: r.gone, flags: r.flags, when: r.at,
+            files: rule.many ? rows.length : 1, first: rule.many && dated.length ? dated.reduce((a, b) => (b < a ? b : a)) : "", folder_seq: r.seq });
+        }
+      }
+      // Files last changed on each day, and High and Medium files last opened on each day.
+      const days = new Map(), opened = new Map();
+      for (let at = 0; at < L.sorted.length; at++) {
+        const i = L.sorted[at], day = L.modified.get(i).slice(0, 10);
+        if (/^\d{4}-\d\d-\d\d$/.test(day)) days.set(day, (days.get(day) || 0) + 1);
+        if (L.severity.a[i] >= 2 && L.accessed.a[i]) {
+          const when = stampOf(L.accessed.a[i]).slice(0, 10);
+          opened.set(when, (opened.get(when) || 0) + 1);
+        }
+      }
+      const sorted = (map) => [...map].sort((a, b) => order(a[0], b[0]));
+      const shown = ["id", "question", "title", "shows", "cannot", "next", "weight", "clock", "many", "times", "system", "expect"];
+      L.found = { findings: found, days: sorted(days), opened: sorted(opened),
+        totals: Object.fromEntries([...L.spotTotals].sort((a, b) => a[0] - b[0]).map(([i, n]) => [A.rules[i].id, n])),
+        catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: R.artefacts.rules.map((r) => Object.fromEntries(shown.map((k) => [k, r[k]]))) } };
+    }
+    const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", chainsaw: "Chainsaw $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths" };
+    return { ready: true, format: names[L.format], utc: ["raw", "mft", "chainsaw"].includes(L.format), partial: L.format === "chainsaw",
+      examined: L.examined, gone: L.goneSeen, ...L.found, checked: Object.fromEntries(L.checked) };
+  }
+
+  // Kept for as long as the page is open.
+  function check({ rule, on }) {
+    if (on) L.checked.set(rule, new Date().toISOString().slice(0, 19) + "Z"); else L.checked.delete(rule);
+    return { checked: Object.fromEntries(L.checked) };
   }
 
   // The same guard as the Python export: Excel must not run a name as a formula.
@@ -1461,7 +1634,7 @@ window.JEB_WORKER = function jebWorker() {
     return new Blob(parts, { type: "text/csv;charset=utf-8" });
   }
 
-  const operations = { folders, map, cells, hot, files, csv, tick, pack };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check };
 
   self.onmessage = async ({ data }) => {
     try {

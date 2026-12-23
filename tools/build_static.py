@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "docs" / "patterns.js"
 sys.path.insert(0, str(ROOT))
 
-from backend import contents, listings, names, pii, readers, regions  # noqa: E402
+from backend import artefacts, contents, listings, names, pii, readers, regions  # noqa: E402
 
 # Python's Unicode classes written out for a JavaScript "u" regex.
 _LETTER = r"[\p{L}\p{Nl}\p{No}]"          # Python [^\W\d_]
@@ -96,6 +96,7 @@ def rules() -> dict:
         "fileKinds": {key: sorted(exts) for key, (_, exts) in pii.FILE_KINDS.items()},
         # What a file likely holds, from its type and size.
         "contents": contents.table(),
+        "artefacts": artefacts.table(),
         "firstNames": sorted(names.FIRST_NAMES),
         "notSurnames": sorted(names._NOT_SURNAMES),
         "detectors": detectors(names.DETECTORS),
@@ -125,6 +126,8 @@ def rules() -> dict:
             "name": readers._NAME_COLUMNS, "size": readers._SIZE_COLUMNS,
             "date": readers._DATE_COLUMNS, "isDir": readers._ISDIR_COLUMNS,
             "deleted": readers._DELETED_COLUMNS, "chainsaw": readers._CHAINSAW_COLUMNS,
+            "created": readers._CREATED_COLUMNS, "born": readers._BORN_COLUMNS,
+            "changed": readers._CHANGED_COLUMNS, "accessed": readers._ACCESSED_COLUMNS,
             "mft": readers._MFT_COLUMNS,
         },
         "severities": {str(k): v for k, v in listings.SEVERITIES.items()},
