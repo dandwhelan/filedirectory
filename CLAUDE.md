@@ -176,7 +176,8 @@ Frontend (`frontend/src/`):
 - The Help menu, the written guide and the tour are in `web/explorer.js`
   (`guide`, `startTour`), so every version and every offline copy gets them. A
   tour step names the part of the page it rings; a step whose part is not on
-  screen is left out. The tour is offered once per browser, remembered under the
+  screen is left out. The tour opens both side panels and puts them back after;
+  on a phone the folders only stay open for steps marked `side`. The tour is offered once per browser, remembered under the
   `trawl-tour-offered` localStorage key.
 - An offline copy's lines are written by `listings.package_lines` and by `pack`
   in `docs/worker.js`, and read by `packReader` there. Change all three

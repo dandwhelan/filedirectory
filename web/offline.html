@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-coD2bV84Dw6hTWX6y/w9MIeq8KOmUGI914SnC8vsSfI=' 'sha256-x7BF7jdN9eNWhG1SR8oZi3LMWo7tSr6iJMkKiEzeoT4=' 'sha256-n3ffJ62UQ7EgoxbrDgcqXeYdL23er+Yze+2HsNAVNEE=' 'sha256-/4IRsXU9FhtCy9NyKTZDek1ETn+WXQao+oL1vYTiIa0=' 'sha256-lsH5UYvuhlXwYiv/wtqeAwsXZlQZz2zae3VJkeblVFw='; style-src 'sha256-1LBgzramiv7kASDkRg6LCPs8OvgpWNHQePuTX6JjqJw='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-coD2bV84Dw6hTWX6y/w9MIeq8KOmUGI914SnC8vsSfI=' 'sha256-2gAALzQ8kgTfw0U1sZlUWFjenUX4ZQU2pad0VlR35jA=' 'sha256-n3ffJ62UQ7EgoxbrDgcqXeYdL23er+Yze+2HsNAVNEE=' 'sha256-/4IRsXU9FhtCy9NyKTZDek1ETn+WXQao+oL1vYTiIa0=' 'sha256-lsH5UYvuhlXwYiv/wtqeAwsXZlQZz2zae3VJkeblVFw='; style-src 'sha256-1LBgzramiv7kASDkRg6LCPs8OvgpWNHQePuTX6JjqJw='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1518,13 +1518,16 @@ window.Explorer = (() => {
       if (endTour) endTour();
       markOffered();
       if (offer) { offer.remove(); offer = null; }
-      const before = { ...panes }; // both side panels are shown for the tour, then put back
+      // Both side panels are shown for the tour, then put back. On a phone the
+      // folders cover the list, so they are only open for the steps about them.
+      const before = { ...panes }, wasOpen = app.classList.contains("side-open");
+      const showSide = (open) => { app.classList.toggle("side-open", open); paintPanes(); };
       panes.side = panes.details = true;
-      paintPanes();
+      showSide(true);
       const seen = (node) => node && node.getClientRects().length > 0;
       const steps = [
-        { part: () => quick, title: "Start here", text: "Click High sensitivity files to see every one in a single list. Folders to check first ranks the folders that hold the most." },
-        { part: () => tree, title: "Folders", text: "Click a folder\u2019s name to open it. The red number is how many highly sensitive files are inside. Untick a folder to leave it out of the totals, charts and downloads." },
+        { part: () => quick, side: true, title: "Start here", text: "Click High sensitivity files to see every one in a single list. Folders to check first ranks the folders that hold the most." },
+        { part: () => tree, side: true, title: "Folders", text: "Click a folder\u2019s name to open it. The red number is how many highly sensitive files are inside. Untick a folder to leave it out of the totals, charts and downloads." },
         { part: () => main, list: true, title: "What is in this folder", text: "Folders and files, most sensitive first. Click a row to see it in the Details panel. Click Open to go inside." },
         { part: () => views, list: true, title: "Other ways to look", text: "The same folder as tiles or charts. Bubbles and Blocks show where the files are, Years shows when they were last changed, and Types lists what the names suggest." },
         { part: () => details, list: true, title: "Details", text: "The folder or file you picked. Click a colour in the bar, a type, or a row under \u201CHow likely each type is here\u201D to list the files behind it." },
@@ -1534,6 +1537,14 @@ window.Explorer = (() => {
         { part: () => help, title: "That is the tour", text: "Run it again from Help at any time. \u201CHow it works\u201D there has the same in writing." },
       ].filter((s) => seen(s.part()));
       if (!steps.length) return;
+      // The part of a node that can be seen: a long folder tree is cut off by its pane.
+      const onShow = (node) => {
+        const r = node.getBoundingClientRect(), box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        const cut = (by) => { box.left = Math.max(box.left, by.left); box.top = Math.max(box.top, by.top); box.right = Math.min(box.right, by.right); box.bottom = Math.min(box.bottom, by.bottom); };
+        for (let p = node.parentElement; p; p = p.parentElement) if (getComputedStyle(p).overflow !== "visible") cut(p.getBoundingClientRect());
+        cut({ left: 0, top: 0, right: innerWidth, bottom: innerHeight });
+        return box.right > box.left && box.bottom > box.top ? box : r;
+      };
       let n = -1;
       const ring = el("div", { className: "tour-ring", ariaHidden: "true" });
       const count = el("small"), title = el("h3"), text = el("p");
@@ -1547,8 +1558,8 @@ window.Explorer = (() => {
         if (!app.isConnected) return end();
         const part = steps[n].part();
         if (!seen(part)) return;
-        const r = part.getBoundingClientRect(), c = card.getBoundingClientRect(), gap = 14;
-        Object.assign(ring.style, { left: r.left - 4 + "px", top: r.top - 4 + "px", width: r.width + 8 + "px", height: r.height + 8 + "px" });
+        const r = onShow(part), c = card.getBoundingClientRect(), gap = 14;
+        Object.assign(ring.style, { left: r.left - 4 + "px", top: r.top - 4 + "px", width: r.right - r.left + 8 + "px", height: r.bottom - r.top + 8 + "px" });
         let x = r.left, y = r.top;
         if (innerWidth - r.right >= c.width + gap + 8) x = r.right + gap;
         else if (r.left >= c.width + gap + 8) x = r.left - gap - c.width;
@@ -1566,6 +1577,7 @@ window.Explorer = (() => {
         if (step.list && at().place !== "folder") { view = "list"; await go({ place: "folder", folder: at().folder }); }
         else if (step.list && view !== "list") { view = "list"; paintViews(); await guard(paintMain)(); }
         if (!endTour) return;
+        showSide(!!step.side);
         count.textContent = `${n + 1} of ${steps.length}`;
         title.textContent = step.title;
         text.textContent = step.text;
@@ -1590,7 +1602,7 @@ window.Explorer = (() => {
         ring.remove();
         card.remove();
         Object.assign(panes, before);
-        paintPanes();
+        showSide(wasOpen);
         if (app.isConnected) help.querySelector("summary").focus({ preventScroll: true });
       }
       endTour = end;
