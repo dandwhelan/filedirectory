@@ -145,6 +145,7 @@ Frontend (`frontend/src/`):
 | `POST` | `/api/pii-patterns/reset` | Reset to builtins |
 | `GET`  | `/api/regions` | Countries, whether each is on, rule counts |
 | `PUT`  | `/api/regions` | Set the countries that are on (`{enabled: [codes]}`) |
+| `GET`  | `/api/label-index` | Every enabled rule and detector with its category, level and country |
 | `GET`  | `/api/scoring` | Scoring weights in use and the defaults |
 | `PUT`  | `/api/scoring` | Set the scoring weights |
 | `POST` | `/api/pii-rescan` | Recompute PII for all imports |
@@ -165,8 +166,9 @@ Frontend (`frontend/src/`):
 - A new country: add it to `REGIONS` and `PACKS` in `backend/regions.py` with
   labels that start with the country's name, then run `tools/build_static.py`.
   A new ID-number detector also needs an entry in `_DETECTOR_KINDS` and the
-  `regex` table in `tools/build_static.py`. Keep packs off by default: short
-  national codes are ordinary words in other countries.
+  `regex` table in `tools/build_static.py`, and a line in `names.NOTES`. Keep
+  packs off by default (`DEFAULT_REGIONS` is the UK only): short national codes
+  are ordinary words in other countries.
 - Likelihood per category is `pii.likelihood`. `listings.cells` returns it for a
   folder as `likely`, and `cells` in `docs/worker.js` does the same sum, so
   change both. A file counts once, under its main rule.
@@ -179,6 +181,10 @@ Frontend (`frontend/src/`):
   screen is left out. The tour opens both side panels and puts them back after;
   on a phone the folders only stay open for steps marked `side`. The tour is offered once per browser, remembered under the
   `trawl-tour-offered` localStorage key.
+- "What counts as High, Medium and Low" in the Help menu is `labelIndex` in
+  `web/explorer.js`. Each version gives it `source.index()`: the website from
+  `docs/patterns.js`, the server from `/api/label-index`, and an offline copy
+  from a built-in list (`listings.label_index`) that the build puts in the page.
 - An offline copy's lines are written by `listings.package_lines` and by `pack`
   in `docs/worker.js`, and read by `packReader` there. Change all three
   together, and raise the `trawl` number in the header if an old copy could no

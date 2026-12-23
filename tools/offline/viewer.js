@@ -92,6 +92,11 @@
       // Unticking here changes this view only. The file itself never changes.
       tick: (f, on) => tick(f.seq, on),
       tickAll: (on) => tick(0, on),
+      index: () => {
+        const { rows, countries } = window.JEB_RULES.index;
+        return { rows, countries, on: countries.filter(([, name]) => from.countries.includes(name)).map(([code]) => code),
+          note: "This is the standard list. Terms added or changed by whoever made this copy are not shown." };
+      },
     };
     if (from.reviews.length) source.log = async () => ({ reviews: from.reviews });
     document.title = (from.name ? from.name + " \u00b7 " : "") + "Trawl offline copy";

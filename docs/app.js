@@ -127,6 +127,7 @@
     ticked: () => custom,
     tick: (f, on) => tick(f.seq, on),
     tickAll: (on) => tick(0, on),
+    index: () => ({ rows: [...RULES.patterns, ...RULES.detectors, ...RULES.folderDetectors], countries: RULES.regions, on: countries }),
   };
 
   function browse(s) {

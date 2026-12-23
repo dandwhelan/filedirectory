@@ -347,6 +347,7 @@ Files that do not match this schema are rejected with a descriptive error messag
 | `POST`   | `/api/pii-patterns/reset` | Reset patterns to builtin defaults       |
 | `GET`    | `/api/regions`        | Countries, whether each is on, and its rule count |
 | `PUT`    | `/api/regions`        | Set the countries that are on (`{"enabled": ["GB", "DE"]}`) |
+| `GET`    | `/api/label-index`    | Every rule that is on, with its section, level and country |
 | `GET`    | `/api/scoring`        | Scoring weights in use, and the defaults     |
 | `PUT`    | `/api/scoring`        | Set the scoring weights                      |
 | `GET`    | `/api/export/<id>/explain` | Score breakdown and likelihood per type of record |
@@ -383,8 +384,12 @@ spelt out: `Kuendigung` matches `Kündigung`.
 
 General English terms (payslip, grievance, bank statement) are always on. Terms
 that belong to one country are grouped into a pack, and a pack only takes part
-while its country is ticked in **Settings → Countries**. The United Kingdom and
-the United States are ticked to begin with.
+while its country is ticked in **Settings → Countries**. Only the United Kingdom
+is ticked to begin with. A choice you have already saved is kept.
+
+**Help → What counts as High, Medium and Low** lists every section, its level
+and the words looked for, for all twelve countries. It can be narrowed to one
+country or searched for a word.
 
 ![Settings page with the Countries and Scoring cards](screenshots/settings-countries.png)
 

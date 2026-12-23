@@ -29,8 +29,8 @@ REGIONS: tuple[tuple[str, str, str], ...] = (
 )
 CODES = frozenset(code for code, _, _ in REGIONS)
 
-# What an install matched before packs existed, so an upgrade changes nothing.
-DEFAULT_REGIONS: tuple[str, ...] = ("GB", "US")
+# On until someone chooses. A saved choice in Settings always wins.
+DEFAULT_REGIONS: tuple[str, ...] = ("GB",)
 
 # Rules in pii.UK_PATTERNS that only make sense in the UK. The rest of that
 # list is general English (payslip, salary, grievance) and stays always on.

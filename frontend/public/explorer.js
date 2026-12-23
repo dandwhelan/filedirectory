@@ -110,7 +110,8 @@ window.Explorer = (() => {
     edge.onpointermove = (e) => { if (edge.hasPointerCapture(e.pointerId)) app.style.setProperty("--side-width", Math.max(230, Math.min(innerWidth * 0.55, e.clientX - app.querySelector(".panes").getBoundingClientRect().left)) + "px"); };
     const help = menu("Help", "help", [
       ["Take the tour", () => startTour(), "A click-through of each part of this page"],
-      ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"]]);
+      ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
+      source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null]);
     const app = el("div", { className: "explorer" },
       el("header", { className: "titlebar" }, ...left, el("span", { className: "gap" }), help, ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
@@ -188,7 +189,7 @@ window.Explorer = (() => {
         if (last) b.setAttribute("aria-current", "page");
         return el("span", {}, i ? icon("chevron") : "", b);
       });
-      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works" }[place])));
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low" }[place])));
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
@@ -325,6 +326,7 @@ window.Explorer = (() => {
       if (now.place === "hot") return hot(mine);
       if (now.place === "log") return log(mine);
       if (now.place === "guide") return guide();
+      if (now.place === "index") return labelIndex(mine);
       const box = el("div", { className: "view " + view }), parts = [box], f = here.folder;
       if (f.state === "off") parts.unshift(el("p", { className: "notice" }, "This folder is left out of the totals. ", el("button", { type: "button", onclick: guard(async () => { await source.tick(f, true); await ticksChanged(); }) }, "Put it back")));
       if (view === "list" || view === "tiles") {
@@ -579,11 +581,76 @@ window.Explorer = (() => {
         el("p", {}, el("button", { type: "button", className: "main-button", onclick: () => startTour() }, "Take the tour")),
         el("h3", {}, "What the labels mean"),
         el("dl", {}, ...LABELS.flatMap(([s, about]) => [el("dt", {}, pill(s)), el("dd", {}, about)])),
+        source.index ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => openIndex() }, "See what counts as High, Medium and Low")) : "",
         el("h3", {}, "How to use it"),
         el("ol", {}, ...steps.filter(Boolean).map(([lead, rest]) => el("li", {}, el("b", {}, lead), " " + rest))),
         el("h3", {}, "How a file gets its label"),
         el("p", {}, "Each rule is a list of words for one type of record. A file takes the most sensitive rule that matches a whole word in its own name or in a folder above it, and the details pane says which word that was."),
         el("p", {}, "The likelihood figures are for a folder. They go up with the number of files and the number of different rules that point to the same group of records, such as Government ID.")));
+    }
+
+    // What counts as High, Medium and Low: every rule, by section and level.
+    const openIndex = () => go({ place: "index", folder: at().folder });
+    const plain = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    async function labelIndex(mine) {
+      const { rows, countries, on, note } = await source.index();
+      if (mine !== turn) return;
+      const now = at(), names = new Map(countries), order = ["", ...names.keys()];
+      const state = (code) => names.get(code) + (on.includes(code) ? "" : " (off)");
+      // "Germany: payslips and tax" reads as "Payslips and tax" beside a tag that says Germany.
+      const title = (r) => {
+        const start = names.get(r.region) + ": ";
+        return r.label.startsWith(start) ? r.label.charAt(start.length).toUpperCase() + r.label.slice(start.length + 1) : r.label;
+      };
+      const words = (r) => {
+        const no = r.keywords.filter((k) => k.startsWith("-")).map((k) => k.slice(1));
+        return r.keywords.filter((k) => !k.startsWith("-")).join(", ") + (no.length ? ". But not: " + no.join(", ") : "");
+      };
+      const all = rows.map((r) => ({ ...r, about: r.note || words(r) }))
+        .map((r) => ({ ...r, text: plain([r.label, r.category, names.get(r.region) || "", r.about].join(" ")) }))
+        .sort((a, b) => order.indexOf(a.region) - order.indexOf(b.region) || a.label.localeCompare(b.label));
+      const country = el("select", {}, el("option", { value: "" }, "All countries"), el("option", { value: "general" }, "General terms only"),
+        ...countries.map(([code]) => el("option", { value: code }, state(code))));
+      const box = el("input", { type: "search", spellcheck: false, autocomplete: "off", placeholder: "Such as payslip" });
+      const list = el("div", { className: "sections" }), found = el("p", { className: "small", role: "status" });
+      const flip = el("button", { type: "button", className: "link", onclick: () => {
+        const show = [...list.children].some((d) => !d.open);
+        for (const d of list.children) d.open = show;
+      } });
+      const relabel = () => { flip.textContent = [...list.children].some((d) => !d.open) ? "Open every section" : "Close every section"; };
+      const paint = () => {
+        const want = plain(box.value.trim()), open = new Set([...list.children].filter((d) => d.open).map((d) => d.dataset.section));
+        const shown = all.filter((r) => (!country.value || !r.region || r.region === country.value) && r.text.includes(want));
+        const sections = [...new Set(shown.map((r) => r.category))]
+          .map((name) => [name, shown.filter((r) => r.category === name)])
+          .map(([name, own]) => [name, own, [3, 2, 1].filter((s) => own.some((r) => r.severity === s))])
+          .sort((a, b) => b[2][0] - a[2][0] || a[0].localeCompare(b[0]));
+        list.replaceChildren(...sections.map(([name, own, levels]) => {
+          const d = el("details", { open: Boolean(want) || open.has(name), ontoggle: relabel },
+            el("summary", {}, icon("chevron"), el("b", {}, name), el("span", {}, ...levels.map(pill))),
+            ...levels.map((s) => el("div", { className: "level" }, pill(s), el("ul", {}, ...own.filter((r) => r.severity === s).map((r) =>
+              el("li", {}, el("b", {}, title(r)), r.region ? el("span", { className: on.includes(r.region) ? "place" : "place off" }, state(r.region)) : "", el("p", {}, r.about)))))));
+          d.dataset.section = name;
+          return d;
+        }));
+        flip.hidden = !sections.length;
+        relabel();
+        found.textContent = sections.length ? `${plural(sections.length, "section")}, ${plural(shown.length, "type")} of record.` : "Nothing in the list matches that.";
+      };
+      // Kept with the page's place in the history, so Back returns to the same view.
+      country.value = now.country || "";
+      box.value = now.words || "";
+      country.onchange = () => { now.country = country.value; paint(); };
+      box.oninput = () => { now.words = box.value; paint(); };
+      paint();
+      const onNow = on.map((code) => names.get(code)).filter(Boolean);
+      main.replaceChildren(el("div", { className: "guide index" },
+        el("div", { className: "results-top" }, el("h2", {}, "What counts as High, Medium and Low"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Close")),
+        el("p", {}, "A file gets its label from the words in its name or in the folders above it. If more than one fits, the most sensitive one wins."),
+        el("p", {}, "General terms are always on. A country\u2019s own terms only count when that country is switched on. On now: ", el("b", {}, onNow.length ? onNow.join(", ") : "none"), "."),
+        note ? el("p", { className: "small" }, note) : "",
+        el("div", { className: "filters" }, el("label", {}, "Country", country), el("label", {}, "Find a word", box)),
+        el("div", { className: "index-top" }, found, flip), list));
     }
 
     // ------------------------------------------------------------- the tour

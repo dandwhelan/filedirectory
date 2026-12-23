@@ -35,6 +35,20 @@ class StaticPatternsTest(unittest.TestCase):
         # Nothing in the page points anywhere else.
         self.assertIsNone(re.search(r"<(link|img|iframe|script\s[^>]*src)\b", page, re.I))
 
+    def test_every_version_has_the_same_index(self):
+        sys.path.insert(0, str(ROOT))
+        from backend import listings, pii
+        index = listings.label_index(pii.BUILTIN_PATTERNS)
+        self.assertEqual({row["severity"] for row in index}, {1, 2, 3})
+        self.assertTrue(all(row.get("note") or row["keywords"] for row in index))
+        # The offline page carries it whole. The website puts it together from its rules.
+        page = (ROOT / "web" / "offline.html").read_text(encoding="utf-8")
+        line = next(x for x in page.splitlines() if x.startswith('"index": '))
+        self.assertEqual(json.loads(line[9:])["rows"], index)
+        rules = dict(re.findall(r'^"(\w+)": (.*?),?$', (ROOT / "docs" / "patterns.js").read_text(encoding="utf-8"), re.M))
+        site = [row for key in ("patterns", "detectors", "folderDetectors") for row in json.loads(rules[key])]
+        self.assertEqual([{k: row[k] for k in row if k in ("label", "category", "severity", "region", "keywords", "note")} for row in site], index)
+
     def test_website_copy_of_the_offline_page_matches(self):
         page = (ROOT / "web" / "offline.html").read_text(encoding="utf-8")
         text = (ROOT / "docs" / "offline.js").read_text(encoding="utf-8")

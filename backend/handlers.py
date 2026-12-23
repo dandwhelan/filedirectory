@@ -127,6 +127,8 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
             return self._handle_list_patterns()
         if parsed.path == "/api/regions":
             return self._handle_get_regions()
+        if parsed.path == "/api/label-index":
+            return self._handle_label_index()
         if parsed.path == "/api/scoring":
             return self._handle_get_scoring()
         if parsed.path == "/api/updates/check":
@@ -1210,6 +1212,16 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
         try:
             pii_mod.set_regions(conn, enabled)
             self._json_response({"regions": pii_mod.list_regions(conn)})
+        finally:
+            conn.close()
+
+    def _handle_label_index(self):
+        conn = get_db()
+        try:
+            patterns = [p for p in pii_mod.list_patterns(conn) if p["enabled"]]
+            self._json_response({"rows": listings_mod.label_index(patterns),
+                                 "countries": [list(r) for r in pii_mod.regions.REGIONS],
+                                 "on": pii_mod.get_regions(conn)})
         finally:
             conn.close()
 

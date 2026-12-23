@@ -78,7 +78,8 @@ def detectors(table: tuple) -> list[dict]:
         if check(sample) != expected:
             raise SystemExit(f"Detector '{label}' has changed: update build_static.py and docs/worker.js.")
         out.append({"kind": kind, "label": label, "category": category,
-                    "severity": severity, "score": score, "term": expected, "region": region})
+                    "severity": severity, "score": score, "term": expected, "region": region,
+                    "note": names.NOTES[label]})
     return out
 
 
@@ -140,7 +141,8 @@ def render(table: dict | None = None) -> str:
 
 OFFLINE = ROOT / "tools" / "offline"
 # What worker.js needs to start. An offline copy brings its own rules, already
-# applied, so the keyword lists and name lists stay out of it.
+# applied, so the keyword lists and name lists stay out of it. "index" is only
+# for the Help menu: the built-in rules with their levels.
 _KEPT_RULES = ("regex", "fileKinds", "severities", "statuses", "statusWords")
 _EMPTY_RULES = {"patterns": [], "detectors": [], "folderDetectors": [], "extensions": [], "firstNames": [],
                 "notSurnames": [], "columns": {}, "regions": [], "defaultRegions": []}
@@ -162,7 +164,8 @@ def offline_page() -> str:
     scripts = [
         (web / "visuals.js").read_text(encoding="utf-8"),
         (web / "explorer.js").read_text(encoding="utf-8"),
-        render({**{k: full[k] for k in _KEPT_RULES}, **_EMPTY_RULES}),
+        render({**{k: full[k] for k in _KEPT_RULES}, **_EMPTY_RULES,
+                "index": {"rows": listings.label_index(pii.BUILTIN_PATTERNS), "countries": full["regions"]}}),
         (ROOT / "docs" / "worker.js").read_text(encoding="utf-8"),
         (OFFLINE / "viewer.js").read_text(encoding="utf-8"),
     ]

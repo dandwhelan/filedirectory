@@ -83,7 +83,8 @@ class SettingsTests(_PiiTestBase):
         return {p["label"] for p in pii.load_patterns(self.conn)}
 
     def test_default_countries_and_switching(self):
-        self.assertEqual(pii.get_regions(self.conn), ["GB", "US"])
+        self.assertEqual(pii.get_regions(self.conn), ["GB"])
+        self.assertNotIn("United States: tax forms", self.labels())
         self.assertEqual(self.labels(), {p["label"] for p in pii.default_patterns()})
         self.assertNotIn("Germany: payslips and tax", self.labels())
 
@@ -101,6 +102,8 @@ class SettingsTests(_PiiTestBase):
     def test_us_terms_need_the_us(self):
         def hit(name):
             return [s["pattern_label"] for s in pii.compute_pii([_node(name)], pii.load_patterns(self.conn))[0]]
+        self.assertEqual(hit("W-2 2023.pdf"), [])  # off until the US is ticked
+        pii.set_regions(self.conn, ["GB", "US"])
         self.assertEqual(hit("W-2 2023.pdf"), ["United States: tax forms"])
         self.assertEqual(hit("ssn card.pdf"), ["United States: Social Security and tax IDs"])
         pii.set_regions(self.conn, ["GB"])

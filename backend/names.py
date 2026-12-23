@@ -108,6 +108,23 @@ FOLDER_DETECTORS = (
 )
 
 
+# What each detector looks for, in the words the Help index uses.
+NOTES = {
+    "NI number in file name": "A National Insurance number, such as AB123456C.",
+    "Email address in file name": "An email address, such as a@example.org.",
+    "Person's name in file name": "A common first name followed by a surname, such as Jane Example.",
+    "Vehicle registration in file name": "A number plate, such as AB12 CDE.",
+    "US Social Security number in file name": "A Social Security number, such as 123-45-6789.",
+    "Indian PAN in file name": "A PAN, such as ABCPE1234F.",
+    "Brazilian CPF in file name": "A CPF number, such as 123.456.789-09.",
+    "Spanish NIE in file name": "An NIE number, such as X1234567L.",
+    "Italian codice fiscale in file name": "A codice fiscale, such as RSSMRA85T10A562S.",
+    "German social insurance number in file name": "A Sozialversicherungsnummer, such as 12150385A123.",
+    "Folder named after a person": "A folder called by someone's first name and surname, such as Jane Example.",
+    "Folder named after a vehicle": "A folder called by a number plate, such as AB12 CDE.",
+}
+
+
 def for_regions(table: tuple, on: object = None) -> tuple:
     """The detectors to run: the general ones and those of the countries in ``on``.
 

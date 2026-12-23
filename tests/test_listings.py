@@ -463,6 +463,24 @@ class HttpTests(_PiiTestBase):
         self.assertEqual(self.request("GET", "/api/listing/999/summary", Cookie=cookie)[0].status, 404)
         self.assertEqual(self.request("GET", f"/api/listing/{lid}/files?limit=x", Cookie=cookie)[0].status, 400)
 
+    def test_label_index(self):
+        self.assertEqual(self.request("GET", "/api/label-index")[0].status, 401)
+        cookie = self.request("GET", "/review.html?token=k3y")[0].getheader("Set-Cookie").split(";")[0]
+        own = {"label": "My own term", "category": "Mine", "severity": "low", "score": 1, "keywords": ["zz"], "region": ""}
+        conn = get_db()
+        pii.create_pattern(conn, pii.validate_pattern_input(own)[0])
+        conn.execute("UPDATE pii_patterns SET enabled = 0 WHERE label = 'NDA / confidentiality'")
+        conn.commit()
+        conn.close()  # before the folder goes: Windows will not delete an open file
+        r, data = self.request("GET", "/api/label-index", Cookie=cookie)
+        data = json.loads(data)
+        rows = {row["label"]: row for row in data["rows"]}
+        self.assertEqual((r.status, data["on"], len(data["countries"])), (200, ["GB"], len(pii.regions.REGIONS)))
+        self.assertEqual(rows["My own term"], {"label": "My own term", "category": "Mine", "severity": 1, "region": "", "keywords": ["zz"]})
+        self.assertNotIn("NDA / confidentiality", rows)  # switched off, so it labels nothing
+        self.assertEqual((rows["UK payroll forms"]["severity"], rows["UK payroll forms"]["region"]), (3, "GB"))
+        self.assertEqual({row["region"] for row in data["rows"]}, {"", *pii.regions.CODES})
+
     def test_offline_copy_download(self):
         cookie = self.request("GET", "/review.html?token=k3y")[0].getheader("Set-Cookie").split(";")[0]
         lid = json.loads(self.request("POST", "/api/listings?name=Up&file=m.csv", MFT.encode(), Cookie=cookie)[1])["id"]

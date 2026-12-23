@@ -58,6 +58,7 @@ function sourceFor(names, copied) {
       return data;
     },
     log: () => call(url("reviews")),
+    index: async () => ({ ...await call("/api/label-index"), note: "These are the search terms as they are set now. After a change, use Re-apply search terms in the More menu to update this listing." }),
     review: (o) => post("review", o),
     ticked: () => Object.keys(ticks).length > 0,
     tick: (f, on) => save(() => {

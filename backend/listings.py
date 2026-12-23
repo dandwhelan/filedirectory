@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
 from . import config, pii, regions
-from .names import DETECTORS, FOLDER_DETECTORS, for_regions
+from .names import DETECTORS, FOLDER_DETECTORS, NOTES, for_regions
 from .readers import FORMATS, ListingError, clean_path, read_listing
 
 # Status of each file, as shown by other evidence. 0 means nothing ties the
@@ -117,6 +117,14 @@ class Classifier:
         found.sort(key=lambda x: (x[0], x[1], x[2], x[3]), reverse=True)
         severity, _, _, rule, category, evidence, term = found[0]
         return severity, rule, category, evidence, term, "; ".join(f[3] for f in found[1:])
+
+
+def label_index(patterns: list[dict]) -> list[dict]:
+    """Every rule and detector with its group and level, for the index in the Help menu."""
+    rows = [{"label": p["label"], "category": p["category"], "severity": _SEVERITY_NUMBER.get(p["severity"], 1),
+             "region": p["region"], "keywords": p["keywords"]} for p in patterns]
+    return rows + [{"label": label, "category": category, "severity": severity, "region": region, "note": NOTES[label]}
+                   for label, category, severity, _, _, region in DETECTORS + FOLDER_DETECTORS]
 
 
 # ---------------------------------------------------------------------------
