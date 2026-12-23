@@ -51,23 +51,28 @@
     say(message);
   }
 
-  // ``start`` is "investigate" for the demo of a break-in, which opens there.
-  let startAt = "";
-  function load(file, start = "") {
+  // ``given`` is one listing, or the files of a collection as { file, path }. ``start`` is "investigate" for a
+  // made-up break-in, which opens there, and ``story`` is the one it is.
+  let startAt = "", told = null, opened = [];
+  function load(given, start = "", story = null) {
+    const files = Array.isArray(given) ? given : [{ file: given, path: given.name }];
+    if (!files.length) return;
     stop("");
+    opened = files;
     startAt = start;
+    told = story;
     worker = startWorker();
     screen("working");
     scrollTo(0, 0);
     $("announce").textContent = "";
     $("progress").value = 0;
     $("progress-text").textContent = "Opening";
-    $("working-name").textContent = file.name;
+    $("working-name").textContent = files[0].file.name + (files.length > 1 ? ` and ${num(files.length - 1)} more` : "");
     custom = false;
     // Rules and detectors that belong to a country only run when it is ticked.
     const on = new Set(countries), keep = (x) => !x.region || on.has(x.region);
     const rules = { ...RULES, patterns: RULES.patterns.filter(keep), detectors: RULES.detectors.filter(keep), folderDetectors: RULES.folderDetectors.filter(keep) };
-    worker.postMessage({ type: "load", file, rules, includeDeleted: $("deleted").checked });
+    worker.postMessage({ type: "load", files, rules, includeDeleted: $("deleted").checked });
   }
 
   // The chosen countries are remembered in this browser only.
@@ -101,7 +106,7 @@
     if (data.type === "progress") {
       $("progress").value = data.fraction;
       $("progress-text").textContent = data.sorting ? "Sorting " + num(data.files) + " files into folders"
-        : Math.floor(data.fraction * 100) + "% read, " + num(data.files) + " files";
+        : (data.what ? data.what + ". " : "") + Math.floor(data.fraction * 100) + "% read, " + num(data.files) + " files";
     } else if (data.type === "error") {
       stop(data.message);
     } else if (data.type === "done") {
@@ -139,6 +144,10 @@
     check: (o) => ask("check", o),
     // The confidence bar: with a number it is moved there. Either way, where it is and what it leaves out.
     bar: (level) => ask("bar", { level }),
+    // What a collection held besides its file list, and everything its evidence saw between two times.
+    evidence: () => ask("evidence", {}),
+    events: (o) => ask("events", o),
+    addEvidence: () => $("more").click(),
   };
 
   function browse(s) {
@@ -149,14 +158,28 @@
       say, start: startAt,
       left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "Trawl", el("small", { title: name }, name))],
       right: [
+        ...(told ? [el("button", { type: "button", onclick: () => tell(told) }, icon("help"), "The story")] : []),
         el("button", { type: "button", onclick: () => stop("") }, icon("add"), "Open another"),
         Explorer.menu("Download", "download", [
           ["Files here and below", () => download("files"), "CSV of this folder or search, without folders left out"],
           ["Folder summary", () => download("folders"), "CSV of every ticked folder. These hold file names, so store them safely."],
+          ["Time line", () => download("timeline"), "CSV of every finding and everything the evidence saw, oldest first. Timesketch and Timeline Explorer open it."],
+          ["Findings", () => download("findings"), "CSV of what Investigate found, with the checklist and what each one shows"],
           ["Offline copy", () => offline(name), "One HTML file with this view inside, to open without internet. It holds every file name."]]),
       ],
     });
     say([`Read as ${s.format}.`, ...s.warnings].slice(s.warnings.length ? 0 : 1).join(" "), true);
+  }
+
+  // What happened in a made-up break-in, to check against what Investigate found.
+  function tell(story) {
+    const box = el("dialog", { className: "story" }, el("h2", {}, story.title),
+      el("p", {}, "This one is made up, so here is what happened. Zoom in on each day of the time line to follow it."),
+      el("ol", {}, ...story.steps.map(([when, what]) => el("li", {}, el("b", {}, when), el("span", {}, what)))),
+      el("button", { type: "button", className: "main-button", onclick: () => box.close() }, "Close"));
+    box.addEventListener("close", () => box.remove());
+    document.body.append(box);
+    box.showModal();
   }
 
   function saveAs(blob, name) {
@@ -169,7 +192,7 @@
 
   async function download(kind) {
     say("");
-    try { saveAs(await ask("csv", { kind, filters: explorer.filters() }), "triage-" + kind + ".csv"); }
+    try { saveAs(await ask("csv", { kind, filters: explorer.filters() }), (kind === "timeline" || kind === "findings" ? "trawl-" : "triage-") + kind + ".csv"); }
     catch (e) { if (e.message !== "Stopped") say(e.message); }
   }
 
@@ -194,19 +217,49 @@
     } catch (e) { if (e.message !== "Stopped") say(e.message); }
   }
 
-  $("file").onchange = () => { if ($("file").files[0]) load($("file").files[0]); };
+  const chosen = (input) => [...input.files].map((file) => ({ file, path: file.webkitRelativePath || file.name }));
+  $("file").onchange = () => load(chosen($("file")));
+  // More files for what is open: everything is read again together.
+  $("more").onchange = () => { const files = [...opened, ...chosen($("more"))]; $("more").value = ""; load(files, "", told); };
+  // What was dropped: files, and every file in any folder, each with its path.
+  async function dropped(items) {
+    const out = [], entries = [...items].map((item) => (item.webkitGetAsEntry ? item.webkitGetAsEntry() : null) || item.getAsFile()).filter(Boolean);
+    const walk = async (entry) => {
+      if (out.length >= 200000) return;
+      if (entry instanceof File) out.push({ file: entry, path: entry.name });
+      else if (entry.isFile) out.push({ file: await new Promise((done, fail) => entry.file(done, fail)), path: entry.fullPath.replace(/^\//, "") });
+      else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        for (;;) {
+          const some = await new Promise((done, fail) => reader.readEntries(done, fail));
+          if (!some.length) break;
+          for (const one of some) await walk(one);
+        }
+      }
+    };
+    for (const entry of entries) await walk(entry);
+    return out;
+  }
   // Stop the browser opening a file dropped anywhere on the page.
   addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("over"); });
   addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("over"); });
   addEventListener("drop", (e) => {
     e.preventDefault();
     document.body.classList.remove("over");
-    const file = e.dataTransfer && e.dataTransfer.files[0];
-    if (file) load(file);
+    if (!e.dataTransfer || !e.dataTransfer.items.length) return;
+    dropped(e.dataTransfer.items).then((files) => load(files), () => say("The browser could not read what was dropped. Choose the files instead."));
   });
   $("cancel").onclick = () => stop("");
   $("demo").onclick = () => load(window.JEB_SAMPLE.file());
-  $("demo-investigate").onclick = () => load(window.JEB_SAMPLE.file(), "investigate");
+  // The made-up break-ins: one button each, shown when asked for.
+  $("stories").append(el("h3", {}, "Pick a made-up break-in"), el("p", {}, "The same made-up drive after seven different ways in, each as a collection: a file list with its change journal, Prefetch files and Recycle Bin records. Each opens on the time line, and The story at the top says what happened."),
+    el("div", { className: "story-list" }, ...window.JEB_SAMPLE.stories.map((s) => el("button", { type: "button", onclick: () => load(window.JEB_SAMPLE.collection(s.id), "investigate", s) },
+      el("b", {}, s.title), el("small", {}, s.days), el("span", {}, s.line)))));
+  $("demo-investigate").onclick = () => {
+    $("stories").hidden = !$("stories").hidden;
+    $("demo-investigate").ariaExpanded = String(!$("stories").hidden);
+    if (!$("stories").hidden) $("stories").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
 
   $("brand").prepend(Visuals.folderArt([1, 1, 1, 0, 0]));
   $("drop-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));

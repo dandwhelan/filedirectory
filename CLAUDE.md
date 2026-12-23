@@ -238,11 +238,45 @@ Frontend (`frontend/src/`):
   has `findings`, so an offline copy has none. Each question has a colour,
   `--q0` to `--q6` in `web/explorer.css`: a new question needs one, in light and
   dark.
-- The website's demo is `docs/sample.js`: 5,000 made-up business files and a
-  made-up break-in, written out as an MFTECmd CSV so it has every time and
-  deleted records. "See a made-up break-in" loads it and opens on Investigate
-  (`start: "investigate"` in `Explorer.open`). A new kind of rule is worth a
-  file or two there. Keep it made up.
+- The website's demo is `docs/sample.js`: 5,000 made-up business files and
+  seven made-up break-ins (`STORIES`), written out as an MFTECmd CSV so it has
+  every time and deleted records. Each story has the words the chooser shows,
+  its `steps` (what "The story" button tells) and `tell()`, which writes the
+  files it left on top of `server()`, the ordinary machine. `file(id)` builds
+  one, the same every time; with no id it is the long one, which has every kind
+  of finding. "See a made-up break-in" lists them and opens the chosen one on
+  Investigate (`start: "investigate"` in `Explorer.open`). A new kind of rule
+  is worth a file or two there. Keep it made up.
+- The time line zooms (`scale`, `move` in `V.investigate`): the wheel when it
+  starts over the lanes, a drag, a double click, and `closer` / `wider` for the
+  buttons. The closest is one minute (`CLOSEST`). The page lists the findings
+  in view (`paintNear`) when three days or less are showing.
+- Evidence is what the website reads from a collection besides its file list, in
+  the "evidence" part of `docs/worker.js`: the change journal (`journalReader`),
+  Prefetch (`readPrefetch`, with `xpressHuffman` for the compressed ones) and
+  Recycle Bin `$I` files (`readBin`). The server does not read them, so there is
+  no Python to mirror yet; `tests/test_evidence.py` runs the worker in Node on
+  made-up files. `load` takes `files: [{ file, path }]`: one file that is not
+  evidence is a listing as before, anything more is a collection (`E`), and
+  `placeOf` says what each file is from its path. A new kind goes in `placeOf`,
+  `readEvidence`, `evidence()` and `EVIDENCE` in `web/explorer.js`; one that is
+  only recognised goes in `LATER`.
+- A journal record's folder is a record number. Both `$MFT` readers note which
+  folder each number is (`noteDir`, `L.dirs`), and `finish` renumbers them with
+  the folders. Names a rule is about are kept as `E.hits` and settled into
+  `L.spots` by `settle()` before the folders are numbered: onto the file's own
+  finding as `log`, or as a finding of its own with `source: "journal"` (or
+  `"bin"`). A rule with `min_size` or `check` never becomes a journal finding,
+  because the journal has no sizes.
+- The page shows evidence only where the source has `evidence` and `events`
+  (the website). `findings` adds `source`, `log`, `ran` and `binned` to a
+  finding, and `investigate` in `web/explorer.js` turns each Prefetch run into a
+  mark (`it.run`), so a mark is not always a finding: count findings from
+  `data.findings`.
+- The demo's collection is `collection(id)` in `docs/sample.js`: the listing
+  with a line for every folder, and a journal, Prefetch files and `$I` files
+  written in the real formats. Every second deleted tool is left out of the
+  listing, so only the journal has it.
 - Confidence is worked out at import by `Classifier.classify` from five answers
   (`backend/confidence.py` has the table) and stored as `listing_files.confidence`
   (points plus one, 0 for no match or not worked out) and `.why` (the answers,
@@ -328,3 +362,5 @@ tens of GB. Key facts for planning:
 - Bulk import from .zip or drag-and-drop multi-file.
 - Local auth (password gate + session cookie) for shared LAN use.
 - "Explain this score" — per-import breakdown of score contributions.
+- Web server logs (IIS, Apache, nginx) read into the Investigate time line.
+- Evidence still to read: registry hives, SRUM, event logs, shortcuts and jump lists.

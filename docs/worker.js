@@ -401,23 +401,27 @@ window.JEB_WORKER = function jebWorker() {
       : r.clock === "born" ? [born, modified, created] : [modified, created];
     return [...order, born, changed].find((t) => t) || "";
   }
-  function spot(f, folder, name, size, modified, more) {
-    L.examined++;
-    if (more.gone) L.goneSeen++;
-    const low = name.toLowerCase();
-    let here = f >= 0 ? L.hereOf[f] : undefined, path = null;
+  // The rules a name in a folder could be about, or null. The evidence readers ask this too.
+  function rulesFor(f, folder, low) {
+    let here = f >= 0 ? L.hereOf[f] : undefined;
     if (here === undefined) {
-      path = folder.toLowerCase();
+      const path = folder.toLowerCase();
       here = A.any.test(path) ? A.placed.filter((i) => A.rules[i].whereRx.test(path)) : NO_RULES;
       if (f >= 0) L.hereOf[f] = here;
     }
     const named = A.byName.get(low), dot = low.lastIndexOf("."), ended = dot >= 0 ? A.byEnd.get(low.slice(dot)) : undefined;
-    if (!named && !ended && !here.length) return; // nearly every file leaves here
+    if (!named && !ended && !here.length) return null; // nearly every file leaves here
     const hits = new Set(named || NO_RULES);
     if (ended) for (const i of ended) if (fits(A.rules[i], low)) hits.add(i);
     for (const i of here) if (A.rules[i].nameSet.has(low) || fits(A.rules[i], low)) hits.add(i);
-    if (!hits.size) return;
-    if (path === null) path = folder.toLowerCase();
+    return hits.size ? hits : null;
+  }
+  function spot(f, folder, name, size, modified, more) {
+    L.examined++;
+    if (more.gone) L.goneSeen++;
+    const low = name.toLowerCase(), hits = rulesFor(f, folder, low);
+    if (!hits) return;
+    const path = folder.toLowerCase();
     const { created, changed, born, zero, accessed } = more, gone = more.gone ? 1 : 0;
     const back = !!(created && born && created < born);
     for (const i of hits) {
@@ -718,7 +722,9 @@ window.JEB_WORKER = function jebWorker() {
       const folder = cleanPath(cell(col.parent));
       const name = cell(col.name);
       if (cell(col.dir) === "True") {
-        if (name !== "." && name && (includeDeleted || !gone)) folderIndex(folder ? folder + "\\" + name : name);
+        const listed = name !== "." && name && (includeDeleted || !gone), whole = folder ? folder + "\\" + name : name;
+        const id = listed ? folderIndex(whole) : -1;
+        if (L.dirs) noteDir(Number(cell(col.entry)), Number(cell(col.seq)), name === "." ? 0 : id, gone, whole);
         return;
       }
       if (!name) return;
@@ -909,29 +915,32 @@ window.JEB_WORKER = function jebWorker() {
   const u64 = (b, o) => u32(b, o + 4) * 4294967296 + u32(b, o); // exact below 2^53
   const bytesOf = async (blob) => new Uint8Array(await blob.arrayBuffer());
 
-  // The only member of a zip, as [compressed blob, method].
-  async function zipMember(file) {
-    const damaged = () => new ListingError("The zip file is damaged or cut short.");
+  // Every file in a zip, from its directory at the end.
+  const zipDamaged = () => new ListingError("The zip file is damaged or cut short.");
+  async function zipDirectory(file) {
     const tailAt = Math.max(0, file.size - 65557);
     const tail = await bytesOf(file.slice(tailAt));
     let e = tail.length - 22;
     while (e >= 0 && u32(tail, e) !== 0x06054b50) e--;
-    if (e < 0) throw damaged();
+    if (e < 0) throw zipDamaged();
     let count = u16(tail, e + 10), dirSize = u32(tail, e + 12), dirAt = u32(tail, e + 16);
     if (e >= 20 && u32(tail, e - 20) === 0x07064b50) {
       const at = u64(tail, e - 12);
       const z = await bytesOf(file.slice(at, at + 56));
-      if (z.length < 56 || u32(z, 0) !== 0x06064b50) throw damaged();
+      if (z.length < 56 || u32(z, 0) !== 0x06064b50) throw zipDamaged();
       count = u64(z, 32); dirSize = u64(z, 40); dirAt = u64(z, 48);
     }
-    if (dirSize > 16 * 1024 ** 2) throw new ListingError("The zip holds too many files. Zip one listing at a time.");
+    if (dirSize > 256 * 1024 ** 2) throw new ListingError("The zip holds too many files for the browser to list.");
     const dir = await bytesOf(file.slice(dirAt, dirAt + dirSize));
-    const members = [];
+    const members = [], two = (n) => String(n).padStart(2, "0");
     for (let at = 0, n = 0; n < count && at + 46 <= dir.length; n++) {
-      if (u32(dir, at) !== 0x02014b50) throw damaged();
+      if (u32(dir, at) !== 0x02014b50) throw zipDamaged();
       const nameLen = u16(dir, at + 28), extraLen = u16(dir, at + 30), commentLen = u16(dir, at + 32);
       const name = new TextDecoder().decode(dir.subarray(at + 46, at + 46 + nameLen));
-      const m = { name, flags: u16(dir, at + 8), method: u16(dir, at + 10), packed: u32(dir, at + 20), size: u32(dir, at + 24), at: u32(dir, at + 42) };
+      // The time is the collecting computer's own clock, to two seconds.
+      const time = u16(dir, at + 12), date = u16(dir, at + 14);
+      const when = date ? `${1980 + (date >> 9)}-${two(date >> 5 & 15)}-${two(date & 31)} ${two(time >> 11)}:${two(time >> 5 & 63)}:${two((time & 31) * 2)}` : "";
+      const m = { name, when, flags: u16(dir, at + 8), method: u16(dir, at + 10), packed: u32(dir, at + 20), size: u32(dir, at + 24), at: u32(dir, at + 42) };
       // zip64: the true values are in extra field 1, in this order.
       for (let x = at + 46 + nameLen; x + 4 <= at + 46 + nameLen + extraLen; x += 4 + u16(dir, x + 2)) {
         if (u16(dir, x) !== 1) continue;
@@ -942,30 +951,43 @@ window.JEB_WORKER = function jebWorker() {
       at += 46 + nameLen + extraLen + commentLen;
     }
     if (members.some((m) => m.name.startsWith("xl/"))) throw new ListingError("Save the spreadsheet as CSV first.");
-    if (members.length !== 1) throw new ListingError("The zip holds " + members.length + " files. Zip one listing at a time.");
-    const m = members[0];
-    if (m.flags & 1) throw new ListingError("The zip has a password. Unzip it first.");
-    if (m.size > MAX_UNPACKED) throw new ListingError("The zipped file is too large.");
-    if (m.method !== 0 && m.method !== 8) throw new ListingError("This zip uses a compression method the browser cannot open. Unzip it first.");
-    const local = await bytesOf(file.slice(m.at, m.at + 30));
-    if (local.length < 30 || u32(local, 0) !== 0x04034b50) throw damaged();
-    const start = m.at + 30 + u16(local, 26) + u16(local, 28);
-    return [file.slice(start, start + m.packed), m.method];
+    return members;
   }
 
-  // Returns a function giving the next chunk of unpacked bytes, or null.
-  async function openBytes(file, onProgress) {
-    const magic = await bytesOf(file.slice(0, 4));
-    let source = file, pack = "";
-    if (magic[0] === 0x1f && magic[1] === 0x8b) pack = "gzip";
-    else if (magic.length === 4 && u32(magic, 0) === 0x04034b50) {
-      const [blob, method] = await zipMember(file);
-      source = blob;
-      pack = method === 8 ? "deflate-raw" : "";
+  // What was given, with each zip laid out as the files inside it. A source is one file to read:
+  // its path as the collection has it, its size, and where its bytes are.
+  async function sourcesOf(given) {
+    const out = [];
+    for (const { file, path } of given) {
+      const magic = await bytesOf(file.slice(0, 4));
+      if (magic.length === 4 && u32(magic, 0) === 0x04034b50) {
+        for (const m of await zipDirectory(file)) out.push({ path: m.name, size: m.size, packed: m.packed, when: m.when, zip: file, m });
+      } else {
+        out.push({ path: path || file.name, size: file.size, packed: file.size, file, gzip: magic[0] === 0x1f && magic[1] === 0x8b,
+          when: file.lastModified ? new Date(file.lastModified).toISOString().slice(0, 19).replace("T", " ") : "" });
+      }
     }
-    let read = 0, unpacked = 0;
-    let stream = source.stream().pipeThrough(new TransformStream({
-      transform(chunk, c) { read += chunk.byteLength; c.enqueue(chunk); },
+    return out;
+  }
+
+  // Returns a function giving the next chunk of a source's unpacked bytes, or null. ``onRead`` is told how
+  // many packed bytes each chunk took.
+  async function openSource(s, onRead, most = MAX_UNPACKED) {
+    let blob = s.file, pack = s.gzip ? "gzip" : "";
+    if (s.zip) {
+      const m = s.m;
+      if (m.flags & 1) throw new ListingError("The zip has a password. Unzip it first.");
+      if (m.size > most) throw new ListingError("The zipped file is too large.");
+      if (m.method !== 0 && m.method !== 8) throw new ListingError("This zip uses a compression method the browser cannot open. Unzip it first.");
+      const local = await bytesOf(s.zip.slice(m.at, m.at + 30));
+      if (local.length < 30 || u32(local, 0) !== 0x04034b50) throw zipDamaged();
+      const start = m.at + 30 + u16(local, 26) + u16(local, 28);
+      blob = s.zip.slice(start, start + m.packed);
+      pack = m.method === 8 ? "deflate-raw" : "";
+    }
+    let unpacked = 0;
+    let stream = blob.stream().pipeThrough(new TransformStream({
+      transform(chunk, c) { onRead(chunk.byteLength); c.enqueue(chunk); },
     }));
     if (pack) stream = stream.pipeThrough(new DecompressionStream(pack));
     const reader = stream.getReader();
@@ -975,10 +997,17 @@ window.JEB_WORKER = function jebWorker() {
       catch (e) { throw new ListingError(pack ? "The compressed file is damaged or cut short." : "The browser could not read the file. It may have changed or been removed."); }
       if (result.done) return null;
       unpacked += result.value.byteLength;
-      if (unpacked > MAX_UNPACKED) throw new ListingError("The unpacked file is too large.");
-      onProgress(source.size ? read / source.size : 1);
+      if (unpacked > most) throw new ListingError("The unpacked file is too large.");
       return result.value;
     };
+  }
+
+  // The whole of a small source.
+  async function wholeOf(s, most, onRead) {
+    const next = await openSource(s, onRead, most), parts = [];
+    let total = 0;
+    for (let chunk; (chunk = await next());) { parts.push(chunk); total += chunk.length; }
+    return join(parts, total);
   }
 
   function join(parts, total) {
@@ -1164,17 +1193,26 @@ window.JEB_WORKER = function jebWorker() {
     for (let n = 0; n < records; n++) {
       if (first[n] < 0 || !(recFlags.get(n) & 1)) continue;
       const gone = !(recFlags.get(n) & 2), listed = includeDeleted || !gone;
-      if (!listed && (!A || recFlags.get(n) & 4)) continue;
+      const isFolder = recFlags.get(n) & 4;
+      if (L.dirs && n === 5) noteDir(5, recSeq.get(5), 0, false, "");
+      if (!listed && isFolder && L.dirs && primary(n) >= 0) {
+        const up = folderOf(primary(n));
+        noteDir(n, recSeq.get(n), -1, true, (up ? up + "\\" : "") + linkName.get(primary(n)));
+      }
+      if (!listed && (!A || isFolder)) continue;
       let long = false;
       for (let i = first[n]; i >= 0; i = after[i]) if (linkSpace.a[i] !== 2) long = true;
-      const isFolder = recFlags.get(n) & 4;
       const seen = new Set();
       for (let i = first[n]; i >= 0; i = after[i]) {
         if (long && linkSpace.a[i] === 2) continue; // the 8.3 short name
         const name = linkName.get(i);
         if (!name || (name === "." && n === 5)) continue;
         const folder = folderOf(i);
-        if (isFolder) { folderIndex(folder ? folder + "\\" + name : name); break; }
+        if (isFolder) {
+          const id = folderIndex(folder ? folder + "\\" + name : name);
+          if (L.dirs) noteDir(n, recSeq.get(n), id, gone, "");
+          break;
+        }
         const key = folder + "\\" + name;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -1189,53 +1227,539 @@ window.JEB_WORKER = function jebWorker() {
     if (hugeSizes) L.warnings.push(hugeSizes.toLocaleString("en-GB") + " files have an impossible size. It is shown as 0.");
   }
 
+  // ---------------------------------------------------------------- evidence
+  // What a collection holds besides its list of files: the change journal ($J), Prefetch files and Recycle
+  // Bin records. Each has times the file list does not. Only the website reads them; the server does not yet.
+
+  let E = null; // what was read with this listing, or null for a listing by itself
+
+  const J_BLOCK = 4096, J_BLOCKS = 1200, HITS_A_RULE = 400;
+  // What a journal record says happened to a name, as one number.
+  const MADE = 1, GONE = 2, NAMED = 4, WAS = 8, WROTE = 16, TIMES = 32, FOLDER = 128;
+
+  const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
+    bin: [], hits: new Map(), hitCount: new Map(), index: "" });
+
+  // Files Trawl knows by name but does not read yet.
+  const LATER = [
+    ["registry", /(?:^|\\)(?:windows\\system32\\config\\(?:system|software|sam|security|default)|ntuser\.dat|usrclass\.dat|amcache\.hve)$/],
+    ["srum", /(?:^|\\)srudb\.dat$/],
+    ["logs", /\.evtx$/],
+    ["links", /\.(?:lnk|automaticdestinations-ms|customdestinations-ms)$/],
+  ];
+
+  // Where a collected file came from, and what kind it is. Collectors keep the path, each under folders of
+  // its own (C\Windows, uploads\auto\C%3A\Windows), so what follows the drive letter is the path on the machine.
+  function placeOf(given) {
+    let p = given;
+    if (p.includes("%")) { try { p = decodeURIComponent(p); } catch (e) { /* not that kind of name */ } }
+    const parts = p.replaceAll("/", "\\").split("\\").filter((x) => x && x !== ".");
+    let drive = -1;
+    for (let i = 0; i < Math.min(5, parts.length - 1) && drive < 0; i++) if (/^[a-z]:?$/i.test(parts[i])) drive = i;
+    const kept = parts.slice(drive + 1), name = kept.pop() || "", low = name.toLowerCase(), letter = drive < 0 ? "" : parts[drive][0].toLowerCase();
+    const folder = kept.join("\\"), whole = (folder ? folder + "\\" : "").toLowerCase() + low;
+    let kind = "other";
+    if (low === "$mft") kind = "index";
+    else if (low === "$j" || /^\$usnjrnl.{0,3}\$j$/.test(low)) kind = "journal";
+    else if (low.endsWith(".pf")) kind = "prefetch";
+    else if (/^\$i[a-z0-9]{6}(?:\..*)?$/.test(low)) kind = "bin";
+    else for (const [k, rx] of LATER) if (rx.test(whole)) { kind = k; break; }
+    return { kind, folder, name, drive: letter };
+  }
+
+  // Which record each folder is, so a journal record's parent can be turned into a path. A deleted record's
+  // sequence number went up by one when it was freed.
+  function noteDir(entry, seq, id, gone, path) {
+    if (!(entry >= 0 && entry < 4294967295)) return;
+    const was = gone ? (seq + 65535) & 0xffff : seq;
+    if (id >= 0) { L.dirs.f.set(entry, id); L.dirs.seq.set(entry, was); }
+    else L.dirs.lost.set(entry, [was, copy(path)]);
+  }
+  // The folder a record number and sequence stand for: D.f is its number or -1, D.path its path, and D.known
+  // is false when the file list has no such folder (no $MFT was given, or the record has been used again).
+  const D = { f: -1, path: "", known: false };
+  function dirOf(entry, seq) {
+    D.f = -1; D.path = ""; D.known = false;
+    const d = L.dirs;
+    if (!d) return;
+    const f = d.f.get(entry);
+    if (f >= 0 && d.seq.get(entry) === seq) { D.f = f; D.path = L.paths[f]; D.known = true; return; }
+    const lost = d.lost.get(entry);
+    if (lost && lost[0] === seq) { D.path = lost[1]; D.known = true; }
+  }
+
+  // FILETIME (100 ns since 1601) as Unix seconds. Past 2^53 a float drops a few of the 100 ns, which is far below a second.
+  const fileTime = (b, o) => Math.floor((u32(b, o + 4) * 4294967296 + u32(b, o)) / 1e7) - 11644473600;
+  const sane = (s) => s > 315532800 && s < 4102444800; // 1980 to 2100
+
+  // ---- the change journal
+  // The journal is a run of records, each a change to one name: USN_RECORD_V2 or V3. One change writes
+  // several, and the last (CLOSE) lists everything that happened, so that one is kept, with the record of
+  // a name before it was renamed. They are kept in time order in blocks, and the oldest blocks are dropped
+  // once there are too many for the browser.
+  function newJournal() {
+    return { blocks: [], open: null, seen: 0, kept: 0, dropped: 0, other: 0, first: 0, last: 0, days: new Map(), files: 0, bytes: 0 };
+  }
+  function journalKeep(j, t, what, entry, seq, parent, pseq, name) {
+    let c = j.open;
+    if (!c || c.n === J_BLOCK) {
+      if (c) { c.text = c.names.join(""); c.names = null; }
+      c = j.open = { t: new Uint32Array(J_BLOCK), what: new Uint8Array(J_BLOCK), entry: new Uint32Array(J_BLOCK), seq: new Uint16Array(J_BLOCK),
+        parent: new Uint32Array(J_BLOCK), pseq: new Uint16Array(J_BLOCK), ends: new Uint32Array(J_BLOCK), names: [], text: "", n: 0, min: t, max: t, size: 0 };
+      j.blocks.push(c);
+      if (j.blocks.length > J_BLOCKS) { j.dropped += j.blocks.shift().n; j.first = 0; }
+    }
+    const i = c.n++;
+    c.t[i] = t; c.what[i] = what; c.entry[i] = entry; c.seq[i] = seq; c.parent[i] = parent; c.pseq[i] = pseq;
+    c.names.push(name);
+    c.size += name.length; c.ends[i] = c.size;
+    if (t < c.min) c.min = t;
+    if (t > c.max) c.max = t;
+    j.kept++;
+    if (!j.first || t < j.first) j.first = t;
+    if (t > j.last) j.last = t;
+    const day = Math.floor(t / 86400);
+    j.days.set(day, (j.days.get(day) || 0) + 1);
+  }
+  const journalName = (c, i) => (c.names ? c.names[i] : c.text.substring(i ? c.ends[i - 1] : 0, c.ends[i]));
+
+  // A name the journal saw that an Investigate rule is about. ``other`` is the name it had before or after a rename.
+  function journalSpot(name, parent, pseq, t, what, other) {
+    const low = name.toLowerCase();
+    dirOf(parent, pseq);
+    const hits = rulesFor(D.f, D.path, low);
+    if (!hits) return null;
+    const path = D.known ? D.path.toLowerCase() : "?" + parent, wrote = [];
+    for (const i of hits) {
+      const r = A.rules[i];
+      if (r.many || r.skipSet.has(low) || (r.outsideRx && D.known && r.outsideRx.test(path))) continue;
+      const key = i + "|" + path + "\\" + low;
+      let hit = E.hits.get(key);
+      if (!hit) {
+        const n = E.hitCount.get(i) || 0;
+        if (n >= HITS_A_RULE) continue;
+        E.hitCount.set(i, n + 1);
+        hit = { rule: i, f: D.f, folder: copy(D.path), known: D.known, name: copy(name), n: 0, first: t, last: t, made: 0, gone: 0, log: [] };
+        E.hits.set(key, hit);
+      }
+      hit.n++;
+      if (t > hit.last) hit.last = t;
+      if (what & MADE) { if (!hit.made) hit.made = t; hit.gone = 0; }
+      if (what & NAMED) hit.gone = 0;
+      if (what & (GONE | WAS)) hit.gone = t;
+      // The first eight and the newest eight.
+      if (hit.log.length === 16) hit.log.splice(8, 1);
+      hit.log.push([t, what, other ? copy(other) : ""]);
+      wrote.push(hit);
+    }
+    return wrote;
+  }
+
+  function journalReader(j) {
+    const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
+    let carry = null, was = null; // ``was`` is the last name seen just before a rename
+    function record(b, p, len) {
+      const major = u16(b, p + 4);
+      let at, parentAt, timeAt, reasonAt, attrsAt, nameAt;
+      if (major === 2) { at = p + 8; parentAt = p + 16; timeAt = p + 32; reasonAt = p + 40; attrsAt = p + 52; nameAt = p + 56; }
+      else if (major === 3) { at = p + 8; parentAt = p + 24; timeAt = p + 48; reasonAt = p + 56; attrsAt = p + 68; nameAt = p + 72; }
+      else return major === 4; // version 4 only says which parts of a file changed
+      const nameLen = u16(b, nameAt), from = p + u16(b, nameAt + 2), t = fileTime(b, timeAt);
+      if (!nameLen || (nameLen & 1) || from < nameAt + 4 || from + nameLen > p + len || !sane(t)) return false;
+      j.seen++;
+      const reason = u32(b, reasonAt), close = reason >>> 31, old = !close && (reason & 0x1000);
+      if (!close && !old) return true;
+      const what = (reason & 0x100 ? MADE : 0) | (reason & 0x200 ? GONE : 0) | (close && reason & 0x2000 ? NAMED : 0) | (old ? WAS : 0)
+        | (reason & 0x77 ? WROTE : 0) | (reason & 0x8000 ? TIMES : 0);
+      if (!what) { j.other++; return true; }
+      const entry = u16(b, at + 4) ? 4294967295 : u32(b, at), seq = u16(b, at + 6);
+      const parent = u16(b, parentAt + 4) ? 4294967295 : u32(b, parentAt), pseq = u16(b, parentAt + 6);
+      const name = utf16.decode(b.subarray(from, from + nameLen)), folder = u32(b, attrsAt) & 0x10 ? FOLDER : 0;
+      journalKeep(j, t, what | folder, entry, seq, parent, pseq, name);
+      if (folder) return true;
+      // A rename is the old name, then the new one: each is written beside the other.
+      const pair = what & NAMED && was && was.entry === entry ? was : null;
+      if (pair) for (const hit of pair.hits) hit.log[hit.log.length - 1][2] = copy(name);
+      const wrote = A ? journalSpot(name, parent, pseq, t, what, pair ? pair.name : "") : null;
+      was = what & WAS ? { entry, name, hits: wrote || [] } : null;
+      return true;
+    }
+    return async (next) => {
+      for (let chunk; (chunk = await next());) {
+        j.bytes += chunk.length;
+        let b = chunk, p = 0;
+        if (carry) { b = join([carry, chunk], carry.length + chunk.length); carry = null; }
+        const n = b.length;
+        while (p + 8 <= n) {
+          // Records start on eight bytes. Most of a journal is empty, and reads as zeros.
+          if (!b[p] && !b[p + 1] && !b[p + 2] && !b[p + 3]) { p += 8; continue; }
+          const len = u32(b, p);
+          if (len < 64 || len > 8192 || (len & 7)) { p += 8; continue; }
+          if (p + len > n) break;
+          p += record(b, p, len) ? len : 8;
+        }
+        if (p < n) carry = b.slice(p);
+      }
+    };
+  }
+
+  // ---- Prefetch
+  // Windows 10 and later compress a Prefetch file: "MAM", its true size, then LZXPRESS Huffman data
+  // (MS-XCA 2.2), which is blocks of 65,536 bytes that each start with 512 four-bit code lengths.
+  function xpressHuffman(src, from, size) {
+    const out = new Uint8Array(size), table = new Uint16Array(32768), lens = new Uint8Array(512);
+    let at = from, o = 0;
+    const bad = () => new Error("The compressed data is damaged.");
+    while (o < size) {
+      if (at + 256 > src.length) throw bad();
+      for (let i = 0; i < 256; i++) { lens[i * 2] = src[at + i] & 15; lens[i * 2 + 1] = src[at + i] >> 4; }
+      at += 256;
+      // Canonical codes: the shorter first, then in symbol order. Every 15 bits read leads to a symbol and its length.
+      let filled = 0;
+      for (let len = 1; len <= 15; len++) {
+        for (let sym = 0; sym < 512; sym++) {
+          if (lens[sym] !== len) continue;
+          const span = 1 << (15 - len);
+          if (filled + span > 32768) throw bad();
+          table.fill(sym | (len << 9), filled, filled + span);
+          filled += span;
+        }
+      }
+      table.fill(0, filled);
+      let bits = ((u16(src, at) << 16) | u16(src, at + 2)) >>> 0, extra = 16;
+      at += 4;
+      const end = o + 65536;
+      while (o < end && o < size) {
+        const found = table[bits >>> 17], len = found >> 9;
+        if (!len || at > src.length + 8) throw bad();
+        let sym = found & 511;
+        bits = (bits << len) >>> 0; extra -= len;
+        if (extra < 0) { bits = (bits | (u16(src, at) << -extra)) >>> 0; extra += 16; at += 2; }
+        if (sym < 256) { out[o++] = sym; continue; }
+        sym -= 256;
+        let count = sym & 15;
+        const wide = sym >> 4;
+        if (count === 15) {
+          count = src[at++];
+          if (count === 255) {
+            count = u16(src, at); at += 2;
+            if (!count) { count = u32(src, at); at += 4; }
+            if (count < 15) throw bad();
+            count -= 15;
+          }
+          count += 15;
+        }
+        count += 3;
+        const back = (wide ? bits >>> (32 - wide) : 0) + (1 << wide);
+        if (wide) { bits = (bits << wide) >>> 0; extra -= wide; }
+        if (extra < 0) { bits = (bits | (u16(src, at) << -extra)) >>> 0; extra += 16; at += 2; }
+        if (back > o) throw bad();
+        for (let k = 0; k < count && o < size; k++, o++) out[o] = out[o - back];
+      }
+    }
+    return out;
+  }
+
+  // One Prefetch file: the program, how many times it ran, its last run times (eight from Windows 8 on) and
+  // the files it loaded in its first ten seconds. Null when it is not one.
+  function readPrefetch(bytes, file) {
+    let b = bytes;
+    if (b.length >= 8 && b[0] === 0x4d && b[1] === 0x41 && b[2] === 0x4d && (b[3] & 0x7f) === 4) {
+      const size = u32(b, 4);
+      if (size < 84 || size > 64 * 1024 ** 2) return null;
+      b = xpressHuffman(b, b[3] & 0x80 ? 12 : 8, size); // with the high bit there is a checksum first
+    }
+    if (b.length < 224 || u32(b, 4) !== 0x41434353) return null; // "SCCA"
+    const version = u32(b, 0);
+    if (![17, 23, 26, 30, 31].includes(version)) return null;
+    const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
+    const exe = utf16.decode(b.subarray(16, 76)).split("\0")[0];
+    const runs = [];
+    let count;
+    if (version === 17) { runs.push(fileTime(b, 120)); count = u32(b, 144); }
+    else if (version === 23) { runs.push(fileTime(b, 128)); count = u32(b, 152); }
+    else {
+      for (let i = 0; i < 8; i++) runs.push(fileTime(b, 128 + i * 8));
+      // Later Windows 10 and Windows 11 moved the count up by eight bytes, and their first table starts earlier.
+      count = u32(b, u32(b, 84) === 296 ? 200 : 208);
+    }
+    const from = u32(b, 100), size = Math.min(u32(b, 104), 4 * 1024 ** 2);
+    const names = from >= 84 && from + size <= b.length ? utf16.decode(b.subarray(from, from + (size & ~1))).split("\0").filter(Boolean) : [];
+    // A path starts with the volume, as \VOLUME{...} or \DEVICE\HARDDISKVOLUME2. Leave that out.
+    const plain = (path) => path.replace(/^\\(?:VOLUME\{[^}]*\}|DEVICE\\[^\\]+)\\/i, "");
+    const wanted = "\\" + exe.toUpperCase(), own = names.find((n) => n.toUpperCase().endsWith(wanted));
+    const outside = names.map(plain).filter((n) => !/^(?:WINDOWS|PROGRAM FILES(?: \(X86\))?)\\/i.test(n) && !n.toUpperCase().endsWith(wanted));
+    return { file, exe, hash: u32(b, 76).toString(16).toUpperCase().padStart(8, "0"), version, count,
+      runs: runs.filter(sane).sort((x, y) => y - x), path: own ? plain(own) : "", loaded: names.length, outside: outside.slice(0, 40), more: Math.max(0, outside.length - 40) };
+  }
+
+  // ---- Recycle Bin
+  // A $I file holds what the file was: its size, when it was deleted and where from. The file itself is the $R beside it.
+  function readBin(b, file, sid) {
+    if (b.length < 28) return null;
+    const version = u32(b, 0);
+    if (u32(b, 4) || (version !== 1 && version !== 2)) return null;
+    const at = fileTime(b, 16), utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
+    const from = version === 2 ? 28 : 24, len = version === 2 ? Math.min(u32(b, 24) * 2, b.length - 28) : Math.min(520, b.length - 24);
+    const path = utf16.decode(b.subarray(from, from + (len & ~1))).split("\0")[0];
+    if (!path || !sane(at)) return null;
+    return { file, sid, at, size: u64(b, 8), path };
+  }
+
+  // ---- reading a collection
+  const READ = ["index", "journal", "prefetch", "bin"];
+
+  async function readEvidence(sources, onRead, say, drive) {
+    const failed = (s, e) => { if (E.failed.length < 20) E.failed.push({ path: s.path, why: e instanceof ListingError ? e.message : "It could not be read." }); };
+    const count = (kind) => (E.kinds.get(kind) || E.kinds.set(kind, { files: 0, read: 0, bytes: 0 }).get(kind));
+    for (const s of sources) { const k = count(s.kind); k.files++; k.bytes += s.size; }
+
+    const journals = sources.filter((s) => s.kind === "journal");
+    if (journals.length) {
+      say("Reading the change journal");
+      E.journal = newJournal();
+      // Record numbers belong to one drive: a journal from another would be given the wrong folders.
+      // A file list that does not say its drive is taken to be C:, or the first drive there is a journal from.
+      const drives = [...new Set(journals.map((s) => s.drive).filter(Boolean))].sort();
+      if (!drive && drives.length > 1) drive = drives.includes("c") ? "c" : drives[0];
+      for (const s of journals) {
+        if (drive && s.drive && s.drive !== drive) { failed(s, new ListingError(`Not read: it is from drive ${s.drive.toUpperCase()}, and the file list is from drive ${drive.toUpperCase()}.`)); continue; }
+        try { await journalReader(E.journal)(await openSource(s, onRead, Infinity)); E.journal.files++; count("journal").read++; }
+        catch (e) { if (e instanceof RangeError) throw e; failed(s, e); }
+      }
+      if (!E.journal.seen) E.journal = null;
+    }
+    const some = sources.filter((s) => s.kind === "prefetch" || s.kind === "bin");
+    if (some.length) say("Reading Prefetch and the Recycle Bin");
+    for (const s of some) {
+      try {
+        if (s.size > 16 * 1024 ** 2) continue;
+        const bytes = await wholeOf(s, 16 * 1024 ** 2, onRead);
+        if (s.kind === "prefetch") {
+          const pf = readPrefetch(bytes, s.name);
+          if (!pf) continue;
+          E.prefetch.push(pf);
+          E.pfByFile.set(s.name.toLowerCase(), pf);
+          const key = pf.exe.toLowerCase();
+          if (!E.pfByExe.has(key)) E.pfByExe.set(key, []);
+          E.pfByExe.get(key).push(pf);
+        } else {
+          const sid = /(?:^|\\)\$recycle\.bin\\([^\\]+)$/i.exec(s.folder);
+          const rec = readBin(bytes, s.name, sid ? sid[1] : "");
+          if (!rec) continue;
+          E.bin.push(rec);
+        }
+        count(s.kind).read++;
+      } catch (e) { if (e instanceof RangeError) throw e; failed(s, e); }
+    }
+  }
+
+  // A name in the evidence that a rule is about. One the file list has too gets what was seen added to it;
+  // one it does not have is a finding of its own. Called before the folders are numbered again.
+  function settle() {
+    if (!E || !A) return;
+    const more = (i) => L.spotTotals.set(i, (L.spotTotals.get(i) || 0) + 1);
+    const blank = { size: 0, created: "", modified: "", changed: "", born: "", accessed: "", flags: "" };
+    // A journal read without a $MFT has names but not folders. Its records go with the files of the same name.
+    let named = null;
+    const sameName = (rule, low) => {
+      if (!named) {
+        named = new Map();
+        for (const row of L.spots.values()) { const k = row.rule + "|" + row.name.toLowerCase(); if (!named.has(k)) named.set(k, []); named.get(k).push(row); }
+      }
+      return named.get(rule + "|" + low) || [];
+    };
+    for (const [key, hit] of E.hits) {
+      const r = A.rules[hit.rule], live = L.spots.get(key + "|0"), dead = L.spots.get(key + "|1");
+      if (live) live.log = hit;
+      if (dead) dead.log = hit;
+      if (!hit.known) {
+        const rows = sameName(hit.rule, hit.name.toLowerCase());
+        for (const row of rows) if (!row.log) row.log = hit;
+        if (rows.length) continue;
+      }
+      // With no size or times of its own, a journal name cannot be held to a rule that needs them.
+      if (live || dead || r.min_size || r.check) continue;
+      L.spots.set(key + "|j", { ...blank, rule: hit.rule, f: hit.f, folder: hit.folder, name: hit.name, created: stampOf(hit.made),
+        gone: hit.gone ? 1 : 0, at: stampOf(hit.gone || hit.last), source: "journal", log: hit });
+      more(hit.rule);
+    }
+    for (const rec of E.bin) {
+      const cut = rec.path.lastIndexOf("\\"), name = rec.path.slice(cut + 1), low = name.toLowerCase();
+      const folder = cleanPath(rec.path.slice(0, Math.max(0, cut)).replace(/^[a-z]:/i, "")), path = folder.toLowerCase();
+      const known = L.byPath.get(folder), f = known === undefined ? -1 : known;
+      for (const i of rulesFor(f, folder, low) || []) {
+        const r = A.rules[i];
+        if (r.many || r.check || r.skipSet.has(low) || rec.size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
+        L.spots.set(i + "|" + path + "\\" + low + "|b" + rec.file, { ...blank, rule: i, f, folder: copy(folder), name: copy(name), size: rec.size,
+          gone: 1, at: stampOf(rec.at), source: "bin", binned: rec.file });
+        more(i);
+      }
+    }
+    E.hits = null;
+  }
+
+  // What Investigate is told about one finding from the evidence.
+  function attach(row, r) {
+    row.source = r.source || "";
+    if (r.binned) row.binned = r.binned;
+    if (r.log) {
+      const h = r.log;
+      row.log = { n: h.n, known: h.known, made: stampOf(h.made), gone: stampOf(h.gone), events: h.log.map(([t, what, other]) => [stampOf(t), sayWhat(what), other]) };
+    }
+    const low = r.name.toLowerCase(), one = E.pfByFile.get(low);
+    const list = one ? [one] : /\.(?:exe|com|scr)$/.test(low) ? E.pfByExe.get(low.slice(0, 29)) || [] : [];
+    if (list.length) {
+      const runs = [...new Set(list.flatMap((pf) => pf.runs))].sort((a, b) => b - a).slice(0, 8);
+      row.ran = { count: list.reduce((n, pf) => n + pf.count, 0), runs: runs.map(stampOf), files: list.map((pf) => ({ file: pf.file, count: pf.count, path: pf.path })),
+        outside: list[0].outside, more: list[0].more, loaded: list[0].loaded };
+    }
+  }
+
+  // What the collection held, for the Evidence page.
+  function evidence() {
+    if (!E) return { ready: false };
+    const kind = (k) => E.kinds.get(k) || { files: 0, read: 0, bytes: 0 }, j = E.journal;
+    return { ready: true, index: FORMATS[E.index] || "", files: [...E.kinds.values()].reduce((n, k) => n + k.files, 0), failed: E.failed,
+      kinds: Object.fromEntries(["index", "journal", "prefetch", "bin", "registry", "srum", "logs", "links", "other"].map((k) => [k, kind(k)])),
+      journal: j ? { seen: j.seen, kept: j.kept - j.dropped, dropped: j.dropped, first: stampOf(j.first || j.blocks.reduce((t, c) => Math.min(t, c.min), Infinity)), last: stampOf(j.last), paths: L.dirs.f.length > 6 || L.dirs.lost.size > 0 } : null,
+      prefetch: { programs: E.prefetch.length, runs: E.prefetch.reduce((n, pf) => n + pf.runs.length, 0) },
+      bin: { records: E.bin.length } };
+  }
+
+  // Everything the evidence says happened between two times (Unix seconds), oldest first: journal changes,
+  // program runs and files sent to the Recycle Bin. ``q`` is part of a name.
+  const WORDS = [[MADE | GONE, "Created and deleted"], [MADE, "Created"], [GONE, "Deleted"], [NAMED, "Renamed"], [WAS, "Renamed away"], [WROTE, "Changed"], [TIMES, "Times or attributes changed"]];
+  const sayWhat = (what) => { for (const [bits, words] of WORDS) if ((what & bits) === bits) return words; return "Changed"; };
+  function journalRows(from, to, q, limit, each) {
+    const j = E.journal, counts = { total: 0, shown: 0 };
+    if (!j) return counts;
+    for (const c of j.blocks) {
+      if (c.max < from || c.min > to) continue;
+      for (let i = 0; i < c.n; i++) {
+        const t = c.t[i];
+        if (t < from || t > to) continue;
+        let what = c.what[i], name = journalName(c, i), other = "";
+        // A rename is two records: the old name, then the new. Shown as one.
+        if (what & WAS) {
+          let pair = -1;
+          for (let k = i + 1; k < Math.min(c.n, i + 4) && pair < 0; k++) if (c.entry[k] === c.entry[i] && c.what[k] & NAMED) pair = k;
+          if (pair >= 0) continue;
+        } else if (what & NAMED) {
+          for (let k = i - 1; k >= Math.max(0, i - 3) && !other; k--) if (c.entry[k] === c.entry[i] && c.what[k] & WAS) other = journalName(c, k);
+        }
+        if (q && !name.toLowerCase().includes(q) && !other.toLowerCase().includes(q)) continue;
+        counts.total++;
+        if (counts.shown >= limit) continue;
+        counts.shown++;
+        dirOf(c.parent[i], c.pseq[i]);
+        each(t, what, name, other, D.path, D.known);
+      }
+    }
+    return counts;
+  }
+  function events({ from, to, limit = 300, q = "", sources = null }) {
+    if (!E) return { rows: [], total: 0 };
+    const want = (k) => !sources || sources.includes(k), low = q.toLowerCase(), rows = [];
+    let total = 0, upTo = Infinity;
+    if (want("journal")) {
+      const counts = journalRows(from, to, low, limit, (t, what, name, other, folder, known) => rows.push({ t, source: "journal", what: sayWhat(what) + (what & FOLDER ? " folder" : ""), name, other, folder, known }));
+      total += counts.total;
+      // When the journal's rows were cut short, the others stop at the same time.
+      if (counts.total > counts.shown && rows.length) upTo = rows[rows.length - 1].t;
+    }
+    const others = [];
+    if (want("prefetch")) for (const pf of E.prefetch) for (const t of pf.runs) if (t >= from && t <= to && (!low || pf.exe.toLowerCase().includes(low))) others.push({ t, source: "prefetch", what: "Ran", name: pf.exe, other: "", folder: pf.path.slice(0, Math.max(0, pf.path.lastIndexOf("\\"))), known: !!pf.path, count: pf.count });
+    if (want("bin")) for (const rec of E.bin) if (rec.at >= from && rec.at <= to && (!low || rec.path.toLowerCase().includes(low))) { const cut = rec.path.lastIndexOf("\\"); others.push({ t: rec.at, source: "bin", what: "Sent to the Recycle Bin", name: rec.path.slice(cut + 1), other: "", folder: rec.path.slice(0, Math.max(0, cut)), known: true }); }
+    total += others.length;
+    for (const row of others) if (row.t <= upTo) rows.push(row);
+    rows.sort((a, b) => a.t - b.t);
+    return { rows: rows.map((r) => ({ ...r, t: stampOf(r.t) })), total };
+  }
+
   // ---------------------------------------------------------------- loading
 
-  async function load(file, includeDeleted) {
-    L = newListing();
-    let posted = 0;
-    const next = await openBytes(file, (fraction) => {
-      if (performance.now() - posted < 150) return;
-      posted = performance.now();
-      self.postMessage({ type: "progress", fraction, files: L.names.length });
-    });
+  const FORMATS = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", chainsaw: "Chainsaw $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output",
+    text: "Text list of paths", pack: "Trawl offline copy", collection: "Files in the collection" };
 
+  // The listing itself: a $MFT, or one of the other ways of listing files. Returns which it was.
+  async function readListing(s, includeDeleted, onRead) {
+    const next = await openSource(s, onRead);
     const headParts = [];
     let headLen = 0, chunk;
     while (headLen < 262144 && (chunk = await next())) { headParts.push(chunk); headLen += chunk.length; }
     const head = join(headParts, headLen);
-    let format;
-
     if (isMft(head)) {
-      format = "raw";
       await readRawMft(head, next, includeDeleted);
+      return "raw";
+    }
+    const encoding = encodingOf(head);
+    const decode = decoderFor(encoding);
+    let ended = headLen < 262144;
+    const startText = decode(head, ended);
+    const format = formatOf(startText.slice(0, 65536));
+    let reader = null, push = null;
+    const json = [];
+    let jsonLen = 0;
+    if (format === "json") {
+      push = (text) => {
+        jsonLen += text.length;
+        if (jsonLen > MAX_JSON) throw new ListingError("The JSON is over 250 MB. Use a CSV listing instead.");
+        json.push(text);
+      };
     } else {
-      const encoding = encodingOf(head);
-      const decode = decoderFor(encoding);
-      let ended = headLen < 262144;
-      const startText = decode(head, ended);
-      format = formatOf(startText.slice(0, 65536));
-      let reader = null, push = null;
-      const json = [];
-      let jsonLen = 0;
-      if (format === "json") {
-        push = (text) => {
-          jsonLen += text.length;
-          if (jsonLen > MAX_JSON) throw new ListingError("The JSON is over 250 MB. Use a CSV listing instead.");
-          json.push(text);
-        };
-      } else {
-        reader = format === "pack" ? packReader() : format === "mft" ? mftCsvReader(includeDeleted) : format === "csv" || format === "chainsaw" ? csvReader(includeDeleted) : format === "dir" ? dirReader() : textReader();
-        push = lineSplitter(reader.line);
-      }
-      push(startText, ended);
-      while (!ended) {
-        chunk = await next();
-        ended = !chunk;
-        push(decode(chunk || new Uint8Array(0), ended), ended);
-      }
-      if (format === "json") readJson(json.join(""));
-      else reader.end();
+      reader = format === "pack" ? packReader() : format === "mft" ? mftCsvReader(includeDeleted) : format === "csv" || format === "chainsaw" ? csvReader(includeDeleted) : format === "dir" ? dirReader() : textReader();
+      push = lineSplitter(reader.line);
+    }
+    push(startText, ended);
+    while (!ended) {
+      chunk = await next();
+      ended = !chunk;
+      push(decode(chunk || new Uint8Array(0), ended), ended);
+    }
+    if (format === "json") readJson(json.join(""));
+    else reader.end();
+    return format;
+  }
+
+  // ``given`` is what was dropped: one listing, or the files of a collection, loose or in a zip.
+  async function load(given, includeDeleted) {
+    L = newListing();
+    E = null;
+    const sources = await sourcesOf(given);
+    if (!sources.length) throw new ListingError("That zip has no files in it.");
+    for (const s of sources) Object.assign(s, placeOf(s.path));
+    // One file that is not evidence is a listing, as before. Anything more is a collection.
+    const plain = sources.length === 1 && !["journal", "prefetch", "bin"].includes(sources[0].kind);
+    let index = plain ? sources[0] : null;
+    if (!plain) {
+      E = newEvidence();
+      L.dirs = { f: new Numbers(Int32Array, -1), seq: new Numbers(Uint16Array), lost: new Map() };
+      // The file list is the largest $MFT, or failing that the one listing that came with the evidence.
+      for (const s of sources) if (s.kind === "index" && (!index || s.size > index.size)) index = s;
+      const lists = sources.filter((s) => s.kind === "other" && /\.(?:csv|tsv|txt|gz)$/i.test(s.name));
+      if (!index && lists.length === 1 && sources.filter((s) => s.kind === "other").length === 1) index = lists[0];
+    }
+    const reading = sources.filter((s) => s === index || (!plain && READ.includes(s.kind) && s.kind !== "index"));
+    const total = reading.reduce((n, s) => n + s.packed, 0);
+    let read = 0, posted = 0, what = "";
+    const onRead = (n) => {
+      read += n;
+      if (performance.now() - posted < 150) return;
+      posted = performance.now();
+      self.postMessage({ type: "progress", fraction: total ? Math.min(1, read / total) : 1, files: L.names.length, what });
+    };
+    // Several listings together are not a collection: there is nothing to read beside them.
+    if (!index && sources.every((s) => s.kind === "other")) throw new ListingError(`These ${sources.length.toLocaleString("en-GB")} files have no $MFT, change journal, Prefetch files or Recycle Bin records among them. Open one listing at a time, or a collection.`);
+    let format = "collection";
+    if (index) format = await readListing(index, includeDeleted, onRead);
+    else {
+      for (const s of sources) addFile(s.folder, s.name, s.size, s.when, "", null);
+      L.warnings.push("There is no $MFT in this collection, so the file list is only the files that were collected.");
+    }
+    if (E) {
+      E.index = index ? format : "";
+      await readEvidence(sources.filter((s) => s !== index), onRead, (text) => { what = text; posted = 0; onRead(0); }, index && index.kind === "index" ? index.drive : "");
     }
     self.postMessage({ type: "progress", fraction: 1, files: L.names.length, sorting: true });
     finish(format);
@@ -1261,6 +1785,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // Number folders depth first, then total everything.
   function finish(format) {
+    settle();
     L.names.seal();
     L.modified.seal();
     if (L.term) { L.term.seal(); L.also.seal(); }
@@ -1287,6 +1812,7 @@ window.JEB_WORKER = function jebWorker() {
       }
     }
     L.hereOf = null;
+    if (L.dirs) for (let i = 0; i < L.dirs.f.length; i++) if (L.dirs.f.a[i] >= 0) L.dirs.f.a[i] = seqOf[L.dirs.f.a[i]];
 
     // As listings._drop_repeats: not for either kind of $MFT.
     const removed = new Uint8Array(files);
@@ -1318,10 +1844,9 @@ window.JEB_WORKER = function jebWorker() {
     if (format === "chainsaw") L.warnings.push("This lists only the records Chainsaw flagged, not every file on the drive.");
     if (L.badStatus) L.warnings.push(L.badStatus.toLocaleString("en-GB") + " values in the Status column were not recognised and were ignored.");
 
-    const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", chainsaw: "Chainsaw $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths", pack: "Trawl offline copy" };
     const from = L.pack ? { name: L.pack.name, made: L.pack.made, source: L.pack.source, countries: L.pack.countries,
       reviews: [...L.pack.reviews].map(([path, r]) => ({ path, decision: r.decision, note: r.note || "", reviewer: r.reviewer || "", reviewed_at: r.reviewed_at || "" })) } : null;
-    self.postMessage({ type: "done", summary: { format: names[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from } });
+    self.postMessage({ type: "done", summary: { format: FORMATS[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from, evidence: !!E } });
   }
 
   // ---------------------------------------------------------------- the confidence bar
@@ -1663,9 +2188,11 @@ window.JEB_WORKER = function jebWorker() {
           .sort((a, b) => order(b[0].at, a[0].at) || order(a[1], b[1]) || order(a[2], b[2]) || a[0].gone - b[0].gone).map((x) => x[0]);
         const dated = rows.map((r) => r.at).filter((t) => t);
         for (const r of rule.many ? rows.slice(0, 1) : rows.slice(0, R.artefacts.cap)) {
-          found.push({ id: found.length + 1, rule: rule.id, folder: r.folder, name: r.name, size: r.size, created: r.created, modified: r.modified,
+          const row = { id: found.length + 1, rule: rule.id, folder: r.folder, name: r.name, size: r.size, created: r.created, modified: r.modified,
             changed: r.changed, born: r.born, accessed: r.accessed, gone: r.gone, flags: r.flags, when: r.at,
-            files: rule.many ? rows.length : 1, first: rule.many && dated.length ? dated.reduce((a, b) => (b < a ? b : a)) : "", folder_seq: r.seq });
+            files: rule.many ? rows.length : 1, first: rule.many && dated.length ? dated.reduce((a, b) => (b < a ? b : a)) : "", folder_seq: r.seq };
+          if (E) attach(row, r);
+          found.push(row);
         }
       }
       // Files last changed on each day, and High and Medium files last opened on each day.
@@ -1680,12 +2207,14 @@ window.JEB_WORKER = function jebWorker() {
       }
       const sorted = (map) => [...map].sort((a, b) => order(a[0], b[0]));
       const shown = ["id", "question", "title", "shows", "cannot", "next", "weight", "clock", "many", "times", "system", "expect"];
-      L.found = { findings: found, days: sorted(days), opened: sorted(opened),
+      // What was read besides the file list, and the journal's changes on each day.
+      const has = E ? { journal: !!E.journal, prefetch: E.prefetch.length > 0, bin: E.bin.length > 0, paths: L.dirs.f.length > 6 || L.dirs.lost.size > 0 } : null;
+      const changes = E && E.journal ? [...E.journal.days].sort((a, b) => a[0] - b[0]).map(([day, n]) => [stampOf(day * 86400).slice(0, 10), n]) : [];
+      L.found = { findings: found, days: sorted(days), opened: sorted(opened), evidence: has, changes,
         totals: Object.fromEntries([...L.spotTotals].sort((a, b) => a[0] - b[0]).map(([i, n]) => [A.rules[i].id, n])),
         catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: R.artefacts.rules.map((r) => Object.fromEntries(shown.map((k) => [k, r[k]]))) } };
     }
-    const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", chainsaw: "Chainsaw $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths" };
-    return { ready: true, format: names[L.format], utc: ["raw", "mft", "chainsaw"].includes(L.format), partial: L.format === "chainsaw",
+    return { ready: true, format: FORMATS[L.format], utc: ["raw", "mft", "chainsaw"].includes(L.format), partial: L.format === "chainsaw",
       examined: L.examined, gone: L.goneSeen, ...L.found, checked: Object.fromEntries(L.checked) };
   }
 
@@ -1720,6 +2249,53 @@ window.JEB_WORKER = function jebWorker() {
         write([r.folder, r.name, r.size, r.modified, r.status, R.severities[r.severity], r.rule, r.category, r.evidence, r.term, r.also,
           r.confidence === null ? "" : sureWords(r.confidence) + (r.below ? " (not counted)" : "")]);
       }
+    } else if (kind === "timeline" || kind === "findings") {
+      const got = findings();
+      if (!got.ready) throw new ListingError(got.why);
+      const rules = new Map(A.rules.map((r) => [r.id, r])), questions = new Map(R.artefacts.questions.map((q) => [q.id, q.title]));
+      const strength = ["", "Collect", "Worth a look", "Look at first"];
+      const where = (f) => (f.source === "journal" ? "Change journal" : f.source === "bin" ? "Recycle Bin" : "File list");
+      if (kind === "findings") {
+        write(["Question", "Finding", "Strength", "Checked", "Folder", "File", "Size (bytes)", "When", "Created", "Last changed", "Last opened", "State", "Seen in",
+          "Times run", "Last runs", "In the change journal", "Shows", "Cannot show", "Next"]);
+        for (const f of got.findings) {
+          const r = rules.get(f.rule);
+          write([questions.get(r.question), r.title, strength[r.weight], got.checked[r.id] ? "Yes" : "", f.folder, f.name, f.source === "journal" ? "" : f.size, f.when, f.created, f.modified, f.accessed,
+            f.source === "bin" ? "In the Recycle Bin" : f.gone ? "Deleted" : "", where(f) + (f.log && !f.source ? ", change journal" : "") + (f.ran ? ", Prefetch" : ""),
+            f.ran ? f.ran.count : "", f.ran ? f.ran.runs.join("; ") : "", f.log ? f.log.events.map(([t, what, other]) => t + " " + what + (other ? " (" + other + ")" : "")).join("; ") : "",
+            r.shows, r.cannot, r.next]);
+        }
+      } else {
+        // One line for each time, oldest first, in the columns Timesketch reads.
+        write(["datetime", "timestamp_desc", "message", "source", "folder", "name", "finding", "strength"]);
+        const zone = got.utc ? "Z" : "", iso = (stamp, z) => stamp.slice(0, 10) + "T" + (stamp.slice(11, 19) || "00:00:00") + z;
+        const rest = [];
+        for (const f of got.findings) {
+          const r = rules.get(f.rule), path = (f.folder ? f.folder + "\\" : "") + f.name;
+          const times = f.source === "journal" ? [[f.when, f.gone ? "Deleted" : "Last seen in the change journal"]] : f.source === "bin" ? [[f.when, "Sent to the Recycle Bin"]]
+            : [[f.created, r.times[0]], [f.modified, r.times[1]], [f.accessed, "Last opened"], [f.born && f.born !== f.created ? f.born : "", "Name written here"]];
+          const seen = new Set();
+          for (const [stamp, words] of times) {
+            const t = secondsOf(stamp);
+            if (!t || seen.has(stamp)) continue;
+            seen.add(stamp);
+            rest.push([t, [iso(stamp, f.source ? "Z" : zone), words, r.title + ": " + path + (f.gone && !f.source ? " (deleted record)" : ""), where(f), f.folder, f.name, r.title, strength[r.weight]]]);
+          }
+        }
+        if (E) {
+          for (const pf of E.prefetch) pf.runs.forEach((t, i) => rest.push([t, [iso(stampOf(t), "Z"), "Program ran", `${pf.exe} ran${pf.path ? " from " + pf.path : ""}. Run ${pf.runs.length - i} of the last ${pf.runs.length} kept, ${pf.count} in all.`, "Prefetch",
+            pf.path.slice(0, Math.max(0, pf.path.lastIndexOf("\\"))), pf.exe, "", ""]]));
+          for (const rec of E.bin) rest.push([rec.at, [iso(stampOf(rec.at), "Z"), "Sent to the Recycle Bin", "Sent to the Recycle Bin: " + rec.path, "Recycle Bin", rec.path.slice(0, Math.max(0, rec.path.lastIndexOf("\\"))), rec.path.slice(rec.path.lastIndexOf("\\") + 1), "", ""]]);
+        }
+        rest.sort((a, b) => a[0] - b[0]);
+        let k = 0;
+        if (E) journalRows(0, Infinity, "", Infinity, (t, what, name, other, folder, known) => {
+          while (k < rest.length && rest[k][0] <= t) write(rest[k++][1]);
+          const words = sayWhat(what);
+          write([iso(stampOf(t), "Z"), words, words + (what & FOLDER ? " folder" : "") + ": " + (known ? (folder ? folder + "\\" : "") : "(folder not known)\\") + name + (other ? ", was " + other : ""), "Change journal", known ? folder : "", name, "", ""]);
+        });
+        while (k < rest.length) write(rest[k++][1]);
+      }
     } else {
       write(["Folder", "Files", "Size (bytes)", "High", "Medium", "Low", "No match", "System files", "Likely data types"]);
       for (let s = 0; s < L.paths.length; s++) {
@@ -1741,13 +2317,13 @@ window.JEB_WORKER = function jebWorker() {
     return new Blob(parts, { type: "text/csv;charset=utf-8" });
   }
 
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, bar };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, bar, evidence, events };
 
   self.onmessage = async ({ data }) => {
     try {
       if (data.type === "load") {
         setRules(data.rules);
-        await load(data.file, data.includeDeleted);
+        await load(data.files || [{ file: data.file, path: data.file.name }], data.includeDeleted);
       } else {
         self.postMessage({ type: "reply", id: data.id, result: await operations[data.type](data) });
       }

@@ -216,8 +216,10 @@ units, SSH keys and programs in `/dev/shm`.
 ![Findings on a time line, one row for each question, with a checklist](screenshots/investigate.jpg)
 
 Findings are drawn on a time line with one row for each question, or as one
-cluster for each question. Drag along the days under the time line to look
-closer. Each finding gives its times, what it shows, what it cannot show and
+cluster for each question. The time line zooms from years down to a single
+minute: scroll over it, double-click, or use **+** and **−**, and drag to move
+along it. Dragging along the days underneath picks a stretch too. Up close, the
+findings in view are also listed in the order they happened. Each finding gives its times, what it shows, what it cannot show and
 what to do next. The checklist has one line for each kind of file found: tick it
 once it has been looked at. The server keeps the ticks with the listing's name.
 The browser-only version keeps them until the tab is closed.
@@ -237,13 +239,62 @@ In Triage, a file behind one of the stronger findings carries a badge, and
 **Signs to investigate** in the side list counts them.
 
 To see it without a listing of your own, open the browser-only version and
-click **See a made-up break-in**. It loads 5,000 made-up business files and a
-made-up two-week intrusion, and opens on the time line.
+click **See a made-up break-in**. It offers seven: a pasted command (ClickFix),
+an ASPX web shell on an IIS web site, Remote Desktop open to the internet, a
+stolen VPN password, TeamViewer with a weak password, a fake invoice that
+installs ScreenConnect, and a two-week one with everything in it. Each loads
+5,000 made-up business files and the files that break-in left, with a made-up
+change journal, Prefetch files and Recycle Bin records beside them, and opens
+on the time line. **The story** at the top says what happened, to check against
+what was found.
 
 Investigate reads names, sizes and times only. A name is not proof, because
 tools are renamed, and a missing name does not prove a tool was never there. A
 listing imported before this version has to be imported again. An offline copy
 holds the triage results only.
+
+### Evidence: reading a collection
+
+The browser-only version also takes a collection: a zip, or a dropped folder,
+from KAPE, CyLR or Velociraptor. It finds these by their names and reads them
+inside the tab, beside the file list:
+
+| File | Where it is | What it adds |
+| ---- | ----------- | ------------ |
+| Change journal | `C:\$Extend\$J` | Every file created, renamed or deleted over the last days or weeks, with the time, including files that are gone from the drive |
+| Prefetch | `C:\Windows\Prefetch\*.pf` | Which programs ran, how many times, and the last eight times each ran |
+| Recycle Bin records | `$I` files in `C:\$Recycle.Bin` | What was deleted, when, how big it was and where it had been |
+
+**Evidence**, at the top beside Triage and Investigate, lists what was read,
+what the collection holds that is not read yet (registry hives, SRUM, event
+logs, shortcuts) and what is missing, with where each one lives. **Add files**
+reads what is open again together with more.
+
+What they say lands on the Investigate time line:
+
+- A finding gains what the evidence knows about that file: "Ran 14 times", the
+  last runs, where it ran from, and when its name was created, renamed and
+  deleted. Each run is a mark of its own.
+- A name the journal still has, but the file list has lost, is a finding marked
+  **Only in the change journal**. A file sent to the Recycle Bin is found at the
+  place it was deleted from.
+- Zoomed in to three days or less, the list under the time line shows
+  everything in view in the order it happened, not just the findings: each
+  file created, renamed or deleted, each program run. It can be filtered by
+  name and by where it came from.
+- **Download** has two more files: the time line as a CSV in the columns
+  Timesketch reads (`datetime`, `timestamp_desc`, `message`), and the findings
+  with the checklist.
+
+The file list is the collection's `$MFT`. Without one, Triage lists only the
+files that were collected, and the journal has names but not the folders they
+were in. A zip with a password, and a `.tar.gz` or `.7z` collection, has to be
+unpacked first. The browser keeps the newest 4.9 million journal changes.
+
+The local server does not read evidence yet: this is the browser-only version
+only. The Prefetch and journal readers are tested against made-up files in the
+real formats, and the Prefetch decompressor against data compressed by Windows
+itself, but not yet against a collection from a live machine.
 
 ### Browser-only version
 
