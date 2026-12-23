@@ -625,7 +625,7 @@ window.Visuals = (() => {
     { look: "ps", title: "Windows PowerShell", name: "Large or busy server", prompt: "PS C:\\> ", shell: "ps",
       code: "Unblock-File .\\Get-FileListing.ps1; .\\Get-FileListing.ps1 -Path '{folder}' -OutFile \"$env:TEMP\\listing.csv\"",
       note: "Runs at low priority and notes any folder it could not read. Get the script first:",
-      link: ["Get-FileListing.ps1", "https://github.com/dandwhelan/filedirectory/blob/main/tools/Get-FileListing.ps1"] },
+      link: ["Get-FileListing.ps1", "https://github.com/dandwhelan/trawlpiicheck/blob/main/tools/Get-FileListing.ps1"] },
   ];
   // Colour the command for reading. Copying uses the plain text.
   function paintCode(code) {
