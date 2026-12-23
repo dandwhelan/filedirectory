@@ -1,0 +1,3058 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tZBmE1xO/jBzjhUi9UOq1ficYNp4TCDNpCrZHMsVLuw=' 'sha256-zLfCInGwDBSMiDao4NTfUSpqHR3jT/O3722G77OnTNE=' 'sha256-n3ffJ62UQ7EgoxbrDgcqXeYdL23er+Yze+2HsNAVNEE=' 'sha256-C2KfpSLHd1jiWtOcK51AzQKKdipB41uOWRAaZJm8WxY=' 'sha256-lsH5UYvuhlXwYiv/wtqeAwsXZlQZz2zae3VJkeblVFw='; style-src 'sha256-OUNVNEhVmcGEb7VTEGdFW2Nczn9IniqKB4SEDuubP+Y='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trawl offline copy</title>
+<style>/* Shared by the local page and docs/. No web fonts, no images. */
+:root {
+  color-scheme: light dark;
+  --chrome:#e6edf7; --side:#f2f6fc; --panel:#ffffff; --raise:#ffffff; --ink:#16202e; --soft:#506076; --line:#d8e1ed; --hover:#e9f0fb; --pick:#d6e5ff; --accent:#2257d4; --on-accent:#ffffff;
+  --high:#d3263b; --medium:#ef7a1a; --low:#e9c63c; --none:#8fa0b6; --sys:#b9c5d6;
+  --h1:#dce8fc; --h2:#a9c8f7; --h3:#6c9dec; --h4:#366fd6; --h5:#1a4299;
+  --ring1:#eaf1fc; --ring2:#d6e3f8; --ring-line:#b9cdec; --sheet:#ffffff; --page:#ffffff; --page-line:#a9b8cc;
+  --back-a:#3f86ea; --back-b:#2f6fd6; --front-a:#8cc0ff; --front-b:#4d95f3;
+  --shadow:0 1px 2px rgb(22 32 46 / .06), 0 8px 24px rgb(22 32 46 / .08);
+}
+@media (prefers-color-scheme: dark) { :root {
+  --chrome:#0d131c; --side:#121a26; --panel:#172130; --raise:#1f2b3d; --ink:#e9eff8; --soft:#a3b3c9; --line:#2a384c; --hover:#213049; --pick:#28447a; --accent:#86b4ff; --on-accent:#0c1626;
+  --high:#f5455a; --medium:#f79f45; --low:#9a9040; --none:#6d7f98; --sys:#43526a;
+  --h1:#1f3253; --h2:#294d8b; --h3:#3c70c6; --h4:#6d9ff0; --h5:#b9d3ff;
+  --ring1:#1e2b40; --ring2:#28395a; --ring-line:#3b5178; --sheet:#dfe8f5; --page:#26344a; --page-line:#5a6f8d;
+  --back-a:#2f6bc4; --back-b:#2558a6; --front-a:#6fabf7; --front-b:#3f82dd;
+  --shadow:0 1px 2px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .3);
+} }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html { height:100%; }
+body { margin:0; min-height:100%; background:var(--chrome); color:var(--ink); font:16px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif; }
+h1, h2, h3, p, ul, ol, dl, dd { margin:0; padding:0; }
+ul, ol { list-style:none; }
+h1, h2, h3 { font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif; line-height:1.2; letter-spacing:-.01em; text-wrap:balance; }
+a { color:var(--accent); }
+small, .small { font-size:14px; color:var(--soft); }
+.bad { color:var(--high); }
+button, select, input, textarea { font:inherit; color:inherit; }
+button { cursor:pointer; background:none; border:0; padding:0; text-align:inherit; }
+button:disabled { cursor:default; opacity:.4; }
+select, textarea, input:not([type=checkbox]):not([type=file]) { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:7px 10px; }
+:focus-visible { outline:3px solid var(--accent); outline-offset:2px; border-radius:6px; }
+.main:focus { outline:0; }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.icon { width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.i-dots, .i-more, .i-list { stroke-width:2.6; }
+.v3 { --c:var(--high); } .v2 { --c:var(--medium); } .v1 { --c:var(--low); } .v0 { --c:var(--none); } .vx { --c:var(--sys); }
+i.v3, i.v2, i.v1, i.v0, i.vx, button.v3, button.v2, button.v1, button.v0, button.vx { background:var(--c); }
+svg .v3, svg .v2, svg .v1, svg .v0, svg .vx { fill:var(--c); }
+.dot { display:inline-block; width:12px; height:12px; border-radius:50%; flex:none; }
+.main-button, .explorer .main-button { background:var(--accent); color:var(--on-accent); font-weight:600; border-radius:10px; padding:10px 18px; }
+.main-button:hover { filter:brightness(1.1); }
+.link { color:var(--accent); text-decoration:underline; }
+
+/* ---- the window ---- */
+.explorer { height:100vh; height:100dvh; display:grid; grid-template-rows:auto auto auto minmax(0,1fr) auto; background:var(--chrome); }
+.titlebar { display:flex; align-items:center; gap:14px; padding:10px 16px 6px; min-height:54px; }
+.titlebar .gap { flex:1; } .titlebar label { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--soft); } .titlebar select { color:var(--ink); max-width:300px; padding:5px 8px; }
+.brand { display:flex; align-items:center; gap:10px; font-weight:650; font-size:17px; white-space:nowrap; text-decoration:none; color:inherit; } .brand .folder-art { width:30px; }
+.brand small { font-weight:400; overflow:hidden; text-overflow:ellipsis; max-width:34ch; }
+.toolbar { display:flex; align-items:center; gap:6px; padding:4px 16px; }
+.round { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; flex:none; } .round:hover:not(:disabled) { background:var(--pick); }
+.address { flex:1; min-width:0; height:44px; display:flex; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:0 6px; margin:0 6px; overflow-x:auto; scrollbar-width:none; }
+.address span { display:flex; align-items:center; white-space:nowrap; } .address button { display:flex; align-items:center; gap:8px; padding:5px 9px; border-radius:7px; } .address button:hover { background:var(--hover); }
+.address b, .address [aria-current] { font-weight:650; padding:5px 9px; } .address .i-chevron { width:15px; height:15px; color:var(--soft); }
+.search { position:relative; width:min(330px,30vw); } .search .icon { position:absolute; left:12px; top:12px; color:var(--soft); } .search input { width:100%; height:44px; padding-left:40px !important; border-radius:10px !important; }
+.commands { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; padding:8px 16px 10px; }
+.views { display:flex; flex-wrap:wrap; gap:2px; } .views button { display:flex; align-items:center; gap:7px; padding:7px 12px; border-radius:9px; font-size:15px; } .views button:hover { background:var(--pick); }
+.views [aria-pressed=true] { background:var(--panel); box-shadow:var(--shadow); font-weight:650; } .views [aria-pressed=true] .icon { color:var(--accent); }
+.views .rule { width:1px; background:var(--line); margin:6px 6px; }
+.options { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; } .options:empty { display:none; } .inline select { padding:5px 8px; }
+.choice { display:inline-flex; border:1px solid var(--line); border-radius:9px; background:var(--side); padding:2px; } .choice button { padding:4px 12px; border-radius:7px; font-size:15px; } .choice [aria-pressed=true] { background:var(--accent); color:var(--on-accent); font-weight:600; }
+.left-out { display:flex; gap:12px; align-items:center; margin-left:auto; padding:5px 6px 5px 14px; border-radius:9px; background:var(--pick); font-size:15px; } .left-out button { font-weight:650; background:var(--panel); border-radius:7px; padding:3px 12px; }
+.panes { display:grid; position:relative; grid-template-columns:var(--side-width,360px) minmax(0,1fr) 310px; min-height:0; gap:0; margin:0 16px; border:1px solid var(--line); border-radius:14px; overflow:hidden; background:var(--panel); box-shadow:var(--shadow); }
+.side { background:var(--side); border-right:1px solid var(--line); overflow:auto; padding:12px 8px 30px; }
+.edge { position:absolute; z-index:5; top:0; bottom:0; left:calc(var(--side-width,360px) - 4px); width:9px; cursor:col-resize; touch-action:none; } .edge:hover, .edge:active { background:linear-gradient(90deg, transparent 3px, var(--accent) 3px 6px, transparent 6px); }
+.main { overflow:auto; padding:0 20px 40px; position:relative; }
+.details { border-left:1px solid var(--line); overflow:auto; padding:20px; overflow-wrap:anywhere; background:var(--side); }
+.busy .main { opacity:.55; transition:opacity .15s; } .busy .panes { cursor:progress; }
+.statusbar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:4px 24px; padding:7px 22px 9px; font-size:14px; color:var(--soft); }
+.legend { display:flex; flex-wrap:wrap; gap:2px 6px; } .legend button { display:flex; align-items:center; gap:7px; padding:3px 9px; border-radius:7px; } .legend button:hover:not(:disabled) { background:var(--pick); } .legend b { color:var(--ink); font-variant-numeric:tabular-nums; }
+.side-toggle { display:none; }
+
+/* ---- the folder tree ---- */
+.side h2 { font-size:15px; margin:18px 10px 2px; } .side > .small { margin:0 10px 6px; }
+.quick button { display:flex; align-items:center; gap:12px; width:100%; padding:8px 10px; border-radius:9px; } .quick button:hover { background:var(--hover); } .quick [aria-current] { background:var(--pick); font-weight:600; }
+.quick span { flex:1; } .quick b { font-size:14px; font-variant-numeric:tabular-nums; } .quick .dot { margin:0 4px; } .quick .icon { color:var(--soft); }
+.tree-tools { display:flex; flex-wrap:wrap; gap:6px; margin:0 8px 8px; } .tree-tools button { font-size:14px; border:1px solid var(--line); background:var(--panel); border-radius:7px; padding:3px 10px; } .tree-tools button:hover { border-color:var(--accent); }
+.tree { font-size:15px; } .tree ul { margin-left:12px; border-left:2px solid var(--line); }
+.row { display:flex; align-items:center; border-radius:9px; padding-right:6px; } .row:hover { background:var(--hover); } .row.on { background:var(--pick); }
+.twist { width:34px; height:38px; display:grid; place-items:center; flex:none; border-radius:9px; color:var(--ink); } .twist .icon { width:22px; height:22px; stroke-width:2.8; transition:transform .16s; } .twist:hover { background:var(--panel); color:var(--accent); } .open > .twist .icon { transform:rotate(90deg); } .twist.none { visibility:hidden; }
+.row input { width:17px; height:17px; margin:0 7px 0 0; flex:none; accent-color:var(--accent); }
+.folder-name { display:flex; align-items:center; gap:7px; flex:1; min-width:0; padding:6px 4px; } .folder-name > span:nth-child(2) { flex:1; min-width:0; overflow-wrap:break-word; line-height:1.3; } .row.on .folder-name { font-weight:600; }
+.art { display:grid; flex:none; } .art .folder-art { width:28px; } .art .icon { width:26px; color:var(--accent); }
+.count { font-size:13px; font-weight:650; font-variant-numeric:tabular-nums; padding:1px 6px; border-radius:20px; border:1.5px solid var(--high); } .count:empty { display:none; }
+.row.off .folder-name, .row.off .count, tr.off td, .tile.off { opacity:.5; }
+.more button { color:var(--accent); font-weight:600; padding:8px 14px; }
+
+/* ---- folder and file pictures ---- */
+.folder-art, .file-art { display:block; flex:none; overflow:visible; }
+.back-a { stop-color:var(--back-a); } .back-b { stop-color:var(--back-b); } .front-a { stop-color:var(--front-a); } .front-b { stop-color:var(--front-b); }
+#shades { position:absolute; }
+.folder-art .sheet { stroke:var(--panel); stroke-width:1.2; } .folder-art .shine { stroke:#fff; stroke-opacity:.45; stroke-width:1.6; fill:none; stroke-linecap:round; }
+.file-art .page { fill:var(--page); stroke:var(--page-line); stroke-width:2; } .file-art .corner { fill:var(--page-line); opacity:.55; } .file-art .lines { stroke:var(--page-line); stroke-width:3; stroke-linecap:round; } .file-art .tag { fill:#5b6b82; } .file-art text { fill:#fff; font-size:13px; font-weight:700; }
+.k-doc .tag { fill:#2a63c9; } .k-sheet .tag { fill:#1e7a4f; } .k-image .tag { fill:#8046b8; } .k-mail .tag { fill:#0f7285; } .k-slides .tag { fill:#a63f7c; } .k-zip .tag { fill:#6b5a3e; } .file-art .mark { stroke:var(--panel); stroke-width:3; }
+
+/* ---- list and tiles ---- */
+table.files { table-layout:fixed; width:100%; border-collapse:separate; border-spacing:0; font-size:15.5px; } .files th { font-size:14px; font-weight:600; color:var(--soft); text-align:left; }
+.files thead th { position:sticky; top:0; z-index:2; background:var(--panel); border-bottom:1px solid var(--line); padding:12px 10px 9px; white-space:nowrap; } .files thead button { font-weight:600; } .files thead button:hover { color:var(--accent); } .arrow { font-style:normal; font-size:10px; margin-left:6px; }
+.files td { padding:7px 10px; border-bottom:1px solid color-mix(in srgb, var(--line) 55%, transparent); overflow-wrap:anywhere; } .files td small { display:block; } .files .n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; overflow-wrap:normal; }
+.files .late { white-space:nowrap; overflow-wrap:normal; color:var(--soft); font-variant-numeric:tabular-nums; } .files th.late { width:112px; } .files th.n { width:114px; } .files th.sens { width:31%; } .files small b { color:var(--ink); } .files tbody tr:hover td { background:var(--hover); } .files .chosen td { background:var(--pick) !important; }
+.log th:first-child { width:34%; } .log td { overflow-wrap:break-word; }
+.files td:first-child { border-radius:9px 0 0 9px; } .files td:last-child { border-radius:0 9px 9px 0; }
+.cell { display:flex; align-items:center; gap:12px; } .cell .folder-art { width:38px; } .cell .file-art { width:28px; margin:0 5px; } .is-folder { cursor:pointer; }
+.name { font-weight:500; overflow-wrap:anywhere; } .is-folder .name { font-weight:650; } .name:hover { color:var(--accent); text-decoration:underline; }
+.enter { display:inline-flex; align-items:center; gap:2px; color:var(--accent); font-weight:600; padding:4px 6px 4px 12px; border-radius:8px; } .enter:hover { background:var(--pick); } .enter .icon { width:18px; }
+.bar { display:flex; gap:2px; height:12px; min-width:3px; } .bar i { min-width:2px; border-radius:2px; } .bar i:first-child { border-radius:6px 2px 2px 6px; } .bar i:last-child { border-radius:2px 6px 6px 2px; } .bar i:only-child { border-radius:6px; }
+.pill { display:inline-flex; align-items:center; gap:7px; font-size:14px; white-space:nowrap; } .verdict { display:inline-flex; align-items:center; gap:4px; font-size:13px; color:var(--soft); margin-left:10px; } .verdict .icon { width:15px; }
+.tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; padding-top:16px; }
+.tile { display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center; padding:16px 10px 12px; border-radius:14px; border:1px solid transparent; transition:background .12s, transform .12s; } .tile:hover { background:var(--hover); transform:translateY(-2px); } .tile.chosen { background:var(--pick); }
+.tile .folder-art { width:104px; } .tile .file-art { width:58px; margin:4px 0 7px; } .tile-name { font-weight:600; overflow-wrap:anywhere; line-height:1.3; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; } .tile small b { color:var(--ink); } .tile .bar { width:80% !important; height:6px; margin-top:4px; } .tiles .more { grid-column:1/-1; text-align:center; }
+.notice, .hint { margin:14px 0 6px; } .hint { color:var(--soft); } .notice { background:var(--pick); border-radius:10px; padding:10px 16px; } .notice button { font-weight:650; text-decoration:underline; } .empty { padding:40px 10px; color:var(--soft); text-align:center; }
+.results-top { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 16px; padding-top:18px; } .results-top h2 { font-size:24px; } .results-top span { color:var(--soft); } .results-top button { display:flex; align-items:center; gap:6px; margin-left:auto; padding:6px 12px; border-radius:8px; } .results-top button:hover { background:var(--hover); }
+.filters { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin:14px 0 8px; } .filters label { font-size:14px; color:var(--soft); } .filters select { display:block; max-width:230px; color:var(--ink); } .filters .set select { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+.ranks { padding-top:12px; } .ranks button { display:grid; grid-template-columns:52px minmax(0,1fr) minmax(120px,30%); gap:14px; align-items:center; width:100%; padding:10px; border-radius:12px; } .ranks button:hover { background:var(--hover); } .ranks .folder-art { width:52px; } .rank-name small { display:block; overflow-wrap:anywhere; } .rank-name .verdict { margin:0; }
+.track { display:block; height:10px; border-radius:6px; background:color-mix(in srgb, var(--line) 60%, transparent); } .fill { display:block; height:100%; border-radius:6px; min-width:3px; }
+
+/* ---- details ---- */
+.details h2 { font-size:21px; } .details h3 { font-size:15px; margin:22px 0 6px; } .details .path { margin-top:4px; } .big-art { margin-bottom:12px; } .big-art .folder-art { width:112px; } .big-art .file-art { width:74px; } .details > .main-button { margin-top:14px; }
+.hero { margin:16px 0 12px; } .hero b { display:block; font-size:44px; line-height:1.05; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; } .hero span { display:block; text-wrap:balance; }
+.split-bar { display:flex; gap:2px; height:22px; margin-bottom:8px; } .split-bar button { min-width:3px; border-radius:3px; } .split-bar button:first-child { border-radius:8px 3px 3px 8px; } .split-bar button:last-child { border-radius:3px 8px 8px 3px; } .split-bar button:only-child { border-radius:8px; } .split-bar button:hover { filter:brightness(1.12); }
+.top-types button { display:grid; grid-template-columns:1fr auto; gap:3px 10px; width:100%; padding:6px 8px; margin:0 -8px; border-radius:8px; font-size:15px; width:calc(100% + 16px); } .top-types button:hover { background:var(--hover); } .top-types .track { grid-column:1/-1; height:8px; } .top-types b { font-variant-numeric:tabular-nums; } .likely li { display:grid; grid-template-columns:1fr auto; gap:3px 10px; padding:6px 0; font-size:15px; } .likely .fill { background:var(--accent); }
+.switch { display:flex; gap:12px; align-items:center; margin-top:22px; font-weight:600; } .switch small { display:block; font-weight:400; } .switch input { appearance:none; width:44px; height:25px; border-radius:20px; background:var(--none); position:relative; margin:0; cursor:pointer; flex:none; } .switch input::after { content:""; position:absolute; width:19px; height:19px; left:3px; top:3px; border-radius:50%; background:#fff; transition:left .14s; } .switch input:checked { background:var(--accent); } .switch input:checked::after { left:22px; } .switch input:indeterminate { background:var(--h3); } .switch input:indeterminate::after { left:12px; }
+.details dt { font-size:14px; color:var(--soft); margin-top:12px; } .details > button:not(.main-button) { margin:18px 0; color:var(--accent); font-weight:650; }
+.review label { display:block; font-size:14px; color:var(--soft); margin-top:10px; } .review select, .review input, .review textarea { display:block; width:100%; color:var(--ink); } .review .main-button { margin:12px 0 6px; }
+
+/* ---- charts ---- */
+.view svg { display:block; } .bubbles { margin:6px auto 0; width:100%; } .dots, .blocks { width:100%; } .view.dots { padding-top:20px; }
+.dots circle { stroke:var(--panel); stroke-width:.8; } .live circle { cursor:pointer; } .live circle:hover { stroke:var(--ink); stroke-width:2; } .dots text, .blocks text { fill:var(--soft); font-size:15px; } .dots .strong, .blocks .strong { fill:var(--ink); font-weight:650; }
+.ring > circle:not([class]) { fill:var(--ring1); stroke:var(--ring-line); stroke-width:1; } .depth0 > circle:not([class]) { fill:none; stroke:none; } .depth2 > circle:not([class]) { fill:var(--ring2); } .depth1:not(.group), .depth2:not(.group), circle.go { cursor:pointer; } .ring:not(.depth0):not(.group):hover:not(:has(.ring:hover)) > circle:not([class]) { stroke:var(--accent); stroke-width:3; } circle.go:hover { stroke:var(--ink); stroke-width:2; }
+.names { pointer-events:none; } .names text { text-anchor:middle; font-weight:650; fill:var(--ink); stroke:var(--panel); stroke-width:4px; paint-order:stroke; stroke-linejoin:round; }
+.face { fill:var(--ring1); } .block.go { cursor:pointer; } .block.go:hover .face { fill:var(--pick); } .blocks text { font-size:14px; pointer-events:none; }
+@media (prefers-reduced-motion: no-preference) { .arrive { animation:arrive .32s ease-out; } @keyframes arrive { from { opacity:0; transform:scale(.96); } } }
+.scroll { overflow-x:auto; } .heat { border-collapse:separate; border-spacing:2px; font-size:14px; width:100%; table-layout:fixed; } .heat th:first-child { width:236px; } .heat thead th:last-child { width:58px; text-align:right; } .heat thead span { display:block; width:0; white-space:nowrap; } .heat th { font-weight:500; text-align:center; color:var(--soft); padding:4px 2px; } .heat thead th:first-child, .heat tbody th { text-align:left; } .heat tbody th { color:var(--ink); padding-right:10px; line-height:1.25; } .heat tbody th .dot { width:10px; height:10px; margin-right:9px; } .heat td { padding:0; } .heat td.n { text-align:right; padding-left:10px; font-variant-numeric:tabular-nums; }
+.heat button { display:block; width:100%; height:28px; border-radius:5px; } .heat td:not(.n):empty { background:color-mix(in srgb, var(--line) 28%, transparent); border-radius:5px; } .heat button:hover { outline:2px solid var(--ink); }
+.h1 { background:var(--h1); } .h2 { background:var(--h2); } .h3 { background:var(--h3); } .h4 { background:var(--h4); } .h5 { background:var(--h5); }
+.scale { display:flex; flex-wrap:wrap; gap:6px 18px; margin:14px 0; font-size:14px; color:var(--soft); } .scale span { display:inline-flex; align-items:center; gap:7px; } .scale i { width:18px; height:14px; border-radius:4px; } .years > button { color:var(--accent); font-weight:600; }
+.types .band th { padding:22px 10px 6px; font-size:17px; color:var(--ink); } .types .band .dot { margin-right:10px; } .types .band small { margin-left:12px; font-weight:400; } .types thead th:nth-child(2) { width:30%; } .types thead th.n { width:92px; white-space:normal; } .types .band:hover td { background:none; }
+#tip { position:fixed; z-index:50; pointer-events:none; background:var(--ink); color:var(--panel); border-radius:9px; padding:8px 12px; font-size:14px; line-height:1.4; max-width:320px; box-shadow:var(--shadow); overflow-wrap:anywhere; } #tip b, #tip span { display:block; }
+
+/* ---- menus ---- */
+.menu { position:relative; } .menu summary { list-style:none; display:flex; align-items:center; gap:8px; padding:7px 13px; border-radius:9px; cursor:pointer; } .menu summary::-webkit-details-marker { display:none; } .menu summary:hover, .menu[open] summary, .titlebar > button:hover { background:var(--pick); }
+.menu-list { position:absolute; right:0; top:calc(100% + 4px); z-index:20; background:var(--raise); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); padding:6px; width:290px; } .menu-list > * { display:block; width:100%; padding:9px 12px; border-radius:8px; color:inherit; text-decoration:none; } .menu-list > *:hover { background:var(--hover); } .menu-list small { display:block; }
+.titlebar > button { display:flex; align-items:center; gap:8px; padding:7px 13px; border-radius:9px; }
+
+/* ---- the start page ---- */
+.start { max-width:1240px; margin:0 auto; padding:18px 28px 70px; } .start > header { display:flex; align-items:center; gap:18px; padding:6px 0; } .start > header a:not(.brand) { font-size:15px; }
+.start section { margin-top:64px; } .start h2 { font-size:32px; margin-bottom:8px; } .start h2 + p { font-size:18px; max-width:68ch; }
+.landing { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.02fr); gap:28px 56px; align-items:center; margin-top:34px !important; } .landing h1 { font-size:clamp(34px,4.3vw,56px); line-height:1.06; letter-spacing:-.03em; } .landing .lead { font-size:20px; margin:18px 0 26px; max-width:46ch; }
+.dropzone { display:flex; align-items:center; gap:22px; background:var(--panel); border:2px dashed var(--h3); border-radius:20px; padding:22px 26px; cursor:pointer; box-shadow:var(--shadow); transition:border-color .15s, transform .15s; } .dropzone:hover, .over .dropzone { border-color:var(--accent); border-style:solid; } .over .dropzone { transform:scale(1.02); } .dropzone .folder-art { width:92px; } .dropzone .sheet { transition:transform .25s; } .dropzone:hover .sheet, .over .sheet { transform:translateY(-7px); } .dropzone b { display:block; font-size:21px; line-height:1.3; } .dropzone:focus-within { outline:3px solid var(--accent); outline-offset:3px; }
+.countries { margin-top:16px; font-size:15px; } .countries summary { cursor:pointer; color:var(--soft); } .countries summary b { color:var(--ink); font-weight:600; } .countries p { margin:10px 0; color:var(--soft); max-width:60ch; } .countries > div { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px 22px; } .countries fieldset { border:0; padding:0; margin:0; display:grid; gap:6px; align-content:start; } .countries legend { font-size:13px; font-weight:650; color:var(--soft); text-transform:uppercase; letter-spacing:.04em; padding:0; margin-bottom:6px; }
+.under { display:flex; flex-wrap:wrap; align-items:center; gap:12px 22px; margin-top:18px; } .check { display:flex; gap:9px; align-items:center; font-size:15px; } .check input { width:18px; height:18px; accent-color:var(--accent); }
+.second-button { border:1.5px solid var(--accent); color:var(--accent); font-weight:650; border-radius:10px; padding:9px 17px; } .second-button:hover { background:var(--pick); }
+.show { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); padding:20px 22px 14px; } .show-top { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; align-items:center; margin-bottom:10px; }
+.steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:18px; margin-top:22px; } .steps li, .card { background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:22px 24px; } .steps h3, .card h3 { font-size:19px; margin:12px 0 6px; } .steps svg { height:64px; width:auto; }
+.target { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-top:22px; font-weight:600; } .target input { width:min(440px,100%); font-family:"Cascadia Mono",Consolas,monospace; }
+.ways { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr)); gap:30px 26px; margin-top:20px; } .way { min-width:0; display:flex; flex-direction:column; } .way.best, .way:last-child { grid-column:1/-1; } .way h3 { font-size:19px; margin-bottom:10px; display:flex; align-items:center; gap:12px; } .way > .small { margin-top:9px; font-size:15px; } .way.off .term { opacity:.5; }
+.badge { font:650 13px/1 "Segoe UI",sans-serif; letter-spacing:0; background:var(--accent); color:var(--on-accent); padding:5px 10px; border-radius:20px; }
+.term { --t:#0c0c0c; --b:#262626; position:relative; flex:1; display:flex; flex-direction:column; border-radius:12px; overflow:hidden; background:var(--t); color:#f0f0f0; box-shadow:0 2px 4px rgb(10 16 28 / .2), 0 16px 36px rgb(10 16 28 / .24); border:1px solid rgb(255 255 255 / .1); }
+.term.ps { --t:#012456; --b:#0b1a35; } .term.nix { --t:#300a24; --b:#3a3437; }
+.term-bar { display:flex; align-items:center; height:38px; background:var(--b); padding-left:8px; font-size:14px; } .term-title { display:flex; align-items:center; gap:9px; background:var(--t); height:32px; align-self:flex-end; padding:0 16px 0 12px; border-radius:9px 9px 0 0; } .nix .term-title { background:none; margin:0 auto; align-self:center; padding-right:70px; } .term-icon { font:700 10px/1 Consolas,monospace; background:#2f6fd6; color:#fff; padding:4px 4px; border-radius:4px; } .cmd .term-icon { background:#5a5a5a; } .nix .term-icon { display:none; }
+.winbuttons { margin-left:auto; display:flex; } .winbuttons i { font-style:normal; width:42px; text-align:center; opacity:.75; } .lights { display:flex; gap:8px; padding:0 6px; } .lights i { width:13px; height:13px; border-radius:50%; background:#8b8488; } .lights i:first-child { background:#e95420; }
+.term pre { margin:0; padding:18px 20px 62px; font:15px/1.65 "Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace; white-space:pre-wrap; overflow-wrap:anywhere; flex:1; } .term pre:focus-visible { outline-offset:-4px; }
+.t-prompt { color:#b8c4d8; user-select:none; } .nix .t-prompt { color:#9be36c; } .t-cmd { color:#ffe983; } .cmd .t-cmd, .nix .t-cmd { color:#fff; font-weight:600; } .t-str { color:#8fdcec; } .t-opt { color:#b9c7dd; white-space:nowrap; } .t-sym { color:#ff9ec4; }
+.cursor { display:inline-block; width:9px; height:18px; background:#f0f0f0; vertical-align:-3px; margin-left:4px; } @media (prefers-reduced-motion: no-preference) { .cursor { animation:blink 1.1s steps(1) 6; } @keyframes blink { 50% { opacity:0; } } }
+.term-copy { position:absolute; right:12px; bottom:12px; display:flex; align-items:center; gap:7px; background:#fff; color:#16202e; font-weight:650; font-size:15px; padding:6px 14px; border-radius:8px; } .term-copy:hover:not(:disabled) { background:#d6e5ff; } .term-copy.done { background:#b8f0c8; } .term-copy .icon { width:17px; }
+.reading { display:grid; place-items:center; text-align:center; min-height:70vh; gap:14px; } .reading .folder-art { width:150px; } progress { width:min(420px,80vw); height:12px; accent-color:var(--accent); }
+.alert { position:fixed; z-index:60; left:50%; bottom:54px; transform:translateX(-50%); background:var(--raise); border:1px solid var(--line); border-left:6px solid var(--high); border-radius:12px; padding:13px 20px; box-shadow:var(--shadow); max-width:min(640px,92vw); }
+.import-form { display:flex; flex-wrap:wrap; gap:16px; align-items:end; margin-top:16px; } .import-form label { font-weight:600; } .import-form input { display:block; margin-top:4px; }
+
+@media (max-width:1250px) { .explorer { --side-width:290px; } .panes { grid-template-columns:var(--side-width) minmax(0,1fr) 270px; } .views span:not(.rule) { font-size:14px; } }
+@media (max-width:1020px) { .panes { grid-template-columns:var(--side-width) minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; } .details { grid-column:1/-1; border-left:0; border-top:1px solid var(--line); max-height:34vh; } .big-art { display:none; } .landing { grid-template-columns:minmax(0,1fr); } }
+@media (max-width:760px) {
+  .titlebar { flex-wrap:wrap; } .toolbar { flex-wrap:wrap; } .address { order:5; flex-basis:100%; margin:0; } .search { flex:1; width:auto; } .side-toggle { display:flex; align-items:center; gap:7px; padding:8px 12px; border-radius:9px; background:var(--panel); border:1px solid var(--line); }
+  .panes { grid-template-columns:minmax(0,1fr); margin:0 6px; } .side, .edge { display:none; } .side-open .side { display:block; position:absolute; z-index:15; inset:0; box-shadow:var(--shadow); } .main { padding:0 10px 30px; } .late, .files .n:not(:last-child) { display:none; } .views button span { display:none; } .statusbar .legend { display:none; } .start { padding:14px 16px 50px; } .ranks button { grid-template-columns:44px minmax(0,1fr); } .rank-bar { grid-column:2; }
+}
+</style>
+</head>
+<body>
+<p id="message" class="alert" role="alert" hidden></p>
+<p id="announce" class="sr" role="status"></p>
+<div id="browser" hidden></div>
+<div id="working" class="reading">
+  <div>
+    <div id="working-art"></div>
+    <h2 id="working-name">Opening this offline copy</h2>
+    <p><progress id="progress" max="1" value="0" aria-label="Opening progress"></progress></p>
+    <p id="progress-text" role="status"></p>
+    <noscript><p>This page needs JavaScript to show what it holds.</p></noscript>
+  </div>
+</div>
+<script type="application/octet-stream" id="pack">@@PACK@@</script>
+<script>"use strict";
+// Charts, icons and command windows shared by the local page and docs/.
+// Plain script, no libraries. File and folder names are untrusted: they only
+// ever reach the page through textContent.
+window.Visuals = (() => {
+  const LEVELS = [3, 2, 1, 0, -1]; // the order of every list of counts
+  const NAMES = { 3: "High", 2: "Medium", 1: "Low", 0: "No match", "-1": "System or program" };
+  // What the two levels without a rule behind them mean.
+  const ABOUT = { 0: "Nothing in the name points to personal data. The file could still hold some.",
+    "-1": "Programs and system files, which do not hold personal records." };
+  const SVG = "http://www.w3.org/2000/svg";
+  const colour = (s) => "v" + (s < 0 ? "x" : s);
+  const num = (n) => Number(n || 0).toLocaleString("en-GB");
+  const size = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : num(Math.ceil((b || 0) / 1e3)) + " KB";
+  const sum = (list) => list.reduce((a, b) => a + b, 0);
+  const plural = (n, word) => num(n) + " " + word + (n === 1 ? "" : "s");
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function el(tag, props = {}, ...kids) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...kids.filter((k) => k !== null && k !== undefined && k !== "").map((k) => k instanceof Node ? k : String(k)));
+    return node;
+  }
+  function svg(tag, attrs = {}, text) {
+    const node = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  // ------------------------------------------------------------------ icons
+
+  const ICONS = {
+    chevron: "M9 5l7 7-7 7",
+    copy: "M9 9h10v11H9zM5 15V4h10",
+    tick: "M5 13l4.5 4.5L19 7",
+    up: "M12 19V5M6 11l6-6 6 6",
+    back: "M19 12H5M11 6l-6 6 6 6",
+    forward: "M5 12h14M13 6l6 6-6 6",
+    search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20 20",
+    drive: "M4 6h16v12H4zM4 13h16M16.5 15.5h.01",
+    flag: "M6 21V4h11l-2.5 4L17 12H6",
+    clock: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.5l3 2",
+    close: "M6 6l12 12M18 6L6 18",
+    download: "M12 4v11M7 11l5 5 5-5M5 20h14",
+    more: "M5 12h.01M12 12h.01M19 12h.01",
+    add: "M12 5v14M5 12h14",
+    list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+    tiles: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+    bubbles: "M8.5 4.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM17 12a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM8.5 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+    blocks: "M4 4h6v16H4zM12 4h8v6h-8zM12 12h8v3h-8zM12 17h8v3h-8z",
+    dots: "M5 6h.01M12 6h.01M19 6h.01M5 12h.01M12 12h.01M19 12h.01M5 18h.01M12 18h.01M19 18h.01",
+    years: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+    types: "M4 7h12M4 12h16M4 17h7",
+  };
+  function icon(name) {
+    const s = svg("svg", { viewBox: "0 0 24 24", class: "icon i-" + name, "aria-hidden": "true" });
+    s.append(svg("path", { d: ICONS[name] }));
+    return s;
+  }
+
+  // ---------------------------------------------------------------- tooltip
+
+  const tips = new WeakMap();
+  let bubble = null;
+  function tip(node, title, ...lines) { tips.set(node, [title, ...lines]); return node; }
+  function hideTip() { if (bubble) bubble.hidden = true; }
+  function showTip(node, x, y) {
+    const lines = tips.get(node);
+    if (!bubble) document.body.append(bubble = el("div", { id: "tip", hidden: true, ariaHidden: "true" }));
+    bubble.replaceChildren(el("b", {}, lines[0]), ...lines.slice(1).filter(Boolean).map((l) => el("span", {}, l)));
+    bubble.hidden = false;
+    const box = bubble.getBoundingClientRect();
+    bubble.style.left = Math.max(8, Math.min(x + 16, innerWidth - box.width - 8)) + "px";
+    bubble.style.top = (y + 20 + box.height > innerHeight ? Math.max(8, y - box.height - 14) : y + 20) + "px";
+  }
+  function find(node) {
+    while (node && node !== document) { if (tips.has(node)) return node; node = node.parentNode; }
+    return null;
+  }
+  document.addEventListener("pointermove", (e) => {
+    const node = find(e.target);
+    if (node) showTip(node, e.clientX, e.clientY); else hideTip();
+  });
+  document.addEventListener("focusin", (e) => {
+    const node = find(e.target);
+    if (!node || !e.target.matches(":focus-visible")) return hideTip();
+    const box = node.getBoundingClientRect();
+    showTip(node, box.left, box.bottom - 12);
+  });
+  document.addEventListener("focusout", hideTip);
+  addEventListener("scroll", hideTip, true);
+
+  // ------------------------------------------------------------ small parts
+
+  // A thin bar split by sensitivity. ``counts`` is in LEVELS order.
+  function bar(counts, share = 1) {
+    const total = sum(counts), box = el("span", { className: "bar" });
+    box.style.width = Math.max(share * 100, total ? 1.5 : 0) + "%";
+    LEVELS.forEach((s, i) => {
+      if (!counts[i]) return;
+      const part = el("i", { className: colour(s) });
+      part.style.flexGrow = counts[i] / total;
+      box.append(part);
+    });
+    return tip(box, plural(total, "file"), ...LEVELS.map((s, i) => counts[i] ? NAMES[s] + ": " + num(counts[i]) : ""));
+  }
+
+  // One row of buttons where one is on.
+  function choice(label, options, value, onPick) {
+    const box = el("div", { className: "choice", role: "group", ariaLabel: label });
+    for (const [key, text] of options) {
+      const b = el("button", { type: "button", ariaPressed: String(key === value) }, text);
+      b.onclick = () => {
+        for (const other of box.children) other.ariaPressed = String(other === b);
+        onPick(key);
+      };
+      box.append(b);
+    }
+    return box;
+  }
+
+  // Totals by sensitivity. This is also the colour key for every chart.
+  function legend(counts, onPick) {
+    return el("ul", { className: "legend" }, ...LEVELS.map((s, i) => el("li", {},
+      el("button", { type: "button", disabled: !counts[i] || !onPick, onclick: () => onPick({ severity: s }), title: ABOUT[s] || (onPick ? "See these files" : "") },
+        el("i", { className: "dot " + colour(s) }), el("span", {}, NAMES[s]), el("b", {}, num(counts[i]))))));
+  }
+
+  // One wide bar, split by sensitivity.
+  function splitBar(counts, onPick) {
+    const files = sum(counts), box = el("div", { className: "split-bar" });
+    LEVELS.forEach((s, i) => {
+      if (!counts[i]) return;
+      const part = el("button", { type: "button", className: colour(s), disabled: !onPick, ariaLabel: `${NAMES[s]}: ${plural(counts[i], "file")}`, onclick: () => onPick({ severity: s }) });
+      part.style.flexGrow = counts[i] / files;
+      box.append(tip(part, NAMES[s], plural(counts[i], "file"), (counts[i] / files * 100).toFixed(1) + "% of these files", ABOUT[s] || ""));
+    });
+    return box;
+  }
+
+  // --------------------------------------------------------- folders and files
+
+  // Colours for the folder pictures, once per page. The stops are set in CSS.
+  function shades() {
+    if (document.getElementById("shades")) return;
+    const defs = svg("defs"), holder = svg("svg", { id: "shades", width: 0, height: 0, "aria-hidden": "true" });
+    for (const name of ["back", "front"]) {
+      const g = svg("linearGradient", { id: "shade-" + name, x1: 0, y1: 0, x2: 0, y2: 1 });
+      g.append(svg("stop", { offset: 0, class: name + "-a" }), svg("stop", { offset: 1, class: name + "-b" }));
+      defs.append(g);
+    }
+    holder.append(defs);
+    document.body.append(holder);
+  }
+  // A folder with a sheet of paper for each sensitivity found inside it.
+  function folderArt(counts, cls = "") {
+    shades();
+    const s = svg("svg", { viewBox: "0 0 96 80", class: "folder-art " + cls, "aria-hidden": "true" });
+    s.append(svg("path", { d: "M6 16a7 7 0 0 1 7-7h22a7 7 0 0 1 5 2l6 6h37a7 7 0 0 1 7 7v40a7 7 0 0 1-7 7H13a7 7 0 0 1-7-7z", fill: "url(#shade-back)" }));
+    const sheets = LEVELS.filter((v, i) => v > 0 && counts[i]).reverse();
+    sheets.forEach((v, i) => {
+      const behind = sheets.length - 1 - i, inset = 12 + behind * 4;
+      s.append(svg("rect", { x: inset, y: 22 - behind * 5, width: 96 - inset * 2, height: 34, rx: 3, class: "sheet " + colour(v) }));
+    });
+    s.append(svg("path", { d: "M4 37a6 6 0 0 1 6-6h76a6 6 0 0 1 6 6.6l-3 29a7 7 0 0 1-7 6.4H14a7 7 0 0 1-7-6.4z", fill: "url(#shade-front)" }),
+      svg("path", { d: "M10 33.5h76", class: "shine" }));
+    return s;
+  }
+  const KINDS = { doc: "doc docx odt rtf docm dot dotx", sheet: "xls xlsx xlsm csv ods tsv xlsb", image: "jpg jpeg png gif bmp tif tiff heic svg psd",
+    mail: "msg eml pst ost", zip: "zip 7z rar gz tar", slides: "ppt pptx pps ppsx", pdf: "pdf", data: "mdb accdb db sql bak xml json" };
+  function fileArt(name, severity, cls = "") {
+    const ext = /\.([A-Za-z0-9]{1,5})$/.exec(name)?.[1].toLowerCase() || "";
+    const kind = Object.keys(KINDS).find((k) => KINDS[k].split(" ").includes(ext)) || "other";
+    const s = svg("svg", { viewBox: "0 0 64 80", class: "file-art k-" + kind + " " + cls, "aria-hidden": "true" });
+    s.append(svg("path", { d: "M8 9a5 5 0 0 1 5-5h26l17 17v50a5 5 0 0 1-5 5H13a5 5 0 0 1-5-5z", class: "page" }), svg("path", { d: "M39 4v12a5 5 0 0 0 5 5h12z", class: "corner" }),
+      svg("path", { d: "M17 30h30M17 38h22", class: "lines" }), svg("rect", { x: 3, y: 47, width: 44, height: 19, rx: 4, class: "tag" }),
+      svg("text", { x: 25, y: 61, "text-anchor": "middle" }, ext.slice(0, 4).toUpperCase() || "FILE"));
+    if (severity > 0) s.append(svg("circle", { cx: 52, cy: 68, r: 9, class: "mark " + colour(severity) }));
+    return s;
+  }
+
+  const ink = document.createElement("canvas").getContext("2d");
+  function fit(text, width, px, weight = 400) {
+    ink.font = weight + " " + px + "px 'Segoe UI', system-ui, sans-serif";
+    if (ink.measureText(text).width <= width) return text;
+    let lo = 0, hi = text.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (ink.measureText(text.slice(0, mid) + "\u2026").width <= width) lo = mid; else hi = mid - 1;
+    }
+    return lo > 2 ? text.slice(0, lo).trimEnd() + "\u2026" : "";
+  }
+
+  // ------------------------------------------------------------ 1,000 dots
+
+  // Share ``room`` whole dots between groups, largest remainder first.
+  function deal(groups, room) {
+    const total = sum(groups.map((g) => g.files));
+    const out = groups.map((g) => ({ g, exact: total ? g.files / total * room : 0 }));
+    out.forEach((o) => { o.n = Math.floor(o.exact); });
+    let left = Math.min(room, total) - sum(out.map((o) => o.n));
+    for (const o of [...out].sort((a, b) => (b.exact - b.n) - (a.exact - a.n))) if (left-- > 0) o.n++;
+    return out;
+  }
+  function group(cells, key) {
+    const map = new Map();
+    for (const c of cells) {
+      const k = c[key];
+      if (!map.has(k)) map.set(k, { key: k, files: 0, cells: [] });
+      const g = map.get(k);
+      g.files += c.files;
+      g.cells.push(c);
+    }
+    return [...map.values()].sort((a, b) => b.files - a.files);
+  }
+  // Dealt a level at a time, so each sensitivity gets exactly its fair share.
+  function makeDots(cells) {
+    const total = sum(cells.map((c) => c.files)), dots = [];
+    for (const a of deal(group(cells, "severity"), Math.min(1000, total)))
+      for (const b of deal(group(a.g.cells, "rule"), a.n))
+        for (const c of deal(group(b.g.cells, "year"), b.n))
+          for (let i = 0; i < c.n; i++) dots.push({ severity: a.g.key, rule: b.g.key, year: c.g.key });
+    return dots.sort((a, b) => b.severity - a.severity || a.rule.localeCompare(b.rule) || a.year.localeCompare(b.year));
+  }
+
+  // [year, severity, rule, files, bytes] rows, with odd years treated as undated.
+  // No year, or one that cannot be right.
+  const noDate = (year) => year < "1980" || year > String(new Date().getUTCFullYear() + 1);
+  function readCells(rows) {
+    return rows.map(([year, severity, rule, files, bytes]) => ({ year: noDate(year) ? "" : year, severity, rule, files, bytes }));
+  }
+  function yearSpan(cells) {
+    const seen = cells.map((c) => c.year).filter(Boolean).sort();
+    if (!seen.length) return [];
+    const from = Number(seen[0]), to = Number(seen[seen.length - 1]);
+    return Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
+  }
+
+  const LAYOUTS = {
+    // Sunflower heads, one per sensitivity.
+    severity(dots, cells, width, room, step = 7.6) {
+      const small = step < 5.4, gap = small ? 14 : 26, spots = [], labels = [];
+      const groups = LEVELS.map((s) => ({ s, dots: dots.filter((d) => d.severity === s), files: sum(cells.filter((c) => c.severity === s).map((c) => c.files)) }))
+        .filter((g) => g.dots.length);
+      const rows = [[]];
+      let used = 0;
+      for (const g of groups) {
+        g.r = step * Math.sqrt(g.dots.length) + 6;
+        g.w = Math.max(g.r * 2, small ? 100 : 128) + gap;
+        if (used + g.w > width && rows[rows.length - 1].length) { rows.push([]); used = 0; }
+        rows[rows.length - 1].push(g);
+        used += g.w;
+      }
+      let y = 6;
+      for (const row of rows) {
+        const tall = Math.max(...row.map((g) => g.r)), wide = sum(row.map((g) => g.w));
+        let x = (width - wide) / 2;
+        for (const g of row) {
+          const cx = x + g.w / 2, cy = y + tall;
+          g.dots.forEach((d, i) => {
+            const a = i * 2.399963, r = step * Math.sqrt(i + 0.5);
+            spots.push([d, cx + r * Math.cos(a), cy + r * Math.sin(a), step * 0.68]);
+          });
+          labels.push({ x: cx, y: cy + g.r + 22, text: NAMES[g.s], cls: "strong", anchor: "middle" },
+            { x: cx, y: cy + g.r + 42, text: plural(g.files, "file"), anchor: "middle" });
+          x += g.w;
+        }
+        y += tall * 2 + 62;
+      }
+      // Too tall for the space: try again with smaller dots.
+      if (y > room && step > 4.2) return LAYOUTS.severity(dots, cells, width, room, step - 0.4);
+      return { spots, labels, height: y };
+    },
+    // One strip of dots per data type.
+    rule(dots, cells, width) {
+      const spots = [], labels = [], step = 13.5, side = width > 640 ? 270 : 0;
+      const groups = new Map();
+      const count = new Map();
+      for (const d of dots) count.set(d.rule + d.severity, (count.get(d.rule + d.severity) || 0) + 1);
+      for (const d of dots) {
+        const name = !d.rule ? NAMES[d.severity] : count.get(d.rule + d.severity) >= 4 ? d.rule : "Other " + NAMES[d.severity].toLowerCase() + " types";
+        if (!groups.has(name)) groups.set(name, { name, severity: d.severity, dots: [] });
+        groups.get(name).dots.push(d);
+      }
+      const last = (g) => g.name.startsWith("Other ");
+      const across = Math.max(8, Math.floor((width - side - 8) / step));
+      let y = 4;
+      for (const g of [...groups.values()].sort((a, b) => b.severity - a.severity || last(a) - last(b) || b.dots.length - a.dots.length)) {
+        labels.push({ x: 0, y: y + 13, text: fit(g.name, side ? side - 20 : width, 15), full: g.name });
+        const top = side ? y + 8 : y + 28;
+        g.dots.forEach((d, i) => spots.push([d, side + 6 + (i % across) * step, top + Math.floor(i / across) * step, 5]));
+        y = top + Math.ceil(g.dots.length / across) * step + 8;
+      }
+      return { spots, labels, height: y };
+    },
+    // Dots stacked up by the year the file was last changed.
+    year(dots, cells, width) {
+      const span = yearSpan(cells);
+      if (dots.some((d) => !d.year)) span.push("");
+      const wide = width / Math.max(span.length, 1), spots = [], labels = [];
+      const piles = span.map((y) => dots.filter((d) => d.year === y)), most = Math.max(1, ...piles.map((p) => p.length));
+      let step = 13.5;
+      while (step > 5 && Math.ceil(most / Math.max(1, Math.floor((wide - 6) / step))) * step > 380) step -= 0.5;
+      const across = Math.max(1, Math.floor((wide - 6) / step)), height = Math.ceil(most / across) * step;
+      const every = Math.ceil(44 / wide);
+      piles.forEach((pile, k) => {
+        const left = k * wide + (wide - across * step) / 2 + step / 2;
+        pile.forEach((d, i) => spots.push([d, left + (i % across) * step, height - Math.floor(i / across) * step, step * 0.38]));
+        if (k % every === 0 || !span[k]) labels.push({ x: k * wide + wide / 2, y: height + 28, text: span[k] || "No date", anchor: "middle" });
+      });
+      return { spots, labels, height: height + 40 };
+    },
+  };
+
+  function dots(box, rows, onPick, start = "severity") {
+    const cells = readCells(rows), all = makeDots(cells), total = sum(cells.map((c) => c.files));
+    const each = Math.round(total / Math.max(all.length, 1));
+    const stage = svg("svg", { class: "dots", role: "img" }), words = svg("g"), layer = svg("g");
+    stage.append(words, layer);
+    for (const d of all) {
+      d.node = svg("circle", { class: colour(d.severity), r: 0 });
+      tip(d.node, d.rule || NAMES[d.severity], d.rule ? NAMES[d.severity] + " sensitivity" : "", d.year ? "Last changed in " + d.year : "",
+        each > 1 ? "This dot stands for about " + num(each) + " files" : "One file");
+      if (onPick) d.node.addEventListener("click", () => onPick({ severity: d.severity, rule: d.rule, year: d.year || "none" }));
+      layer.append(d.node);
+    }
+    if (onPick) stage.classList.add("live");
+    let by = start, run = 0;
+    function draw(animate) {
+      const width = Math.max(280, box.clientWidth), plan = LAYOUTS[by](all, cells, width, Math.max(330, Math.min(innerHeight - 300, width))), mine = ++run;
+      stage.setAttribute("viewBox", `0 0 ${width} ${plan.height}`);
+      stage.style.height = plan.height + "px";
+      stage.setAttribute("aria-label", `${num(all.length)} dots standing for ${plural(total, "file")}, grouped by ${{ severity: "sensitivity", rule: "type of data", year: "year last changed" }[by]}.`);
+      words.replaceChildren(...plan.labels.map((l) => {
+        const t = svg("text", { x: l.x, y: l.y, class: l.cls || "", "text-anchor": l.anchor || "start" }, l.text);
+        return l.full && l.full !== l.text ? tip(t, l.full) : t;
+      }));
+      const place = (d, x, y, r) => { d.x = x; d.y = y; d.r = r; d.node.setAttribute("cx", x.toFixed(1)); d.node.setAttribute("cy", y.toFixed(1)); d.node.setAttribute("r", r.toFixed(2)); };
+      const finish = () => plan.spots.forEach(([d, x, y, r]) => place(d, x, y, r));
+      if (!animate || calm()) return finish();
+      const from = plan.spots.map(([d, x, y]) => d.x === undefined ? [x, y + 40, 0] : [d.x, d.y, d.r]);
+      const began = performance.now(), wait = plan.spots.map((_, i) => i / plan.spots.length * 350);
+      const frame = (now) => {
+        if (mine !== run) return;
+        let busy = false;
+        plan.spots.forEach(([d, x, y, r], i) => {
+          const t = Math.max(0, Math.min(1, (now - began - wait[i]) / 750)), k = 1 - Math.pow(1 - t, 3);
+          if (t < 1) busy = true;
+          place(d, from[i][0] + (x - from[i][0]) * k, from[i][1] + (y - from[i][1]) * k, from[i][2] + (r - from[i][2]) * k);
+        });
+        if (busy) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      setTimeout(() => { if (mine === run) { run++; finish(); } }, 1400); // a hidden tab gets no frames
+    }
+    box.replaceChildren(stage);
+    resized(box, () => draw(false));
+    draw(true);
+    return { each, group(name) { by = name; draw(true); } };
+  }
+
+  // Redraw when the box changes width, and stop once it has left the page.
+  function resized(box, fn) {
+    let width = box.clientWidth;
+    box.watcher?.disconnect();
+    box.watcher = new ResizeObserver(() => {
+      if (box.clientWidth && Math.abs(box.clientWidth - width) > 4) { width = box.clientWidth; fn(); }
+    });
+    box.watcher.observe(box);
+  }
+
+  // -------------------------------------------------------------- year grid
+
+  function yearGrid(box, rows, onPick) {
+    const cells = readCells(rows).filter((c) => c.rule && c.severity >= 1), span = yearSpan(cells);
+    const types = new Map();
+    for (const c of cells) {
+      const key = c.severity + c.rule;
+      if (!types.has(key)) types.set(key, { rule: c.rule, severity: c.severity, files: 0, years: {} });
+      const t = types.get(key);
+      t.files += c.files;
+      t.years[c.year] = (t.years[c.year] || 0) + c.files;
+    }
+    const list = [...types.values()].sort((a, b) => b.severity - a.severity || b.files - a.files);
+    if (!span.length || !list.length) return box.replaceChildren(el("p", { className: "small" }, "This listing has no dates to show."));
+    const band = (n) => Math.min(5, Math.floor(Math.log10(n)) + 1);
+    let shown = 12;
+    function draw() {
+      const body = el("tbody");
+      for (const t of list.slice(0, shown)) {
+        body.append(el("tr", {}, el("th", { scope: "row" }, el("i", { className: "dot " + colour(t.severity) }), el("span", {}, t.rule)),
+          ...span.map((y) => {
+            const n = t.years[y];
+            if (!n) return el("td", {});
+            const b = el("button", { type: "button", className: "h" + band(n), tabIndex: -1, ariaLabel: `${t.rule}, ${y}: ${plural(n, "file")}`,
+              onclick: () => onPick({ rule: t.rule, severity: t.severity, year: y }) });
+            return el("td", {}, tip(b, plural(n, "file"), t.rule, "Last changed in " + y));
+          }), el("td", { className: "n" }, num(t.files))));
+      }
+      const wide = Math.max(9, (box.clientWidth - 300) / span.length), every = [1, 2, 5, 10].find((n) => n * wide > 38) || 10;
+      const table = el("table", { className: "heat" },
+        el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Type of data"), ...span.map((y) => el("th", { scope: "col" }, Number(y) % every ? "" : el("span", {}, y))), el("th", { scope: "col", className: "n" }, "Files"))), body);
+      const first = table.querySelector("button");
+      if (first) first.tabIndex = 0;
+      // One tab stop, then arrow keys move between filled squares.
+      table.onkeydown = (e) => {
+        const move = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key];
+        const cell = e.target.closest("td");
+        if (!move || !cell) return;
+        e.preventDefault();
+        let x = cell.cellIndex, y = cell.parentNode.rowIndex, next = null;
+        while (!next) {
+          x += move[0]; y += move[1];
+          const to = table.rows[y]?.cells[x];
+          if (!to || !y || !x) return;
+          next = to.querySelector("button");
+        }
+        e.target.tabIndex = -1;
+        next.tabIndex = 0;
+        next.focus();
+      };
+      box.replaceChildren(el("div", { className: "scroll" }, table),
+        el("div", { className: "scale" }, el("span", {}, "Files:"), ...["1 to 9", "10 to 99", "100 to 999", "1,000 to 9,999", "10,000 or more"].map((t, i) => el("span", {}, el("i", { className: "h" + (i + 1) }), t))),
+        list.length > 12 ? el("button", { type: "button", onclick: () => { shown = shown > 12 ? 12 : list.length; draw(); } }, shown > 12 ? "Show fewer types" : `Show all ${list.length} types`) : "");
+    }
+    draw();
+    resized(box, draw);
+  }
+
+  // ---------------------------------------------------------- types of data
+
+  function typeTable(box, rows, onPick) {
+    const found = new Map();
+    for (const [, severity, rule, files, bytes, folderOnly] of rows) {
+      const key = severity + rule;
+      if (!found.has(key)) found.set(key, { rule, severity, files: 0, bytes: 0, folderOnly: 0 });
+      const t = found.get(key);
+      t.files += files; t.bytes += bytes; t.folderOnly += folderOnly || 0;
+    }
+    const all = [...found.values()], body = [];
+    if (!all.length) return box.replaceChildren(el("p", { className: "empty" }, "No files to show."));
+    for (const s of LEVELS) {
+      const list = all.filter((t) => t.severity === s).sort((a, b) => b.files - a.files);
+      if (!list.length) continue;
+      const most = list[0].files;
+      body.push(el("tr", { className: "band" }, el("th", { colSpan: 5, scope: "rowgroup" }, el("i", { className: "dot " + colour(s) }), NAMES[s], el("small", {}, plural(sum(list.map((t) => t.files)), "file")))));
+      for (const t of list) {
+        const track = el("span", { className: "track" }), fill = el("i", { className: "fill " + colour(s) });
+        fill.style.width = Math.max(0.6, Math.min(1, t.files / most) * 100) + "%";
+        track.append(fill);
+        body.push(el("tr", {}, el("td", {}, el("button", { type: "button", className: "name", onclick: () => onPick({ rule: t.rule, severity: s }) }, t.rule || "No type matched")),
+          el("td", { className: "wide" }, t.rule ? track : ""), el("td", { className: "n" }, num(t.files)), el("td", { className: "n" }, t.rule ? num(t.folderOnly) : ""), el("td", { className: "n" }, size(t.bytes))));
+      }
+    }
+    box.replaceChildren(el("table", { className: "files types" }, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Likely type of data"), el("th", {}), el("th", { scope: "col", className: "n" }, "Files"),
+      tip(el("th", { scope: "col", className: "n" }, "Folder name only"), "Weaker matches", "Only the folder name matched, not the file name"), el("th", { scope: "col", className: "n" }, "Size"))), el("tbody", {}, ...body)));
+  }
+
+  // ------------------------------------------------------------- folder maps
+
+  // Place circles touching each other, biggest first, around the middle.
+  function pack(items, gap) {
+    items.sort((a, b) => b.r - a.r);
+    const done = [];
+    for (const c of items) {
+      const r = c.r + gap;
+      let best = done.length ? null : [0, 0];
+      if (done.length === 1) best = [done[0].r + gap + r, 0];
+      let near = Infinity;
+      for (let i = 0; done.length > 1 && i < done.length; i++) for (let j = i + 1; j < done.length; j++) {
+        const a = done[i], b = done[j], ra = a.r + gap + r, rb = b.r + gap + r;
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+        if (d > ra + rb || d < Math.abs(ra - rb) || !d) continue;
+        const k = (ra * ra - rb * rb + d * d) / (2 * d), h = Math.sqrt(Math.max(0, ra * ra - k * k));
+        for (const side of [1, -1]) {
+          const x = a.x + (dx * k - side * dy * h) / d, y = a.y + (dy * k + side * dx * h) / d, away = Math.hypot(x, y);
+          if (away < near && done.every((o) => o === a || o === b || Math.hypot(o.x - x, o.y - y) >= o.r + gap + r - 1e-6)) { near = away; best = [x, y]; }
+        }
+      }
+      [c.x, c.y] = best || [near, 0];
+      done.push(c);
+    }
+    // Walk towards the furthest edge in smaller and smaller steps to find the middle.
+    const reach = (c, x, y) => Math.hypot(c.x - x, c.y - y) + c.r;
+    let cx = 0, cy = 0;
+    for (let i = 2; done.length && i < 300; i++) {
+      const far = done.reduce((a, b) => (reach(b, cx, cy) > reach(a, cx, cy) ? b : a)), d = Math.hypot(far.x - cx, far.y - cy) || 1;
+      cx += (far.x + (far.x - cx) / d * far.r - cx) / i;
+      cy += (far.y + (far.y - cy) / d * far.r - cy) / i;
+    }
+    const radius = Math.max(0, ...done.map((c) => reach(c, cx, cy)));
+    for (const c of done) { c.x -= cx; c.y -= cy; }
+    return radius;
+  }
+
+  // Lines for the note beside the pointer.
+  const about = (n) => [plural(sum(n.files), "file") + ", " + size(sum(n.bytes)), ...LEVELS.slice(0, 3).map((s, i) => n.files[i] ? NAMES[s] + ": " + num(n.files[i]) : "")];
+
+  // Folders as circles, two levels deep. ``open(seq)`` goes in, ``pick`` shows files.
+  function bubbles(stage, data, by, { open, pick }) {
+    const n = data.node, which = by === "files" ? 0 : 1, radius = (v) => Math.sqrt(v), gap = Math.sqrt(sum(n[by])) / 150;
+    const specks = (counts, node) => LEVELS.map((s, i) => counts[i] ? { r: radius(counts[i]), severity: s, of: node } : null).filter(Boolean);
+    const loose = data.types.slice(0, 30).map(([rule, severity, files, bytes]) => ({ r: radius([files, bytes][which]), severity, rule, files }));
+    for (const s of LEVELS) {
+      const rest = data.types.slice(30).filter((t) => t[1] === s);
+      if (rest.length) loose.push({ r: radius(sum(rest.map((t) => t[2 + which]))), severity: s, rule: "", other: true, files: sum(rest.map((t) => t[2])) });
+    }
+    function build(node, depth) {
+      let kids;
+      const name = node.name;
+      // Go straight through folders that hold nothing but one folder.
+      while (depth && node.children.length === 1 && !node.own && !node.more) node = { ...node.children[0], name };
+      if (depth === 2 || depth && !node.children.length && !node.more) kids = specks(node[by], node);
+      else {
+        kids = node.children.map((c) => build(c, depth + 1));
+        if (node.more) {
+          const more = { kids: specks(node.more[by], node), node: { ...node.more, name: plural(node.more.folders, "smaller folder"), group: true } };
+          more.r = pack(more.kids, gap) + gap * 3;
+          kids.push(more);
+        }
+        if (!depth) kids.push(...loose);
+        else if (node.own) kids.push(...specks(node.own[which], node));
+      }
+      kids = kids.filter((k) => k.r > 0);
+      return { kids, node, r: pack(kids, gap) + gap * (depth ? 3 : 2) };
+    }
+    const root = build(n, 0), across = Math.max(300, Math.min(stage.clientWidth || 640, Math.max(420, innerHeight - 310))), scale = across / 2 / (root.r || 1);
+    const chart = svg("svg", { viewBox: `0 0 ${across} ${across}`, class: "bubbles arrive", role: "img", "aria-label": "Folders drawn as circles. The List view has the same folders as buttons." });
+    chart.style.maxWidth = across + "px";
+    const text = svg("g", { class: "names" });
+    const zoomTo = (x, y, r) => new Promise((done) => {
+      if (calm()) return done();
+      const began = performance.now(), size = r * 2.1;
+      const frame = (now) => {
+        const t = Math.max(0, Math.min(1, (now - began) / 380)), k = t * t * (3 - 2 * t), w = across + (size - across) * k;
+        chart.setAttribute("viewBox", `${(x - size / 2) * k} ${(y - size / 2) * k} ${w} ${w}`);
+        if (t < 1) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      setTimeout(done, 400);
+    });
+    (function paint(c, ox, oy, depth, into) {
+      const x = ox + (c.x || 0) * scale, y = oy + (c.y || 0) * scale, r = c.r * scale;
+      if (r < 0.6) return;
+      if (c.kids) {
+        const g = svg("g", { class: "ring depth" + depth + (c.node.group ? " group" : "") });
+        g.append(svg("circle", { cx: x, cy: y, r }));
+        into.append(g);
+        if (depth) {
+          tip(g, c.node.name, ...about(c.node), c.node.group ? "" : "Click to open");
+          if (!c.node.group) g.addEventListener("click", async (e) => { e.stopPropagation(); hideTip(); await zoomTo(x, y, r); open(c.node.seq); });
+        }
+        for (const k of c.kids) paint(k, x, y, depth + 1, g);
+        const px = depth === 1 ? 15 : 13, name = depth === 1 && r > 30 || depth === 2 && r > 44 ? fit(c.node.name, r * 1.7, px, 600) : "";
+        if (name) text.append(svg("text", { x, y: depth === 1 ? y - r + Math.min(r * 0.42, 30) : y + 4, "font-size": px }, name));
+      } else {
+        const dot = svg("circle", { cx: x, cy: y, r, class: colour(c.severity) });
+        into.append(dot);
+        if (c.rule === undefined) return;
+        const label = c.other ? "Other types" : c.rule || NAMES[c.severity];
+        tip(dot, label, plural(c.files, "file") + " directly in this folder", c.other ? "" : "Click to see them");
+        if (!c.other) {
+          dot.classList.add("go");
+          dot.addEventListener("click", () => pick({ direct: true, rule: c.rule, severity: c.severity }));
+        }
+        const name = r > 34 ? fit(label, r * 1.7, 13, 600) : "";
+        if (name) text.append(svg("text", { x, y: y + 4, "font-size": 13 }, name));
+      }
+    })(root, across / 2, across / 2, 0, chart);
+    chart.append(text);
+    stage.replaceChildren(chart);
+  }
+
+  // Folders as columns, left to right. The taller the block, the more it holds.
+  function blocks(stage, data, by, { open }) {
+    const n = data.node, which = by === "files" ? 0 : 1, values = (c) => c[by];
+    const width = Math.max(320, stage.clientWidth || 640), height = Math.max(440, innerHeight - 310), deep = width > 620 ? 4 : 3, col = width / deep;
+    const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, class: "blocks arrive", role: "img", "aria-label": "Folders drawn as columns, left to right. The List view has the same folders as buttons." });
+    chart.style.height = height + "px";
+    function block(depth, y, h, name, counts, notes, go) {
+      if (h < 1.5) return;
+      const x = depth * col, tall = Math.max(1, h - 2), total = sum(counts), g = svg("g", { class: "block" + (go ? " go" : "") });
+      g.append(svg("rect", { x, y, width: col - 3, height: tall, rx: Math.min(6, tall / 2), class: "face" }));
+      let top = y;
+      LEVELS.forEach((s, i) => {
+        if (!counts[i]) return;
+        const part = counts[i] / total * tall;
+        g.append(svg("rect", { x, y: top, width: 10, height: part, class: colour(s) }));
+        top += part;
+      });
+      const two = h > 46, line = y + Math.min(h / 2 + (two ? -4 : 5), 26);
+      if (h > 20) g.append(svg("text", { x: x + 20, y: line, class: "strong" }, fit(name, col - 34, 14, 600)));
+      if (two) g.append(svg("text", { x: x + 20, y: line + 19 }, fit(notes[0], col - 34, 13)));
+      tip(g, name, ...notes, go ? "Click to open" : "");
+      if (go) g.addEventListener("click", go);
+      chart.append(g);
+    }
+    (function paint(node, depth, y, h) {
+      block(depth, y, h, node.name || "All files", values(node), about(node), depth ? () => open(node.seq) : null);
+      if (depth + 1 >= deep || !node.children.length && !node.more) return;
+      const total = sum(values(node)) || 1;
+      for (const c of node.children) { const part = sum(values(c)) / total * h; paint(c, depth + 1, y, part); y += part; }
+      if (node.more) { const part = sum(values(node.more)) / total * h; block(depth + 1, y, part, plural(node.more.folders, "smaller folder"), values(node.more), about(node.more)); y += part; }
+      if (node.own) block(depth + 1, y, sum(node.own[which]) / total * h, "Files in this folder", node.own[which], about({ files: node.own[0], bytes: node.own[1] }));
+    })(n, 0, 0, height);
+    stage.replaceChildren(chart);
+  }
+
+  // -------------------------------------------------------- command windows
+
+  const WAYS = [
+    { look: "ps", title: "Windows PowerShell", name: "PowerShell", best: "Best for Windows", prompt: "PS C:\\> ", shell: "ps",
+      code: "Get-ChildItem -LiteralPath '{folder}' -Recurse -File -Force -ErrorAction SilentlyContinue | Select-Object FullName,Length,@{n='LastWriteTimeUtc';e={$_.LastWriteTimeUtc.ToString('s')}} | Export-Csv \"$env:TEMP\\listing.csv\" -NoTypeInformation -Encoding UTF8",
+      note: "Makes listing.csv in your temp folder. Paste %TEMP% into the File Explorer address bar to find it." },
+    { look: "cmd", title: "Command Prompt", name: "Command Prompt", prompt: "C:\\> ", shell: "cmd",
+      code: "chcp 65001 >nul & dir \"{folder}\" /s /a-d /-c > \"%TEMP%\\listing.txt\"",
+      note: "Use this if PowerShell is blocked. Makes listing.txt in your temp folder." },
+    { look: "cmd", title: "Command Prompt", name: "Paths only", prompt: "C:\\> ", shell: "cmd",
+      code: "chcp 65001 >nul & dir \"{folder}\" /s /b /a-d > \"%TEMP%\\listing.txt\"",
+      note: "The smallest file, with no sizes or dates." },
+    { look: "nix", title: "you@server: ~", name: "Linux or NAS", prompt: "you@server:~$ ",
+      code: "printf 'Path\\tSize\\tModified\\n' > /tmp/listing.tsv; find /srv/share -type f -printf '%p\\t%s\\t%TY-%Tm-%Td %TH:%TM\\n' >> /tmp/listing.tsv",
+      note: "Change /srv/share to your folder. Makes /tmp/listing.tsv." },
+    { look: "ps", title: "Windows PowerShell", name: "$MFT from a forensic image", prompt: "PS C:\\> ",
+      code: "MFTECmd.exe -f 'C:\\evidence\\$MFT' --csv 'C:\\evidence' --csvf mft.csv",
+      note: "Covers a whole NTFS drive. Makes mft.csv in C:\\evidence." },
+    { look: "ps", title: "Windows PowerShell", name: "Large or busy server", prompt: "PS C:\\> ", shell: "ps",
+      code: "Unblock-File .\\Get-FileListing.ps1; .\\Get-FileListing.ps1 -Path '{folder}' -OutFile \"$env:TEMP\\listing.csv\"",
+      note: "Runs at low priority and notes any folder it could not read. Get the script first:",
+      link: ["Get-FileListing.ps1", "https://github.com/dandwhelan/trawlpiicheck/blob/main/tools/Get-FileListing.ps1"] },
+  ];
+  // Colour the command for reading. Copying uses the plain text.
+  function paintCode(code) {
+    const out = [];
+    let last = 0;
+    for (const m of code.matchAll(/'(?:[^']|'')*'|"[^"]*"|\s-{1,2}[A-Za-z]\w*|\s\/-?[a-z](?:-d)?(?=\s|$)|>>|[|;&>]|[A-Za-z][\w.-]*/g)) {
+      const t = m[0].trimStart(), at = m.index + m[0].length - t.length;
+      const kind = /^['"]/.test(t) ? "str" : /^[-/]/.test(t) ? "opt" : /^[|;&>]/.test(t) ? "sym" : "cmd";
+      if (kind === "cmd" && !/(?:^|[|;&]\s)$/.test(code.slice(0, at))) continue; // a word in the middle of a command
+      if (at > last) out.push(code.slice(last, at));
+      out.push(el("span", { className: "t-" + kind }, t));
+      last = at + t.length;
+    }
+    out.push(code.slice(last));
+    return out;
+  }
+  function terminals(box, notes = {}) {
+    const input = el("input", { value: "D:\\Share", spellcheck: false, autocomplete: "off" });
+    const problem = el("p", { className: "small bad", role: "status" }), windows = [];
+    const buttons = (look) => look === "nix" ? el("span", { className: "lights", ariaHidden: "true" }, el("i"), el("i"), el("i"))
+      : el("span", { className: "winbuttons", ariaHidden: "true" }, el("i", {}, "\u2013"), el("i", {}, "\u25A1"), el("i", {}, "\u00D7"));
+    for (const way of WAYS) {
+      const pre = el("pre", { tabIndex: 0 }), copy = el("button", { type: "button", className: "term-copy", ariaLabel: "Copy the " + way.name + " command" });
+      const label = (text, name) => copy.replaceChildren(icon(name), text);
+      const w = { way, pre, copy, plain: "" };
+      label("Copy", "copy");
+      copy.onclick = async () => {
+        try { await navigator.clipboard.writeText(w.plain); label("Copied", "tick"); copy.classList.add("done"); }
+        catch { getSelection().selectAllChildren(pre.querySelector(".code")); label("Press Ctrl+C", "copy"); }
+        setTimeout(() => { label("Copy", "copy"); copy.classList.remove("done"); }, 2000);
+      };
+      w.box = el("article", { className: "way" + (way.best ? " best" : "") },
+        el("h3", {}, way.name, way.best ? el("span", { className: "badge" }, way.best) : ""),
+        el("div", { className: "term " + way.look },
+          el("div", { className: "term-bar" }, way.look === "nix" ? buttons("nix") : "", el("span", { className: "term-title" }, el("i", { className: "term-icon", ariaHidden: "true" }, way.look === "nix" ? "" : ">_"), way.title), way.look === "nix" ? "" : buttons("win")),
+          pre, copy),
+        el("p", { className: "small" }, notes[way.name] || way.note, " ", way.link ? el("a", { href: way.link[1], target: "_blank", rel: "noopener noreferrer" }, way.link[0]) : ""));
+      windows.push(w);
+    }
+    function paint() {
+      // Characters Windows does not allow in a path, plus % which cmd expands.
+      const folder = input.value.trim(), bad = !folder || /["<>|?*%]/.test(folder);
+      problem.textContent = bad ? "Enter a folder such as D:\\Share. It cannot contain \" < > | ? * or %." : "";
+      for (const w of windows) {
+        const off = bad && !!w.way.shell;
+        w.copy.disabled = off;
+        w.box.classList.toggle("off", off);
+        if (off) continue;
+        // A closing backslash would escape the quote in cmd; "D:\." means the same drive root.
+        const safe = w.way.shell === "ps" ? folder.replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&") : folder.endsWith("\\") ? folder + "." : folder;
+        w.plain = w.way.code.replace("{folder}", () => safe);
+        w.pre.replaceChildren(el("span", { className: "t-prompt" }, w.way.prompt), el("span", { className: "code" }, ...paintCode(w.plain)), el("span", { className: "cursor", ariaHidden: "true" }));
+      }
+    }
+    input.oninput = paint;
+    box.replaceChildren(el("label", { className: "target" }, el("span", {}, "Folder you want to list"), input), problem, el("div", { className: "ways" }, ...windows.map((w) => w.box)));
+    paint();
+  }
+
+  return { LEVELS, NAMES, noDate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+})();
+</script>
+<script>"use strict";
+// The file browser shared by the local page and docs/. Each page gives it a
+// ``source``: functions named folders, files, map, cells and hot that answer as
+// backend/listings.py does, plus tick(folder, on), tickAll(on) and ticked().
+// File and folder names are untrusted: they only reach the page through textContent.
+window.Explorer = (() => {
+  const V = window.Visuals, { el, icon, num, size, sum, plural, NAMES } = V;
+  const VIEWS = [["list", "List"], ["tiles", "Tiles"], ["bubbles", "Bubbles"], ["blocks", "Blocks"], ["dots", "Dots"], ["years", "Years"], ["types", "Types"]];
+  const HINTS = {
+    bubbles: "Each circle is a folder. Click one to go inside. Loose dots are files in this folder.",
+    blocks: "Folders run left to right. A taller block holds more. Click one to open it.",
+    years: "When files were last changed. Stronger colour means more files. Click a square to see them.",
+    types: "What the names suggest is in this folder and below. Click a type to see its files.",
+  };
+  const DECISIONS = { personal_data: "Personal data likely", no_personal_data: "No personal data expected", needs_content_check: "Needs a content check" };
+  const MATCHED = { name: "file name", folder: "folder name only", both: "file and folder name" };
+  const PAGE = 200, BRANCH = 250;
+  const NO_FILTERS = { q: "", severity: "", rule: "", year: "", evidence: "", filetype: "", direct: false };
+  // The groups are pii.FILE_KINDS: the server and the worker hold the extensions.
+  const FILE_KINDS = [["documents", "Documents and slides"], ["spreadsheets", "Spreadsheets"], ["email", "Email and contacts"],
+    ["images", "Pictures and scans"], ["archives", "Zip and archives"], ["databases", "Databases and backups"],
+    ["media", "Audio and video"], ["other", "Everything else"]];
+
+  function open(root, source, { left = [], right = [], say = () => {} } = {}) {
+    const key = "explorer" + Date.now() + Math.random();
+    let stack = [], pos = -1, turn = 0, here = null, chosen = null, view = "list", by = "files", group = "severity";
+    let sort = { by: "severity", desc: true }, reviewer = "", lastPicked = "";
+    let ticking = 0, stop = null;
+    const nodes = new Map(); // folder number -> its row in the tree
+    const guard = (fn) => async (...a) => {
+      try { say(""); return await fn(...a); } catch (e) { if (e.message !== "Stopped") say(e.message); }
+    };
+
+    // ------------------------------------------------------------- the frame
+
+    const round = (name, label, fn) => el("button", { type: "button", className: "round", ariaLabel: label, title: label, onclick: fn }, icon(name));
+    const back = round("back", "Back", () => history.back());
+    const forward = round("forward", "Forward", () => history.forward());
+    const up = round("up", "Up one folder", () => goUp());
+    const address = el("nav", { className: "address", ariaLabel: "Where you are" });
+    const search = el("input", { type: "search", spellcheck: false, autocomplete: "off", ariaLabel: "Search file and folder names" });
+    const searchBox = el("form", { className: "search", role: "search", onsubmit: (e) => { e.preventDefault(); find({ ...NO_FILTERS, q: search.value.trim() }); } }, icon("search"), search);
+    const views = el("div", { className: "views", role: "group", ariaLabel: "How to show this folder" });
+    for (const [id, name] of VIEWS) {
+      const b = el("button", { type: "button", onclick: () => { view = id; if (at().place !== "folder") go({ place: "folder", folder: at().folder }); else { paintViews(); guard(paintMain)(); } } }, icon(id), el("span", {}, name));
+      b.dataset.view = id;
+      views.append(b);
+      if (id === "tiles") views.append(el("span", { className: "rule", ariaHidden: "true" }));
+    }
+    const options = el("div", { className: "options" });
+    const banner = el("p", { className: "left-out", hidden: true }, el("span", {}, "Some folders are left out."), el("button", { type: "button", onclick: guard(async () => { await source.tickAll(true); await ticksChanged(); }) }, "Put them back"));
+    const quick = el("ul", { className: "quick" });
+    const tree = el("ul", { className: "tree" });
+    const treeTools = el("div", { className: "tree-tools" },
+      el("button", { type: "button", onclick: () => { for (const n of nodes.values()) if (n.f.seq) shut(n); } }, "Close all"),
+      el("button", { type: "button", onclick: guard(async () => { await source.tickAll(true); await ticksChanged(); }) }, "Tick all"),
+      el("button", { type: "button", onclick: guard(async () => { await source.tickAll(false); await ticksChanged(); }) }, "Untick all"),
+      source.onlyCopied ? el("button", { type: "button", onclick: guard(async () => { await source.onlyCopied(); await ticksChanged(); }) }, "Only folders with copied files") : "");
+    const side = el("nav", { className: "side", ariaLabel: "Folders" }, quick, el("h2", {}, "Folders"), el("p", { className: "small" }, "Click a folder to open it. Untick it to leave it out."), treeTools, tree);
+    const main = el("section", { className: "main", tabIndex: -1, ariaLabel: "Contents" });
+    const details = el("aside", { className: "details", ariaLabel: "Details" });
+    const status = el("footer", { className: "statusbar" });
+    const toggle = el("button", { type: "button", className: "side-toggle", ariaExpanded: "false", onclick: () => { toggle.ariaExpanded = String(app.classList.toggle("side-open")); } }, icon("list"), "Folders");
+    // Drag the edge of the folder pane to make it wider.
+    const edge = el("div", { className: "edge", title: "Drag to resize", ariaHidden: "true" });
+    edge.onpointerdown = (e) => { e.preventDefault(); edge.setPointerCapture(e.pointerId); };
+    edge.onpointermove = (e) => { if (edge.hasPointerCapture(e.pointerId)) app.style.setProperty("--side-width", Math.max(230, Math.min(innerWidth * 0.55, e.clientX - app.querySelector(".panes").getBoundingClientRect().left)) + "px"); };
+    const app = el("div", { className: "explorer" },
+      el("header", { className: "titlebar" }, ...left, el("span", { className: "gap" }), ...right),
+      el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox),
+      el("div", { className: "commands" }, views, options, banner),
+      el("div", { className: "panes" }, side, edge, main, details), status);
+    root.replaceChildren(app);
+
+    // ------------------------------------------------------------ moving about
+
+    const at = () => stack[pos] || { place: "folder", folder: 0 };
+    // Names stay in this tab's memory. The browser's own history only gets a number.
+    function go(next, replace) {
+      if (replace && pos >= 0) stack[pos] = next;
+      else { stack = stack.slice(0, pos + 1); stack.push(next); pos++; }
+      history[replace || !pos ? "replaceState" : "pushState"]({ key, pos }, "");
+      app.classList.remove("side-open");
+      toggle.ariaExpanded = "false";
+      return guard(show)(true);
+    }
+    const openFolder = (seq) => go({ place: "folder", folder: seq });
+    // From the main pane, go straight through folders that hold nothing but one folder.
+    const enter = (seq) => go({ place: "folder", folder: seq, through: true });
+    const find = (filters, folder = at().folder) => go({ place: "find", folder, filters: { ...NO_FILTERS, ...filters } });
+    const goUp = () => {
+      if (at().place !== "folder") return openFolder(at().folder);
+      const trail = here.trail;
+      if (trail.length > 1) openFolder(trail[trail.length - 2].seq);
+    };
+    const onPop = (e) => {
+      if (!app.isConnected || !here) return;
+      // An entry left by an earlier listing: make it ours, so Back and Forward keep working.
+      if (e.state?.key !== key) return history.replaceState({ key, pos }, "");
+      pos = e.state.pos;
+      guard(show)(true);
+    };
+    addEventListener("popstate", onPop);
+
+    async function show(moved) {
+      const mine = ++turn, top = main.scrollTop;
+      const timer = setTimeout(() => app.classList.add("busy"), 150);
+      try {
+        let next = await source.folders({ parent: at().folder });
+        while (at().through && !next.folder.direct && next.folders.length === 1) next = await source.folders({ parent: next.folders[0].seq });
+        if (mine !== turn) return;
+        at().folder = next.folder.seq;
+        here = next;
+        chosen = null;
+        paintBars();
+        await reveal(here.trail, moved && at().place === "folder");
+        if (mine !== turn) return;
+        paintDetails();
+        await repaint();
+        if (mine === turn) main.scrollTop = moved ? 0 : top;
+      } finally {
+        clearTimeout(timer);
+        if (mine === turn) app.classList.remove("busy");
+      }
+    }
+
+    // Draw the main pane again without losing the keyboard's place on the page.
+    async function repaint(then) {
+      const inside = app.contains(document.activeElement);
+      await paintMain();
+      if (inside && !app.contains(document.activeElement)) (then && main.querySelector(then) || main).focus({ preventScroll: true });
+    }
+    function paintBars() {
+      const place = at().place, f = here.folder, name = f.path ? f.name : "All files";
+      back.disabled = pos <= 0;
+      forward.disabled = pos >= stack.length - 1;
+      up.disabled = place === "folder" && here.trail.length < 2;
+      const parts = here.trail.map((t, i) => {
+        const last = i === here.trail.length - 1 && place === "folder";
+        const b = el("button", { type: "button", onclick: () => openFolder(t.seq) }, i ? "" : icon("drive"), i ? t.name : "All files");
+        if (last) b.setAttribute("aria-current", "page");
+        return el("span", {}, i ? icon("chevron") : "", b);
+      });
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log" }[place])));
+      address.replaceChildren(...parts);
+      address.scrollLeft = address.scrollWidth;
+      search.placeholder = "Search in " + name;
+      search.value = place === "find" ? at().filters.q : "";
+      paintViews();
+      banner.hidden = !source.ticked();
+      const quickItem = (label, picture, on, fn, figure) => {
+        const b = el("button", { type: "button", onclick: fn }, picture, el("span", {}, label), figure === undefined ? "" : el("b", {}, num(figure)));
+        if (on) b.setAttribute("aria-current", "page");
+        return el("li", {}, b);
+      };
+      const root = nodes.get(0)?.f, all = !root ? [] : root.state === "off" ? [0, 0] : root.counts, only = place === "find" && !at().folder && at().filters;
+      const dot = (s) => el("i", { className: "dot " + V.colour(s) });
+      quick.replaceChildren(
+        quickItem("High sensitivity files", dot(3), only && only.severity === 3, () => find({ severity: 3 }, 0), all[0]),
+        quickItem("Medium sensitivity files", dot(2), only && only.severity === 2, () => find({ severity: 2 }, 0), all[1]),
+        quickItem("Folders to check first", icon("flag"), place === "hot", () => go({ place: "hot", folder: 0, severity: 3 })),
+        ...(source.log ? [quickItem("Review log", icon("clock"), place === "log", () => go({ place: "log", folder: 0 }))] : []));
+      const total = sum(f.counts);
+      status.replaceChildren(el("span", {}, `${plural(here.folders.length, "folder")} and ${plural(f.direct, "file")} here. ${num(total)} with everything below.`), V.legend(f.counts, f.state === "off" ? null : (o) => find(o)));
+    }
+    function paintViews() {
+      for (const b of views.querySelectorAll("button")) b.ariaPressed = String(at().place === "folder" && b.dataset.view === view);
+    }
+
+    // --------------------------------------------------------------- the tree
+
+    // A folder in the tree. Clicking the name opens it here and in the main pane.
+    function treeNode(f) {
+      const n = { f, kids: el("ul", { hidden: true }), loaded: 0, all: null };
+      n.twist = el("button", { type: "button", className: "twist", tabIndex: -1 }, icon("chevron"));
+      n.twist.onclick = guard(() => n.kids.hidden ? unfold(n) : shut(n));
+      n.box = el("input", { type: "checkbox" });
+      n.box.onchange = guard(async () => { const on = n.box.checked; await source.tick(n.f, on); await ticksChanged(); });
+      n.art = el("span", { className: "art" });
+      n.count = el("span", { className: "count" });
+      n.name = el("button", { type: "button", className: "folder-name" }, n.art, el("span", {}, f.path ? f.name : "All files"), n.count);
+      n.name.onclick = guard(async () => {
+        if (at().place !== "folder" || at().folder !== f.seq) return openFolder(f.seq);
+        if (n.kids.hidden) await unfold(n);
+        else if (f.seq) shut(n);
+      });
+      n.name.onkeydown = guard(async (e) => {
+        if (e.key === "ArrowRight" && n.kids.hidden) await unfold(n);
+        else if (e.key === "ArrowLeft") { if (n.kids.hidden) n.item.parentNode.closest("li")?.querySelector(".folder-name")?.focus(); else shut(n); }
+        else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          const shown = [...tree.querySelectorAll(".folder-name")].filter((b) => b.offsetParent);
+          shown[shown.indexOf(n.name) + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+        } else return;
+        e.preventDefault();
+      });
+      n.row = el("div", { className: "row" }, n.twist, n.box, n.name);
+      n.name.tabIndex = n.box.tabIndex = -1;
+      n.row.addEventListener("focusin", () => tabStop(n));
+      n.item = el("li", {}, n.row, n.kids);
+      nodes.set(f.seq, n);
+      paintNode(n);
+      return n;
+    }
+    // Tab goes to one folder in the tree. The arrow keys move between folders.
+    function tabStop(n) {
+      if (stop) stop.name.tabIndex = stop.box.tabIndex = -1;
+      stop = n;
+      n.name.tabIndex = n.box.tabIndex = 0;
+    }
+    function paintNode(n) {
+      const f = n.f, label = f.path ? f.name : "All files", open = !n.kids.hidden;
+      n.twist.classList.toggle("none", !f.folders);
+      n.twist.disabled = !f.folders;
+      n.twist.ariaLabel = (open ? "Close " : "Open ") + label;
+      n.name.ariaExpanded = f.folders ? String(open) : null;
+      n.row.classList.toggle("open", open);
+      n.row.classList.toggle("off", f.state === "off");
+      n.box.checked = f.state !== "off";
+      n.box.indeterminate = f.state === "mixed";
+      n.box.ariaLabel = "Include " + label;
+      n.art.replaceChildren(f.path ? V.folderArt(f.counts) : icon("drive"));
+      n.count.textContent = f.counts[0] ? num(f.counts[0]) : "";
+      if (f.counts[0]) V.tip(n.count, plural(f.counts[0], "file") + " look highly sensitive", "in this folder and below");
+    }
+    async function unfold(n) {
+      if (!n.f.folders) return;
+      if (!n.all) { n.all = (await source.folders({ parent: n.f.seq })).folders; await more(n); }
+      n.kids.hidden = false;
+      paintNode(n);
+      // A folder with a single folder in it: open that too.
+      if (n.all.length === 1 && !n.f.direct) await unfold(nodes.get(n.all[0].seq));
+    }
+    function shut(n) { if (n.kids.contains(stop?.row)) tabStop(n); n.kids.hidden = true; paintNode(n); }
+    function more(n, least = 0) {
+      n.kids.querySelector(":scope > .more")?.remove();
+      const next = n.all.slice(n.loaded, Math.max(n.loaded + BRANCH, least));
+      n.kids.append(...next.map((f) => treeNode(f).item));
+      n.loaded += next.length;
+      const rest = n.all.length - n.loaded;
+      if (rest) n.kids.append(el("li", { className: "more" }, el("button", { type: "button", onclick: () => more(n) }, `Show ${num(Math.min(rest, BRANCH))} more folders`)));
+    }
+    // Open the tree down to the folder on show and mark it.
+    async function reveal(trail, inside) {
+      for (let i = 0; i < trail.length - 1; i++) {
+        const n = nodes.get(trail[i].seq);
+        if (!n) return;
+        if (n.kids.hidden) await unfold(n);
+        const place = n.all.findIndex((f) => f.seq === trail[i + 1].seq);
+        if (place >= n.loaded) more(n, place + 1);
+      }
+      tree.querySelector(".row.on")?.classList.remove("on");
+      const n = nodes.get(trail[trail.length - 1].seq);
+      if (!n) return;
+      if (inside && n.kids.hidden) await unfold(n);
+      n.row.classList.add("on");
+      tabStop(n);
+      const box = n.row.getBoundingClientRect(), pane = side.getBoundingClientRect();
+      if (box.top < pane.top + 40 || box.bottom > pane.bottom - 20) side.scrollTop += box.top - pane.top - pane.height / 3;
+    }
+    async function ticksChanged() {
+      const mine = ++ticking, seqs = [...nodes.keys()];
+      for (let i = 0; i < seqs.length; i += 500) {
+        const { folders } = await source.folders({ show: seqs.slice(i, i + 500) });
+        if (mine !== ticking) return; // a later tick is on its way
+        for (const f of folders) { const n = nodes.get(f.seq); if (n) { n.f = f; paintNode(n); } }
+      }
+      for (const n of nodes.values()) if (n.all) n.all = n.all.map((f) => nodes.get(f.seq)?.f || f);
+      await show();
+    }
+
+    // ----------------------------------------------------------- the main pane
+
+    async function paintMain() {
+      if (!here) return;
+      const mine = turn, now = at();
+      options.replaceChildren();
+      if (now.place === "find") return results(mine);
+      if (now.place === "hot") return hot(mine);
+      if (now.place === "log") return log(mine);
+      const box = el("div", { className: "view " + view }), parts = [box], f = here.folder;
+      if (f.state === "off") parts.unshift(el("p", { className: "notice" }, "This folder is left out of the totals. ", el("button", { type: "button", onclick: guard(async () => { await source.tick(f, true); await ticksChanged(); }) }, "Put it back")));
+      if (view === "list" || view === "tiles") {
+        main.replaceChildren(...parts);
+        return listing(box, mine);
+      }
+      const asked = view;
+      const pick = (o) => find(o);
+      if (view === "bubbles" || view === "blocks") {
+        options.append(V.choice("Size by", [["files", "By number of files"], ["bytes", "By size"]], by, (k) => { by = k; guard(paintMain)(); }));
+        const data = await source.map({ folder: now.folder, by });
+        if (mine !== turn || asked !== view) return;
+        main.replaceChildren(...parts);
+        if (!sum(data.node[by])) return box.append(el("p", { className: "empty" }, "Nothing to draw here."));
+        const draw = () => V[view](box, data, by, { open: enter, pick });
+        parts.unshift(el("p", { className: "hint" }, HINTS[view]));
+        main.replaceChildren(...parts);
+        draw();
+        return V.resized(box, () => { if (box.isConnected && asked === view) draw(); });
+      }
+      const { cells } = await source.cells({ folder: now.folder });
+      if (mine !== turn || asked !== view) return;
+      const hint = el("p", { className: "hint" }, HINTS[view] || "");
+      parts.unshift(hint);
+      main.replaceChildren(...parts);
+      if (!cells.length) return box.append(el("p", { className: "empty" }, "No files to show."));
+      if (view === "dots") {
+        const chart = V.dots(box, cells, pick, group);
+        hint.textContent = chart.each > 1 ? `Each dot stands for about ${num(chart.each)} files. Click one to see files like it.` : "Each dot is one file. Click one to see files like it.";
+        options.append(V.choice("Group the dots by", [["severity", "Sensitivity"], ["rule", "Type of data"], ["year", "Year"]], group, (k) => { group = k; chart.group(k); }));
+      } else if (view === "years") V.yearGrid(box, cells, pick);
+      else V.typeTable(box, cells, pick);
+    }
+
+    // One folder's own folders and files, like any file browser.
+    async function listing(box, mine) {
+      const f = here.folder, tiles = view === "tiles";
+      const way = sort.desc ? -1 : 1, compare = { severity: (a, b) => a.counts[0] - b.counts[0] || a.counts[1] - b.counts[1] || a.counts[2] - b.counts[2], size: (a, b) => a.bytes - b.bytes }[sort.by];
+      const folders = compare ? [...here.folders].sort((a, b) => way * compare(a, b)) : sort.desc ? [...here.folders].reverse() : here.folders;
+      const place = tiles ? box : el("tbody");
+      if (!tiles) box.append(el("table", { className: "files" }, el("thead", {}, el("tr", {}, ...headings())), place));
+      if (tiles) options.append(sorter());
+      const most = Math.max(1, ...folders.map((x) => sum(x.counts)));
+      const query = { folder: f.seq, direct: true, sort: sort.by, desc: sort.desc };
+      await fill(place, mine, folders, (x) => tiles ? folderTile(x) : folderRow(x, most), query, (x) => tiles ? fileTile(x) : fileRow(x), tiles ? 0 : 4);
+      if (mine === turn && !place.childElementCount) box.replaceChildren(el("p", { className: "empty" }, "This folder is empty."));
+    }
+    // Add rows a page at a time, and the next page when the end comes into view.
+    async function fill(place, mine, folders, folderItem, query, fileItem, columns) {
+      let shown = 0, offset = 0, rest = true, busy = false;
+      const button = el("button", { type: "button" }, "Show more");
+      const last = columns ? el("tr", { className: "more" }, el("td", { colSpan: columns }, button)) : el("div", { className: "more" }, button);
+      async function next() {
+        if (busy) return;
+        busy = true;
+        try {
+          last.remove();
+          if (shown < folders.length) {
+            place.append(...folders.slice(shown, shown + PAGE).map(folderItem));
+            shown = Math.min(folders.length, shown + PAGE);
+          }
+          if (shown >= folders.length && rest) {
+            const data = await source.files({ ...NO_FILTERS, ...query, offset, limit: PAGE });
+            if (mine !== turn) return;
+            place.append(...data.files.map(fileItem));
+            offset += data.files.length;
+            rest = data.has_more;
+          }
+          if (shown < folders.length || rest) { place.append(last); watch.observe(last); }
+        } catch (e) {
+          if (mine === turn) place.append(last); // so it can be tried again
+          throw e;
+        } finally { busy = false; }
+      }
+      const watch = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting) && last.isConnected) { watch.unobserve(last); guard(next)(); } }, { root: main, rootMargin: "300px" });
+      button.onclick = guard(next);
+      await next();
+      return () => offset;
+    }
+
+    function heading(label, by, desc, cls = "") {
+      const on = sort.by === by, th = el("th", { scope: "col", className: cls });
+      if (on) th.setAttribute("aria-sort", sort.desc ? "descending" : "ascending");
+      th.append(el("button", { type: "button", onclick: () => { sort = { by, desc: on ? !sort.desc : desc }; guard(repaint)("th[aria-sort] button"); } }, label, el("i", { className: "arrow", ariaHidden: "true" }, on ? sort.desc ? "\u25BC" : "\u25B2" : "")));
+      return th;
+    }
+    const headings = () => [heading("Name", "name", false), heading("Sensitivity", "severity", true, "sens"), heading("Size", "size", true, "n"), heading("Modified", "modified", true, "late")];
+    function sorter() {
+      const pick = el("select", { onchange: () => { sort = { by: pick.value, desc: pick.value !== "name" }; guard(paintMain)(); } },
+        ...[["severity", "Most sensitive first"], ["name", "Name"], ["size", "Largest first"], ["modified", "Newest first"]].map(([v, t]) => el("option", { value: v }, t)));
+      pick.value = sort.by;
+      return el("label", { className: "inline" }, "Sort ", pick);
+    }
+    const pill = (s) => el("span", { className: "pill" }, el("i", { className: "dot " + V.colour(s) }), NAMES[s]);
+    const verdict = (r) => r ? el("span", { className: "verdict" }, icon("tick"), DECISIONS[r.decision]) : "";
+    const ending = (path) => { const parts = path.split("\\"); return parts.length > 3 ? "\u2026\\" + parts.slice(-2).join("\\") : path || "(top level)"; };
+    const day = (d) => (d || "").replace("T", " ").slice(0, 16);
+
+    // Click a name to open it. Click elsewhere on the row for details, double click to open.
+    function selectable(node, thing, enter) {
+      node.addEventListener("click", (e) => { if (e.detail < 2) choose(node, thing); });
+      if (enter) node.addEventListener("dblclick", () => { if (node.isConnected) enter(); });
+      return node;
+    }
+    function choose(node, thing) {
+      main.querySelector(".chosen")?.classList.remove("chosen");
+      node.classList.add("chosen");
+      chosen = thing;
+      paintDetails();
+    }
+    const enterFolder = (f) => (e) => { e.stopPropagation(); if (e.detail < 2) enter(f.seq); };
+    function folderRow(f, most) {
+      const row = el("tr", { className: "is-folder" + (f.state === "off" ? " off" : "") },
+        el("td", {}, el("div", { className: "cell" }, V.folderArt(f.counts), el("span", {}, el("button", { type: "button", className: "name", onclick: enterFolder(f) }, f.name), f.review ? verdict(f.review) : ""))),
+        el("td", {}, V.bar(f.counts, Math.sqrt(sum(f.counts) / most)), el("small", {}, f.state === "off" ? el("b", {}, "Left out. ") : "", f.counts[0] ? el("b", {}, num(f.counts[0]) + " high") : "", f.counts[0] && f.counts[1] ? ", " : "", f.counts[1] ? num(f.counts[1]) + " medium" : "")),
+        el("td", { className: "n" }, size(f.bytes), el("small", {}, plural(sum(f.counts), "file"))),
+        el("td", { className: "late go-in" }, el("button", { type: "button", className: "enter", tabIndex: -1, onclick: enterFolder(f) }, "Open", icon("chevron"))));
+      return selectable(row, { folder: f }, () => enter(f.seq));
+    }
+    function fileRow(f, withFolder) {
+      return selectable(el("tr", { className: "is-file" + (!withFolder && here.folder.state === "off" ? " off" : "") },
+        el("td", {}, el("div", { className: "cell" }, V.fileArt(f.name, f.severity), el("span", {}, el("button", { type: "button", className: "name" }, f.name), withFolder ? el("small", { title: f.folder }, ending(f.folder)) : ""))),
+        el("td", {}, pill(f.severity), el("small", {}, f.rule || "")), el("td", { className: "n" }, size(f.size)), el("td", { className: "late" }, day(f.modified).split(" ")[0])), { file: f });
+    }
+    function folderTile(f) {
+      const b = el("button", { type: "button", className: "tile" + (f.state === "off" ? " off" : ""), onclick: enterFolder(f) }, V.folderArt(f.counts), el("span", { className: "tile-name" }, f.name),
+        el("small", {}, f.state === "off" ? "Left out" : f.counts[0] ? el("b", {}, num(f.counts[0]) + " high") : num(sum(f.counts)) + " files"), V.bar(f.counts));
+      return V.tip(b, f.name, plural(sum(f.counts), "file") + ", " + size(f.bytes), "Click to open");
+    }
+    function fileTile(f) {
+      const b = el("button", { type: "button", className: "tile" }, V.fileArt(f.name, f.severity), el("span", { className: "tile-name" }, f.name), el("small", {}, f.rule || NAMES[f.severity]));
+      b.onclick = () => choose(b, { file: f });
+      return b;
+    }
+
+    // Files from this folder and below, with filters.
+    async function results(mine) {
+      const now = at(), f = now.filters, { cells } = await source.cells({ folder: now.folder });
+      if (mine !== turn) return;
+      const change = (o) => go({ ...now, filters: { ...f, ...o } }, true);
+      const pick = (label, name, list) => {
+        const s = el("select", { name, onchange: () => { lastPicked = name; change({ [name]: name === "severity" && s.value !== "" ? Number(s.value) : s.value }); } }, el("option", { value: "" }, "Any"), ...list.map(([v, t]) => el("option", { value: v }, t)));
+        s.value = String(f[name]);
+        return el("label", { className: f[name] === "" ? "" : "set" }, label, s);
+      };
+      const rules = [...new Set(cells.filter((c) => c[2]).map((c) => c[2]))].sort(), years = [...new Set(cells.map((c) => c[0]))].filter(Boolean).sort().reverse();
+      const place = el("tbody"), where = here.folder.path ? here.folder.name : "all files", total = el("span", { role: "status" });
+      const known = f.q || f.evidence || f.filetype || f.direct ? null : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
+      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.rule, f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
+      main.replaceChildren(
+        el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
+        el("p", { className: "small" }, f.direct ? "Directly in " : "In ", el("b", {}, where), f.direct ? ". " : " and everything below. ",
+          now.folder ? el("button", { type: "button", className: "link", onclick: () => go({ ...now, folder: 0, filters: { ...f, direct: false } }) }, "Look in all files") : ""),
+        el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
+          pick("File type", "filetype", FILE_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]])),
+        el("table", { className: "files found" }, el("thead", {}, el("tr", {}, ...headings())), place));
+      main.querySelector(`select[name="${lastPicked}"]`)?.focus();
+      lastPicked = "";
+      const got = await fill(place, mine, [], null, { ...f, folder: now.folder, sort: sort.by, desc: sort.desc }, (x) => fileRow(x, true), 4);
+      if (mine !== turn) return;
+      total.textContent = known !== null ? plural(known, "file") : place.querySelector(".more") ? "First " + num(got()) + " shown. Scroll for more." : plural(got(), "file");
+      if (!got()) place.append(el("tr", {}, el("td", { colSpan: 4, className: "empty" }, "No files match.")));
+    }
+
+    async function hot(mine) {
+      const now = at(), { folders } = await source.hot({ folder: 0, severity: now.severity });
+      if (mine !== turn) return;
+      options.append(V.choice("Sensitivity", [[3, "High"], [2, "Medium"], [1, "Low"], [0, "No match"]], now.severity, (k) => go({ ...now, severity: k }, true)));
+      const most = Math.max(1, ...folders.map((f) => f.files));
+      main.replaceChildren(el("div", { className: "results-top" }, el("h2", {}, "Folders to check first")), el("p", { className: "small" }, "Folders with the most of these files directly inside them."),
+        folders.length ? el("ol", { className: "ranks" }, ...folders.map((f) => {
+          const cut = f.path.lastIndexOf("\\"), fill = el("i", { className: "fill " + V.colour(now.severity) });
+          fill.style.width = f.files / most * 100 + "%";
+          return el("li", {}, el("button", { type: "button", onclick: () => openFolder(f.seq) }, V.folderArt(V.LEVELS.map((s) => s === now.severity ? 1 : 0)),
+            el("span", { className: "rank-name" }, el("b", {}, f.path.slice(cut + 1) || "All files"), el("small", { title: f.path }, cut > 0 ? ending(f.path.slice(0, cut)) : ""), el("small", {}, f.rules.join(" \u00b7 ")), verdict(f.review)),
+            el("span", { className: "rank-bar" }, el("b", {}, num(f.files)), el("span", { className: "track" }, fill))));
+        })) : el("p", { className: "empty" }, "No folders to show."));
+    }
+
+    async function log(mine) {
+      const { reviews } = await source.log();
+      if (mine !== turn) return;
+      main.replaceChildren(el("div", { className: "results-top" }, el("h2", {}, "Review log")), reviews.length
+        ? el("table", { className: "files log" }, el("thead", {}, el("tr", {}, ...["Folder", "Decision", "Note", "Reviewer", "Time (UTC)"].map((t) => el("th", { scope: "col" }, t)))),
+          el("tbody", {}, ...reviews.map((r) => el("tr", {}, el("td", { title: r.path }, r.path ? ending(r.path) : "All files"), el("td", {}, DECISIONS[r.decision] || "Cleared"), el("td", {}, r.note), el("td", {}, r.reviewer), el("td", {}, r.reviewed_at.replace("T", " ").slice(0, 16))))))
+        : el("p", { className: "empty" }, "No folders have been reviewed yet. Open a folder and use the panel on the right."));
+    }
+
+    // -------------------------------------------------------- the details pane
+
+    function paintDetails() {
+      if (chosen?.file) return fileDetails(chosen.file);
+      folderDetails(chosen?.folder || here.folder, !!chosen);
+    }
+    function fileDetails(f) {
+      const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [];
+      details.replaceChildren(el("div", { className: "big-art" }, V.fileArt(f.name, f.severity)), el("h2", {}, f.name), pill(f.severity),
+        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)),
+          ...line("Last changed", day(f.modified)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
+        at().place === "find" ? el("button", { type: "button", onclick: () => openFolder(f.folder_seq) }, "Go to its folder") : "",
+        el("p", { className: "small" }, "Judged from the names only. The file has not been opened."));
+    }
+    function folderDetails(f, inside) {
+      const total = sum(f.counts), high = f.counts[0], pick = f.state === "off" ? null : (o) => find(o, f.seq), types = el("div");
+      const include = el("input", { type: "checkbox", role: "switch", checked: f.state !== "off" });
+      include.indeterminate = f.state === "mixed";
+      include.onchange = guard(async () => { await source.tick(f, include.checked); await ticksChanged(); });
+      details.replaceChildren(
+        el("div", { className: "big-art" }, V.folderArt(f.counts)), el("h2", {}, f.path ? f.name : "All files"),
+        f.path.includes("\\") ? el("p", { className: "small path" }, f.path) : "",
+        inside ? el("button", { type: "button", className: "main-button", onclick: () => enter(f.seq) }, "Open this folder") : "",
+        el("p", { className: "hero" }, el("b", {}, num(high)), el("span", {}, (high === 1 ? "file looks" : "files look") + " highly sensitive" + (!high ? "" : high === total ? ", which is all of them" : total < high * 1.5 ? ", which is most of them" : ", about 1 in " + num(Math.round(total / high))))),
+        V.splitBar(f.counts, pick), el("p", { className: "small" }, plural(total, "file") + ", " + size(f.bytes)),
+        types,
+        el("label", { className: "switch" }, include, el("span", {}, "Count this folder", el("small", {}, "Totals, charts and downloads"))),
+        source.review ? reviewForm(f) : f.review ? decided(f.review) : "");
+      if (f.state === "off" || !total) return;
+      guard(async () => {
+        const { cells, likely = [] } = await source.cells({ folder: f.seq });
+        const found = new Map();
+        for (const c of cells) if (c[2] && c[1] > 0) { const t = found.get(c[2] + c[1]) || { rule: c[2], severity: c[1], files: 0 }; t.files += c[3]; found.set(c[2] + c[1], t); }
+        const top = [...found.values()].sort((a, b) => b.severity - a.severity || b.files - a.files).slice(0, 6), most = Math.max(...top.map((t) => t.files));
+        if (!top.length || !types.isConnected) return;
+        types.replaceChildren(el("h3", {}, "Most sensitive types"), el("ul", { className: "top-types" }, ...top.map((t) => {
+          const fill = el("i", { className: "fill " + V.colour(t.severity) });
+          fill.style.width = Math.max(1, t.files / most * 100) + "%";
+          return el("li", {}, el("button", { type: "button", onclick: () => pick({ rule: t.rule, severity: t.severity }) }, el("span", {}, t.rule), el("b", {}, num(t.files)), el("span", { className: "track" }, fill)));
+        })));
+        if (!likely.length) return;
+        // [category, likelihood, files, rules]: an estimate, so it is worded as one.
+        types.append(el("h3", {}, "How likely each type is here"), el("ul", { className: "top-types likely" }, ...likely.slice(0, 6).map(([category, percent, files, rules]) => {
+          const fill = el("i", { className: "fill" });
+          fill.style.width = Math.max(1, percent) + "%";
+          const row = el("li", {}, el("span", {}, category), el("b", {}, percent + "%"), el("span", { className: "track" }, fill));
+          V.tip(row, category, percent + "% likely", plural(files, "file") + " matched by " + plural(rules, "rule"));
+          return row;
+        })), el("p", { className: "small" }, "An estimate from names. Each file counts once, under its main type. More files and more rules raise it."));
+      })();
+    }
+    // An offline copy shows the decision that was made. It cannot be changed there.
+    function decided(r) {
+      return el("div", { className: "review" }, el("h3", {}, "Decision"),
+        el("p", {}, (DECISIONS[r.decision] || r.decision) + (r.inherited ? " (from a folder above)" : "")),
+        r.note ? el("p", { className: "small" }, r.note) : "",
+        r.reviewer ? el("p", { className: "small" }, "By " + r.reviewer + (r.reviewed_at ? " on " + r.reviewed_at.slice(0, 10) : "")) : "");
+    }
+    function reviewForm(f) {
+      const own = f.review && !f.review.inherited ? f.review : null, saved = el("p", { className: "small", role: "status" });
+      const decision = el("select", {}, el("option", { value: "" }, "No decision"), ...Object.entries(DECISIONS).map(([v, t]) => el("option", { value: v }, t)));
+      const who = el("input", { value: reviewer, maxLength: 100, spellcheck: false }), note = el("textarea", { rows: 3, maxLength: 2000, spellcheck: false, value: own ? own.note : "" });
+      if (own) decision.value = own.decision;
+      return el("form", { className: "review", onsubmit: guard(async (e) => {
+        e.preventDefault();
+        await source.review({ path: f.path, decision: decision.value, reviewer: who.value, note: note.value });
+        reviewer = who.value;
+        f.review = decision.value ? { decision: decision.value, note: note.value, inherited: false } : null;
+        saved.textContent = "Saved. Folders below follow this unless they have their own decision.";
+      }) }, el("h3", {}, "Your decision"), f.review?.inherited ? el("p", { className: "small" }, "From a folder above: " + DECISIONS[f.review.decision]) : "",
+      el("label", {}, "Decision", decision), el("label", {}, "Reviewer", who), el("label", {}, "Note", note), el("button", { className: "main-button" }, "Save"), saved);
+    }
+
+    // ----------------------------------------------------------------- start
+
+    async function plant() {
+      nodes.clear();
+      stop = null;
+      const { folder: root } = await source.folders({ parent: 0 });
+      const top = treeNode(root);
+      tree.replaceChildren(top.item);
+      tabStop(top);
+      await unfold(top);
+      return top;
+    }
+    // Start at the first folder that has more than one thing in it.
+    guard(async () => {
+      let n = await plant();
+      while (!n.f.direct && n.all?.length === 1) n = nodes.get(n.all[0].seq);
+      await openFolder(n.f.seq);
+    })();
+    return {
+      // The numbers have changed, such as the status filter: read them again and stay here.
+      refresh: () => guard(async () => { await plant(); await show(true); })(),
+      // The files on show, for the download.
+      filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
+      close: () => { removeEventListener("popstate", onPop); root.replaceChildren(); },
+    };
+  }
+
+  // A button that drops down a list of actions.
+  function menu(label, picture, items) {
+    const list = el("div", { className: "menu-list" }), box = el("details", { className: "menu" }, el("summary", {}, icon(picture), el("span", {}, label)), list);
+    list.append(...items.filter(Boolean).map(([text, act, note]) => {
+      const inside = [el("span", {}, text), note ? el("small", {}, note) : ""];
+      return typeof act === "string" ? el("a", { href: act }, ...inside) : el("button", { type: "button", onclick: () => { box.open = false; act(); } }, ...inside);
+    }));
+    document.addEventListener("click", (e) => { if (!box.contains(e.target)) box.open = false; });
+    box.addEventListener("keydown", (e) => { if (e.key === "Escape") { box.open = false; box.querySelector("summary").focus(); } });
+    return box;
+  }
+  return { open, menu };
+})();
+</script>
+<script>// Generated by tools/build_static.py from the Python source. Do not edit.
+"use strict";
+window.JEB_RULES = {
+"regex": {"apostrophe": ["['\\u2019]", "gu"], "lettersThenDigit": ["([\\p{L}\\p{Nl}\\p{No}]{3,})(?=\\p{Nd})", "gu"], "digitThenLetters": ["(\\p{Nd})(?=[\\p{L}\\p{Nl}\\p{No}]{3,})", "gu"], "codeThenYear": ["(?<![\\p{L}\\p{N}])([A-Za-z]{2})(?=(?:19|20)\\p{Nd}\\p{Nd}(?!\\p{Nd}))", "gu"], "camel": ["([a-z])(?=[A-Z])", "gu"], "word": ["[\\p{L}\\p{N}]+", "gu"], "nameWord": ["[\\p{L}\\p{Nl}\\p{No}](?:[\\p{L}\\p{Nl}\\p{No}]|['\\u2019-](?=[\\p{L}\\p{Nl}\\p{No}]))*", "gu"], "vrm": ["(?<![A-Za-z0-9])[A-HJ-PR-Y][A-HJ-PR-Y][0-9]{2} ?(?!YTD|VAT|INV|REC|PAY|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-HJ-PR-Z]{3}(?![A-Za-z0-9])", "u"], "nino": ["(?<![A-Za-z0-9])[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z] ?\\p{Nd}{2} ?\\p{Nd}{2} ?\\p{Nd}{2} ?[A-D](?![A-Za-z0-9])", "iu"], "email": ["[\\p{L}\\p{N}_.+\\-]+@[\\p{L}\\p{N}_\\-]+\\.[\\p{L}\\p{N}_.]+", "u"], "ssn": ["(?<![A-Za-z0-9-])(?!000|666|9[0-9][0-9])[0-9]{3}-(?!00)[0-9]{2}-(?!0000)[0-9]{4}(?![A-Za-z0-9-])", "u"], "pan": ["(?<![A-Za-z0-9])[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z](?![A-Za-z0-9])", "u"], "cpf": ["(?<![A-Za-z0-9.])[0-9]{3}[.][0-9]{3}[.][0-9]{3}-[0-9]{2}(?![A-Za-z0-9])", "u"], "nie": ["(?<![A-Za-z0-9])[XYZ][0-9]{7}[A-HJ-NP-TV-Z](?![A-Za-z0-9])", "iu"], "codiceFiscale": ["(?<![A-Za-z0-9])[A-Z]{6}[0-9]{2}[A-EHLMPRST][0-9]{2}[A-Z][0-9]{3}[A-Z](?![A-Za-z0-9])", "iu"], "svNummer": ["(?<![A-Za-z0-9])[0-9]{2}(?:0[1-9]|[12][0-9]|3[01])(?:0[1-9]|1[0-2])[0-9]{2}[A-Z][0-9]{3}(?![A-Za-z0-9])", "u"], "dirHeader": ["^\\s*(?:Directory of|Verzeichnis von|R\\u00e9pertoire de)\\s+(.+?)\\s*$", "u"], "dirRow": ["^(\\p{Nd}{1,4}[/.\\-]\\p{Nd}{1,2}[/.\\-]\\p{Nd}{1,4})\\s+(\\p{Nd}{1,2}:\\p{Nd}{2}(?:\\s?[AaPp][Mm])?)\\s+(<[A-Z]+>|\\p{Nd}[\\p{Nd},.\\u00a0\\u202f]*)\\s+(.+?)\\s*$", "u"]},
+"fileKinds": {"documents": ["doc", "docm", "docx", "dot", "dotx", "htm", "html", "key", "mht", "odp", "odt", "one", "pages", "pdf", "ppt", "pptx", "prn", "pub", "rtf", "txt", "vsd", "vsdx", "wpd", "xps"], "spreadsheets": ["csv", "numbers", "ods", "tsv", "xls", "xlsb", "xlsm", "xlsx", "xlt", "xltx"], "email": ["eml", "ics", "mbox", "msg", "oft", "ost", "pst", "vcf"], "images": ["bmp", "gif", "heic", "ico", "jpeg", "jpg", "png", "raw", "svg", "tif", "tiff", "webp"], "archives": ["7z", "bz2", "gz", "rar", "tar", "zip"], "databases": ["accdb", "bak", "db", "dbf", "dta", "mdb", "mdf", "qbw", "sql", "sqlite"], "media": ["aac", "amr", "avi", "flv", "m4a", "mkv", "mov", "mp3", "mp4", "wav", "wma", "wmv"]},
+"severities": {"3": "High", "2": "Medium", "1": "Low", "0": "No match", "-1": "System or program file"},
+"statuses": {"0": "Not identified as copied", "1": "Copied", "2": "Probably copied", "3": "Not reached"},
+"statusWords": {"": 0, "none": 0, "unknown": 0, "notidentifiedascopied": 0, "copied": 1, "taken": 1, "exfiltrated": 1, "probablycopied": 2, "probablytaken": 2, "likelycopied": 2, "likelytaken": 2, "notreached": 3, "nottaken": 3, "notcopied": 3},
+"patterns": [],
+"detectors": [],
+"folderDetectors": [],
+"extensions": [],
+"firstNames": [],
+"notSurnames": [],
+"columns": {},
+"regions": [],
+"defaultRegions": []
+};
+</script>
+<script>"use strict";
+// All reading and sorting happens here, off the main thread.
+//
+// This file does not run as it is loaded. app.js turns the function below into
+// a blob: worker, because a blob worker takes on the page's security policy and
+// a worker loaded from a URL does not. So it must not use anything outside its
+// own body; the rules arrive in the "load" message.
+window.JEB_WORKER = function jebWorker() {
+  // Second line of defence behind the security policy: remove the ways out.
+  for (const key of ["fetch", "XMLHttpRequest", "WebSocket", "WebSocketStream", "WebTransport",
+    "EventSource", "importScripts", "Worker", "SharedWorker", "BroadcastChannel"]) {
+    try { Object.defineProperty(self, key, { value: undefined, configurable: false, writable: false }); } catch (e) { /* not there */ }
+  }
+
+  const MAX_UNPACKED = 20 * 1024 ** 3;
+  const MAX_JSON = 250 * 1024 ** 2;
+  const MAX_RECORD_CHARS = 16 * 1024 ** 2;
+
+  class ListingError extends Error {}
+
+  // ---------------------------------------------------------------- storage
+
+  // Growable typed array.
+  class Numbers {
+    constructor(Type, fill = 0) { this.Type = Type; this.fill = fill; this.length = 0; this.a = new Type(1024); if (fill) this.a.fill(fill); }
+    grow(n) {
+      if (n <= this.a.length) return;
+      let size = this.a.length;
+      while (size < n) size *= 2;
+      const next = new this.Type(size);
+      if (this.fill) next.fill(this.fill);
+      next.set(this.a);
+      this.a = next;
+    }
+    push(v) { this.grow(this.length + 1); this.a[this.length++] = v; }
+    set(i, v) { this.grow(i + 1); this.a[i] = v; if (i >= this.length) this.length = i + 1; }
+    get(i) { return i < this.length ? this.a[i] : this.fill; }
+  }
+
+  // Strings are packed in blocks. join() makes a fresh copy, so names do not
+  // keep the decoded chunks of the source file alive.
+  const BLOCK = 4096;
+  class Strings {
+    constructor() { this.blocks = []; this.ends = []; this.open = []; this.length = 0; }
+    push(s) { this.open.push(s); this.length++; if (this.open.length === BLOCK) this.seal(); }
+    seal() {
+      if (!this.open.length) return;
+      const ends = new Uint32Array(this.open.length);
+      let at = 0;
+      for (let i = 0; i < this.open.length; i++) { at += this.open[i].length; ends[i] = at; }
+      this.blocks.push(this.open.join(""));
+      this.ends.push(ends);
+      this.open = [];
+    }
+    get(i) {
+      const b = Math.floor(i / BLOCK), j = i % BLOCK;
+      if (b >= this.blocks.length) return this.open[j];
+      const ends = this.ends[b];
+      return this.blocks[b].substring(j ? ends[j - 1] : 0, ends[j]);
+    }
+  }
+  const copy = (s) => (" " + s).slice(1);
+
+  // ---------------------------------------------------------------- rules
+
+  let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, maxWords = 1;
+
+  function setRules(rules) {
+    R = rules;
+    RX = {};
+    for (const [k, [source, flags]] of Object.entries(R.regex)) RX[k] = new RegExp(source, flags);
+    vrmAll = new RegExp(RX.vrm.source, "g" + RX.vrm.flags);
+    extensions = new Set(R.extensions);
+    firstNames = new Set(R.firstNames);
+    notSurnames = new Set(R.notSurnames);
+    kindOf = new Map();
+    for (const [kind, list] of Object.entries(R.fileKinds)) for (const ext of list) kindOf.set(ext, kind);
+    index = new Map();
+    R.patterns.forEach((pattern, i) => {
+      for (const keyword of pattern.keywords) {
+        for (const words of spellings(keyword)) {
+          if (!words.length) continue;
+          maxWords = Math.max(maxWords, words.length);
+          const forms = [words.join(" ")];
+          const last = words[words.length - 1];
+          const alpha = /^\p{L}+$/u.test(last);
+          if ((last.length >= 4 && alpha && !last.endsWith("s")) || (!alpha && !/^\p{Nd}+$/u.test(last))) forms.push(forms[0] + "s");
+          for (const form of forms) {
+            if (!index.has(form)) index.set(form, []);
+            index.get(form).push([i, keyword, keyword.startsWith("-")]);
+          }
+        }
+      }
+    });
+  }
+
+  // pii.fold: drop accents, so "n\u00f3mina" and "nomina" are one word.
+  const NOT_ASCII = /[^\x00-\x7f]/;
+  function fold(text) {
+    if (!NOT_ASCII.test(text)) return text;
+    return text.normalize("NFD").replace(/\p{Mn}/gu, "").replace(/\u00df/g, "ss").replace(/\u1e9e/g, "SS");
+  }
+
+  // pii._spellings: a keyword's words, and those of its spelt-out umlauts.
+  const UMLAUTS = { "\u00e4": "ae", "\u00f6": "oe", "\u00fc": "ue", "\u00c4": "Ae", "\u00d6": "Oe", "\u00dc": "Ue" };
+  function spellings(keyword) {
+    const out = [splitWords(keyword)];
+    const spelt = keyword.normalize("NFC").replace(/[\u00e4\u00f6\u00fc\u00c4\u00d6\u00dc]/g, (c) => UMLAUTS[c]);
+    if (spelt !== keyword) {
+      const words = splitWords(spelt);
+      if (words.join(" ") !== out[0].join(" ")) out.push(words);
+    }
+    return out;
+  }
+
+  function splitWords(text) {
+    return fold(text).replace(RX.apostrophe, "")
+      .replace(RX.codeThenYear, "$1 ")
+      .replace(RX.lettersThenDigit, "$1 ")
+      .replace(RX.digitThenLetters, "$1 ")
+      .toLowerCase().match(RX.word) || [];
+  }
+
+  // A keyword starting with "-" is an exception: it stops its rule matching.
+  function scanWords(words, out) {
+    for (let start = 0; start < words.length; start++) {
+      let phrase = "";
+      for (let n = start; n < words.length && n < start + maxWords; n++) {
+        phrase = phrase ? phrase + " " + words[n] : words[n];
+        const found = index.get(phrase);
+        if (!found) continue;
+        for (const [i, kw, exception] of found) {
+          if (exception) (out.blocked || (out.blocked = new Set())).add(i);
+          else {
+            if (!out.hits) out.hits = new Map();
+            if (!out.hits.has(i)) out.hits.set(i, kw);
+          }
+        }
+      }
+    }
+  }
+
+  // { hits: Map(pattern -> keyword) or null, blocked: Set or null }
+  function scan(text) {
+    const out = { hits: null, blocked: null };
+    // Number plates go first: their last three letters can spell a keyword.
+    const plain = text.replace(vrmAll, " ");
+    scanWords(splitWords(plain), out);
+    const camel = plain.replace(RX.camel, "$1 ");
+    if (camel !== plain) scanWords(splitWords(camel), out);
+    if (out.hits && out.blocked) for (const i of out.blocked) out.hits.delete(i);
+    return out;
+  }
+
+  function personIn(stem) {
+    const words = stem.replaceAll("_", " ").match(RX.nameWord) || [];
+    for (let i = 0; i + 1 < words.length; i++) {
+      const first = words[i], last = words[i + 1];
+      if (/^\p{Uppercase}/u.test(first) && /^\p{Uppercase}/u.test(last) && [...last].length >= 3) {
+        const f = first.toLowerCase(), l = last.toLowerCase();
+        if (firstNames.has(f) && !notSurnames.has(l)) return first + " " + last;
+      }
+    }
+    return "";
+  }
+
+  function detect(kind, term, stem) {
+    if (kind === "person") return personIn(stem);
+    if (kind === "email" && !stem.includes("@")) return "";
+    return RX[kind].test(stem) ? term : "";
+  }
+
+  // pii.split_ext: dates and text with spaces are not extensions.
+  function splitExt(name) {
+    const i = name.lastIndexOf(".");
+    const ext = i > 0 ? name.slice(i + 1) : "";
+    if (!/^[\p{L}\p{N}]+$/u.test(ext) || /^[\p{Nd}\u00b2\u00b3\u00b9]+$/u.test(ext) || [...ext].length > 12) return [name, ""];
+    return [name.slice(0, i), ext.toLowerCase()];
+  }
+
+  // Rule number: 0 none, 1..n patterns, then the file name detectors,
+  // then the folder detectors.
+  const ruleInfo = (n) => {
+    let i = n - 1;
+    if (i < R.patterns.length) return R.patterns[i];
+    i -= R.patterns.length;
+    return i < R.detectors.length ? R.detectors[i] : R.folderDetectors[i - R.detectors.length];
+  };
+
+  // What a folder passes down: matches, excepted rules and detector matches.
+  function folderInfo(above, name) {
+    const own = scan(name);
+    let named = null;
+    R.folderDetectors.forEach((det, d) => {
+      const term = detect(det.kind, det.term, name);
+      if (term) (named || (named = new Map())).set(d, term);
+    });
+    if (!own.hits && !own.blocked && !named) return above;
+    let { hits, blocked } = above;
+    if (own.blocked) blocked = new Set([...(blocked || []), ...own.blocked]);
+    if (own.hits || own.blocked) {
+      hits = new Map([...(hits || []), ...(own.hits || [])]);
+      if (blocked) for (const i of blocked) hits.delete(i);
+      if (!hits.size) hits = null;
+    }
+    return { hits, blocked, named: named ? new Map([...(above.named || []), ...named]) : above.named };
+  }
+  const EVIDENCE = ["", "name", "folder", "both"];
+  const better = (a, b) => b.severity - a.severity || b.score - a.score || b.inName - a.inName ||
+    (a.label < b.label ? 1 : a.label > b.label ? -1 : 0);
+
+  function classify(above, name, full) {
+    const out = { severity: -1, rule: 0, evidence: 0, term: "", also: "" };
+    const [stem, ext] = splitExt(name);
+    if (name.startsWith("~$") || (ext && !extensions.has(ext))) return out;
+    out.severity = 0;
+    const own = scan(stem);
+    let inName = own.hits, inFolder = above.hits;
+    // Exceptions work both ways between a file and its folders.
+    if (inName && above.blocked) inName = new Map([...inName].filter(([i]) => !above.blocked.has(i)));
+    if (inFolder && own.blocked) inFolder = new Map([...inFolder].filter(([i]) => !own.blocked.has(i)));
+    let found = null;
+    const add = (n, severity, score, inNm, label, evidence, term) => {
+      (found = found || []).push({ n, severity, score, inName: inNm, label, evidence, term });
+    };
+    if (inName) {
+      for (const [i, term] of inName) {
+        const p = R.patterns[i];
+        add(i + 1, p.severity, p.score, 1, p.label, inFolder && inFolder.has(i) ? 3 : 1, term);
+      }
+    }
+    if (inFolder) {
+      for (const [i, term] of inFolder) {
+        if (inName && inName.has(i)) continue;
+        const p = R.patterns[i];
+        add(i + 1, p.severity, p.score, 0, p.label, 2, term);
+      }
+    }
+    for (let d = 0; d < R.detectors.length; d++) {
+      const det = R.detectors[d];
+      const term = detect(det.kind, det.term, stem);
+      if (term) add(R.patterns.length + d + 1, det.severity, det.score, 1, det.label, 1, term);
+    }
+    if (above.named) {
+      for (const [d, term] of above.named) {
+        const det = R.folderDetectors[d];
+        add(R.patterns.length + R.detectors.length + d + 1, det.severity, det.score, 0, det.label, 2, term);
+      }
+    }
+    if (!found) return out;
+    found.sort(better);
+    const top = found[0];
+    out.severity = top.severity; out.rule = top.n; out.evidence = top.evidence; out.term = top.term;
+    if (full && found.length > 1) out.also = found.slice(1).map((f) => f.label).join("; ");
+    return out;
+  }
+
+  // ---------------------------------------------------------------- listing
+
+  // Python's str.strip(). cleanPath is readers.clean_path, which keeps spaces.
+  const EDGES = /^[\s\x1c-\x1f\x85]+|(?<![\s\x1c-\x1f\x85])[\s\x1c-\x1f\x85]+$/g;
+  const strip = (s) => s.replace(EDGES, "");
+  function cleanPath(path) {
+    let p = path.replace(/^["\r\n]+|(?<!["\r\n])["\r\n]+$/g, "");
+    if (p.includes("/")) p = p.replaceAll("/", "\\");
+    if (p.startsWith(".\\") || p.startsWith("\\") || p.endsWith("\\") || p.endsWith("\\.") ||
+        p === "." || p.includes("\\\\") || p.includes("\\.\\")) {
+      p = p.split("\\").filter((x) => x && x !== ".").join("\\");
+    }
+    return p;
+  }
+
+  let L; // the listing being built or shown
+
+  function newListing() {
+    return {
+      paths: [""], parents: [-1], info: [{ hits: null, blocked: null, named: null }], byPath: new Map([["", 0]]),
+      names: new Strings(), modified: new Strings(),
+      folder: new Numbers(Int32Array), size: new Numbers(Float64Array),
+      severity: new Numbers(Int8Array), rule: new Numbers(Uint16Array), year: new Numbers(Uint16Array),
+      evidence: new Numbers(Uint8Array), status: new Numbers(Uint8Array),
+      lastPath: "", lastFolder: 0, badStatus: 0, hasStatus: false, warnings: [],
+    };
+  }
+
+  function folderIndex(path) {
+    if (path === L.lastPath) return L.lastFolder;
+    let id = L.byPath.get(path);
+    if (id === undefined) {
+      const missing = [];
+      let p = path;
+      while (!L.byPath.has(p)) {
+        missing.push(p);
+        const cut = p.lastIndexOf("\\");
+        p = cut < 0 ? "" : p.slice(0, cut);
+        if (missing.length > 4096) throw new ListingError("A folder path is nested too deeply to be real.");
+      }
+      id = L.byPath.get(p);
+      while (missing.length) {
+        const full = copy(missing.pop());
+        const info = folderInfo(L.info[id], full.slice(full.lastIndexOf("\\") + 1));
+        L.paths.push(full); L.parents.push(id); L.info.push(info);
+        id = L.paths.length - 1;
+        L.byPath.set(full, id);
+      }
+    }
+    L.lastPath = L.paths[id]; L.lastFolder = id;
+    return id;
+  }
+
+  // The year from 2024-01-31, or from a date written 31/1/2024 or 1/31/2024.
+  function yearOf(date) {
+    const m = /^(?:([12]\d{3})[-/.]|\d{1,2}[/.-]\d{1,2}[/.-]([12]\d{3}))/.exec(date);
+    return m ? Number(m[1] || m[2]) : 0;
+  }
+
+  function addFile(folder, name, size, modified, status) {
+    const f = folderIndex(folder);
+    let number = 0;
+    if (status) {
+      const word = status.toLowerCase().replace(/[^\p{L}]/gu, "");
+      if (Object.prototype.hasOwnProperty.call(R.statusWords, word)) number = R.statusWords[word];
+      else L.badStatus++;
+      if (number) L.hasStatus = true;
+    }
+    const c = classify(L.info[f], name, false);
+    L.names.push(name);
+    L.modified.push(modified);
+    L.year.push(yearOf(modified));
+    L.folder.push(f);
+    L.size.push(size);
+    L.severity.push(c.severity);
+    L.rule.push(c.rule);
+    L.evidence.push(c.evidence);
+    L.status.push(number);
+    if (L.names.length > 20e6) throw new ListingError("More than 20 million files. Split the listing.");
+  }
+
+  // ---------------------------------------------------------------- offline copies
+  // An offline copy holds results that are already decided: nothing in it is
+  // classified again. Line 1 is the header. Then each folder is a line holding
+  // its path as a JSON string, followed by a line per file:
+  //   [name, size, modified, status, severity, rule, evidence, term, also]
+  // with empty values left off the end. "rule" counts from 1 into the header's
+  // rules. listings.package_lines writes the same lines.
+  const PACK_START = '{"trawl":';
+  const DAMAGED = "This offline copy is damaged.";
+
+  function packReader() {
+    let header = null, folder = "";
+    const whole = (v, low, high) => { if (!Number.isInteger(v) || v < low || v > high) throw new ListingError(DAMAGED); return v; };
+    return {
+      line(text) {
+        if (!text) return;
+        let row;
+        try { row = JSON.parse(text); } catch { throw new ListingError(DAMAGED); }
+        if (!header) {
+          if (!row || row.trawl !== 1 || !Array.isArray(row.rules)) throw new ListingError("This offline copy was made by a newer version of Trawl.");
+          header = row;
+          R = { ...R, detectors: [], folderDetectors: [], patterns: row.rules.map(([label, category, severity, score]) =>
+            ({ label: String(label), category: String(category), severity: whole(severity, -1, 3), score: Number(score) || 0, keywords: [] })) };
+          const text = (v) => typeof v === "string" ? v : "";
+          L.pack = { name: text(row.name), made: text(row.made), source: text(row.source), countries: (row.countries || []).map(text),
+            reviews: new Map(Object.entries(row.reviews || {}).filter(([, r]) => r && typeof r.decision === "string")) };
+          L.term = new Strings();
+          L.also = new Strings();
+        } else if (typeof row === "string") {
+          folder = row;
+        } else if (Array.isArray(row) && typeof row[0] === "string") {
+          const [name, size = 0, modified = "", status = 0, severity = 0, rule = 0, evidence = 0, term = "", also = ""] = row;
+          if (!(size >= 0) || typeof modified !== "string" || typeof term !== "string" || typeof also !== "string") throw new ListingError(DAMAGED);
+          L.folder.push(folderIndex(folder));
+          L.names.push(name);
+          L.modified.push(modified);
+          L.year.push(yearOf(modified));
+          L.size.push(size);
+          L.status.push(whole(status, 0, 3));
+          L.severity.push(whole(severity, -1, 3));
+          L.rule.push(whole(rule, 0, R.patterns.length));
+          L.evidence.push(whole(evidence, 0, 3));
+          L.term.push(term);
+          L.also.push(also);
+          if (status) L.hasStatus = true;
+          if (L.names.length > 20e6) throw new ListingError("More than 20 million files. Split the listing.");
+        } else throw new ListingError(DAMAGED);
+      },
+      end() { if (!header) throw new ListingError(DAMAGED); },
+    };
+  }
+
+  // JSON on one line. JSON.stringify leaves these three in, and some readers
+  // take them as line ends.
+  const oneLine = (value) => JSON.stringify(value).replace(/[\x85\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")) + "\n";
+
+  // The ticked folders as an offline copy: gzipped, then base64 so it can sit
+  // inside an HTML file.
+  async function pack({ name, countries }) {
+    const place = new Map(), rules = [];
+    const lines = [], parts = [];
+    let files = 0;
+    for (let seq = 0; seq < L.paths.length; seq++) {
+      const from = L.start[seq], to = L.start[seq + 1];
+      if (from === to || !L.on[seq]) continue;
+      lines.push(oneLine(L.paths[seq]));
+      for (let at = from; at < to; at++) {
+        const i = L.sorted[at], file = L.names.get(i);
+        const c = L.term ? { rule: L.rule.a[i], term: L.term.get(i), also: L.also.get(i) } : classify(L.info[seq], file, true);
+        if (c.rule && !place.has(c.rule)) {
+          const r = ruleInfo(c.rule);
+          rules.push([r.label, r.category, r.severity, r.score]);
+          place.set(c.rule, rules.length);
+        }
+        const row = [file, L.size.a[i], L.modified.get(i), L.status.a[i], L.severity.a[i], c.rule ? place.get(c.rule) : 0, L.evidence.a[i], c.term, c.also];
+        while (row.length > 1 && !row[row.length - 1]) row.pop();
+        lines.push(oneLine(row));
+        files++;
+        if (lines.length >= 5000) { parts.push(new Blob([lines.join("")])); lines.length = 0; }
+      }
+    }
+    if (!files) throw new ListingError("Every folder is unticked, so there is nothing to put in an offline copy.");
+    parts.push(new Blob([lines.join("")]));
+    const reviews = L.pack ? Object.fromEntries(L.pack.reviews) : {};
+    const header = oneLine({ trawl: 1, name: String(name || ""), made: new Date().toISOString().slice(0, 19) + "Z",
+      source: L.pack ? L.pack.source : String(name || ""), countries: countries || [], rules, reviews });
+    const zipped = await new Response(new Blob([header, ...parts]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+    const bytes = new Uint8Array(zipped), text = [];
+    for (let at = 0; at < bytes.length; at += 24570) text.push(btoa(String.fromCharCode.apply(null, bytes.subarray(at, at + 24570)))); // a multiple of 3
+    return { data: new Blob(text), files };
+  }
+
+  // The folder's own decision, or the nearest one above it. listings._review_for.
+  function reviewFor(path) {
+    for (let here = path; ; here = here.slice(0, Math.max(0, here.lastIndexOf("\\")))) {
+      const r = L.pack.reviews.get(here);
+      if (r) return { ...r, inherited: here !== path };
+      if (!here) return null;
+    }
+  }
+
+  // ---------------------------------------------------------------- text readers
+
+  function toInt(value) {
+    let v = value || "";
+    if (/^\d+$/.test(v)) return Number(v);
+    // Sizes may have thousands separators, decimals or both.
+    const digits = strip(v).replace(/[.,]\p{Nd}{1,2}$/u, "").replace(/\D/g, "");
+    return digits ? Number(digits) : 0;
+  }
+
+  // Splits decoded chunks into lines on \r\n, \r or \n, keeping the ending.
+  function lineSplitter(onLine) {
+    let rest = "";
+    function push(chunk, last) {
+      const text = rest ? rest + chunk : chunk;
+      let at = 0, n = text.indexOf("\n"), r = text.indexOf("\r");
+      for (;;) {
+        if (n >= 0 && n < at) n = text.indexOf("\n", at);
+        if (r >= 0 && r < at) r = text.indexOf("\r", at);
+        if (r >= 0 && (n < 0 || r < n)) {
+          if (r === text.length - 1 && !last) break; // may be half of \r\n
+          const crlf = text.charCodeAt(r + 1) === 10;
+          onLine(text.slice(at, r), crlf ? "\r\n" : "\r");
+          at = r + (crlf ? 2 : 1);
+        } else if (n >= 0) {
+          onLine(text.slice(at, n), "\n");
+          at = n + 1;
+        } else break;
+      }
+      rest = text.slice(at);
+      if (rest.length > MAX_RECORD_CHARS) throw new ListingError("One line is far too long. This does not look like a file listing.");
+      if (last && rest) { onLine(rest, ""); rest = ""; }
+    }
+    return push;
+  }
+
+  // Quoted fields as Python's csv module reads them.
+  function csvParser(delimiter, onRow) {
+    let row = null, field = "", quoted = false;
+    function line(text, eol) {
+      if (!row) {
+        if (text.indexOf('"') < 0) { if (text) onRow(text.split(delimiter)); return; }
+        row = []; field = ""; quoted = false;
+      }
+      let i = 0;
+      let fieldStart = !quoted;
+      while (i < text.length) {
+        if (quoted) {
+          const q = text.indexOf('"', i);
+          if (q < 0) { field += text.slice(i); i = text.length; break; }
+          field += text.slice(i, q);
+          if (text[q + 1] === '"') { field += '"'; i = q + 2; } else { quoted = false; i = q + 1; }
+          fieldStart = false;
+        } else if (fieldStart && text[i] === '"') {
+          quoted = true; fieldStart = false; i++;
+        } else {
+          const d = text.indexOf(delimiter, i);
+          if (d < 0) { field += text.slice(i); i = text.length; fieldStart = false; }
+          else { field += text.slice(i, d); row.push(field); field = ""; i = d + 1; fieldStart = true; }
+        }
+      }
+      if (quoted) {
+        field += eol;
+        if (field.length > MAX_RECORD_CHARS) throw new ListingError("A quoted field never closes. The CSV is damaged.");
+        return;
+      }
+      row.push(field);
+      const done = row;
+      row = null;
+      onRow(done);
+    }
+    line.end = () => { if (row) { row.push(field); onRow(row); row = null; } };
+    return line;
+  }
+
+  function headerColumns(line) {
+    let delimiter = ",", most = -1;
+    for (const d of ",;\t|") {
+      const n = line.split(d).length - 1;
+      if (n > most) { most = n; delimiter = d; }
+    }
+    let cells = [];
+    const parse = csvParser(delimiter, (r) => { cells = r; });
+    parse(line, ""); parse.end();
+    const columns = new Map();
+    cells.forEach((c, i) => {
+      const key = c.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (!columns.has(key)) columns.set(key, i);
+    });
+    return { delimiter, columns };
+  }
+  const pick = (columns, list) => { for (const n of list) if (columns.has(n)) return columns.get(n); return -1; };
+
+  function formatOf(head) {
+    if (!strip(head)) throw new ListingError("The file is empty.");
+    if (head.startsWith(PACK_START)) return "pack";
+    if ("{[".includes(head.trimStart()[0])) return "json";
+    const lines = head.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/).filter((l) => strip(l) && !l.startsWith("#TYPE"));
+    if (!lines.length) throw new ListingError("No files were found in that listing.");
+    const { columns } = headerColumns(lines[0]);
+    if (["entrynumber", "parentpath", "filename", "inuse"].every((c) => columns.has(c))) {
+      const missing = R.columns.mft.filter((c) => !lines[0].includes(c));
+      if (missing.length) throw new ListingError("This looks like an MFTECmd CSV but has no " + missing.join(", ") + " column.");
+      return "mft";
+    }
+    const only = strip(lines[0]).replace(/^"+|"+$/g, "").toLowerCase();
+    if (columns.size > 1 || R.columns.path.includes(only)) {
+      if (pick(columns, R.columns.path) >= 0 ||
+          (pick(columns, R.columns.folder) >= 0 && pick(columns, R.columns.name) >= 0)) return "csv";
+    }
+    if (lines.some((l) => RX.dirHeader.test(l))) return "dir";
+    if (lines.some((l) => /^Mode\s+LastWriteTime\s+Length\s+Name/.test(l))) {
+      throw new ListingError("This is PowerShell's screen output, which cuts long names short. " +
+        "Ask for the CSV version: see 'How to get a listing'.");
+    }
+    if (lines.some((l) => /^[\s\u2502|]*[\u251c\u2514+\\][\u2500-]{3}/.test(l))) {
+      throw new ListingError("This is 'tree' output, which has no sizes or full paths. " +
+        "Use one of the commands in 'How to get a listing'.");
+    }
+    if (lines.filter((l) => l.includes("\\") || l.includes("/")).length * 2 >= lines.length) return "text";
+    throw new ListingError("Could not work out the format. Expected a $MFT, a CSV, JSON, dir /s output or a list of paths.");
+  }
+
+  // The MFTECmd CSV: one row per name. Long and short rows can repeat a file.
+  function mftCsvReader(includeDeleted) {
+    let header = null, col;
+    const head = new Numbers(Int32Array, -1), next = new Numbers(Int32Array);
+    const seqs = new Numbers(Uint32Array), parentsOf = new Numbers(Float64Array);
+    const big = new Map();
+    function seen(entry, seq, parent, name) {
+      const small = entry >= 0 && entry < 5e7 && Number.isInteger(entry);
+      let i = small ? head.get(entry) : (big.has(entry) ? big.get(entry) : -1);
+      for (; i >= 0; i = next.a[i]) {
+        if (seqs.a[i] === seq && parentsOf.a[i] === parent && L.names.get(i) === name) return true;
+      }
+      const n = L.names.length; // the number this file is about to get
+      next.set(n, small ? head.get(entry) : (big.has(entry) ? big.get(entry) : -1));
+      seqs.set(n, seq); parentsOf.set(n, parent);
+      if (small) head.set(entry, n); else big.set(entry, n);
+      return false;
+    }
+    const parse = csvParser(",", (row) => {
+      const cell = (i) => (i < row.length ? row[i] : "");
+      if (!header) return;
+      if (cell(col.ads) === "True" || (cell(col.use) !== "True" && !includeDeleted)) return;
+      const folder = cleanPath(cell(col.parent));
+      const name = cell(col.name);
+      if (cell(col.dir) === "True") {
+        if (name !== "." && name) folderIndex(folder ? folder + "\\" + name : name);
+        return;
+      }
+      if (!name) return;
+      if (seen(Number(cell(col.entry)), Number(cell(col.seq)), Number(cell(col.pentry)), name)) return;
+      addFile(folder, name, toInt(cell(col.size)), cell(col.modified).slice(0, 19), "");
+    });
+    return {
+      line(text, eol) {
+        if (header) { parse(text, eol); return; }
+        if (!strip(text)) return;
+        header = headerColumns(text).columns;
+        const at = (n) => (header.has(n) ? header.get(n) : -1);
+        col = { ads: at("isads"), use: at("inuse"), parent: at("parentpath"), name: at("filename"),
+          dir: at("isdirectory"), size: at("filesize"), modified: at("lastmodified0x10"),
+          entry: at("entrynumber"), seq: at("sequencenumber"), pentry: at("parententrynumber") };
+        if (Object.values(col).some((i) => i < 0)) throw new ListingError("The MFTECmd CSV is missing some columns. Export it again without removing any.");
+      },
+      end: () => parse.end(),
+    };
+  }
+
+  function csvReader() {
+    let parse = null, c;
+    return {
+      line(text, eol) {
+        if (parse) { parse(text, eol); return; }
+        if (!strip(text) || text.startsWith("#TYPE")) return;
+        const { delimiter, columns } = headerColumns(text);
+        const at = (n) => (columns.has(n) ? columns.get(n) : -1);
+        c = { full: pick(columns, R.columns.path), folder: pick(columns, R.columns.folder), name: pick(columns, R.columns.name),
+          size: pick(columns, R.columns.size), date: pick(columns, R.columns.date), dir: pick(columns, R.columns.isDir),
+          attr: at("attributes"), status: at("status"), mode: at("mode") };
+        parse = csvParser(delimiter, (row) => {
+          const cell = (i) => (i >= 0 && i < row.length ? row[i] : "");
+          let folder, name;
+          if (c.full >= 0) {
+            const full = cleanPath(cell(c.full));
+            const cut = full.lastIndexOf("\\");
+            folder = cut < 0 ? "" : full.slice(0, cut);
+            name = full.slice(cut + 1);
+          } else {
+            folder = cleanPath(cell(c.folder));
+            name = cell(c.name);
+          }
+          if (!name) return;
+          if (["true", "1", "yes"].includes(cell(c.dir).toLowerCase()) || cell(c.attr).includes("Directory") || cell(c.mode).startsWith("d")) {
+            folderIndex(folder ? folder + "\\" + name : name);
+          } else {
+            addFile(folder, name, toInt(cell(c.size)), strip(cell(c.date).slice(0, 22)), cell(c.status));
+          }
+        });
+      },
+      end: () => { if (parse) parse.end(); },
+    };
+  }
+
+  function dirReader() {
+    let folder = null;
+    return {
+      line(text) {
+        const head = RX.dirHeader.exec(text);
+        if (head) { folder = cleanPath(head[1]); folderIndex(folder); return; }
+        if (folder === null) return;
+        const row = RX.dirRow.exec(text);
+        if (!row) return;
+        const [, date, clock, size, name] = row;
+        if (size.startsWith("<")) {
+          if (size === "<DIR>" && name !== "." && name !== "..") folderIndex(folder ? folder + "\\" + name : name);
+          return;
+        }
+        addFile(folder, name, Number(size.replace(/\D/g, "")), date + " " + clock, "");
+      },
+      end() {},
+    };
+  }
+
+  // One path per line. Paths that turn out to be folders are dropped at the end.
+  function textReader() {
+    return {
+      line(text) {
+        const p = cleanPath(text.replace(/^[ \t\r\n]+|(?<![ \t\r\n])[ \t\r\n]+$/g, ""));
+        if (!p) return;
+        const cut = p.lastIndexOf("\\");
+        addFile(cut < 0 ? "" : p.slice(0, cut), p.slice(cut + 1), 0, "", "");
+      },
+      end() {},
+    };
+  }
+
+  function readJson(text) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { throw new ListingError("Not valid JSON. " + String(e.message).slice(0, 120)); }
+    const children = Array.isArray(data) ? data : data && data.children;
+    if (!Array.isArray(children)) throw new ListingError("The JSON needs a 'children' list, or to be a list of files.");
+    const stack = [];
+    for (let i = children.length - 1; i >= 0; i--) stack.push(["", children[i]]);
+    const truthy = (v) => (Array.isArray(v) ? v.length > 0 : !!v);
+    while (stack.length) {
+      let [parent, node] = stack.pop();
+      if (typeof node === "string") node = { path: node };
+      if (!node || typeof node !== "object" || Array.isArray(node)) throw new ListingError("Every item in the JSON must be an object or a path.");
+      const raw = String(node.path || node.FullName || "");
+      const name = String(node.name || node.Name || "");
+      const full = cleanPath(raw) || (parent ? parent + "\\" + name : name);
+      if (!full) continue;
+      const kids = truthy(node.children) ? node.children : [];
+      if (!Array.isArray(kids)) throw new ListingError("'children' must be a list.");
+      if (truthy(node.is_dir) || truthy(node.PSIsContainer) || kids.length) {
+        folderIndex(full);
+        for (let i = kids.length - 1; i >= 0; i--) stack.push([full, kids[i]]);
+      } else {
+        const size = toInt(String(node.size || node.Length || 0));
+        const cut = full.lastIndexOf("\\");
+        addFile(cut < 0 ? "" : full.slice(0, cut), full.slice(cut + 1), size,
+          String(node.modified || "").slice(0, 19), String(node.status || ""));
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- encodings
+
+  const CP850 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\u00ad±‗¾¶§÷¸°¨·¹³²■\u00a0";
+
+  function encodingOf(head) {
+    if ((head[0] === 0xff && head[1] === 0xfe)) return "utf-16le";
+    if (head[0] === 0xfe && head[1] === 0xff) return "utf-16be";
+    if (head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) return "utf-8";
+    try {
+      // stream: true forgives a character cut off at the end of the sample.
+      new TextDecoder("utf-8", { fatal: true }).decode(head.subarray(0, 262144), { stream: true });
+      return "utf-8";
+    } catch (e) {
+      const sample = new TextDecoder("windows-1252").decode(head.subarray(0, 262144));
+      return sample.includes("Directory of") ? "cp850" : "cp1252";
+    }
+  }
+
+  function decoderFor(encoding) {
+    if (encoding === "cp850") return cp850;
+    if (encoding === "cp1252") {
+      const d = new TextDecoder("windows-1252");
+      // Python treats the five unused bytes as bad characters.
+      return (bytes, last) => d.decode(bytes, { stream: !last }).replace(/[\x81\x8d\x8f\x90\x9d]/g, "\ufffd");
+    }
+    const d = new TextDecoder(encoding);
+    return (bytes, last) => d.decode(bytes, { stream: !last });
+  }
+
+  function cp850(bytes) {
+    const out = [];
+    for (let at = 0; at < bytes.length; at += 8192) {
+      const part = bytes.subarray(at, at + 8192);
+      const codes = new Uint16Array(part.length);
+      for (let i = 0; i < part.length; i++) codes[i] = part[i] < 128 ? part[i] : CP850.charCodeAt(part[i] - 128);
+      out.push(String.fromCharCode.apply(null, codes));
+    }
+    return out.join("");
+  }
+
+  // ---------------------------------------------------------------- opening
+
+  const u16 = (b, o) => b[o] | (b[o + 1] << 8);
+  const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+  const u64 = (b, o) => u32(b, o + 4) * 4294967296 + u32(b, o); // exact below 2^53
+  const bytesOf = async (blob) => new Uint8Array(await blob.arrayBuffer());
+
+  // The only member of a zip, as [compressed blob, method].
+  async function zipMember(file) {
+    const damaged = () => new ListingError("The zip file is damaged or cut short.");
+    const tailAt = Math.max(0, file.size - 65557);
+    const tail = await bytesOf(file.slice(tailAt));
+    let e = tail.length - 22;
+    while (e >= 0 && u32(tail, e) !== 0x06054b50) e--;
+    if (e < 0) throw damaged();
+    let count = u16(tail, e + 10), dirSize = u32(tail, e + 12), dirAt = u32(tail, e + 16);
+    if (e >= 20 && u32(tail, e - 20) === 0x07064b50) {
+      const at = u64(tail, e - 12);
+      const z = await bytesOf(file.slice(at, at + 56));
+      if (z.length < 56 || u32(z, 0) !== 0x06064b50) throw damaged();
+      count = u64(z, 32); dirSize = u64(z, 40); dirAt = u64(z, 48);
+    }
+    if (dirSize > 16 * 1024 ** 2) throw new ListingError("The zip holds too many files. Zip one listing at a time.");
+    const dir = await bytesOf(file.slice(dirAt, dirAt + dirSize));
+    const members = [];
+    for (let at = 0, n = 0; n < count && at + 46 <= dir.length; n++) {
+      if (u32(dir, at) !== 0x02014b50) throw damaged();
+      const nameLen = u16(dir, at + 28), extraLen = u16(dir, at + 30), commentLen = u16(dir, at + 32);
+      const name = new TextDecoder().decode(dir.subarray(at + 46, at + 46 + nameLen));
+      const m = { name, flags: u16(dir, at + 8), method: u16(dir, at + 10), packed: u32(dir, at + 20), size: u32(dir, at + 24), at: u32(dir, at + 42) };
+      // zip64: the true values are in extra field 1, in this order.
+      for (let x = at + 46 + nameLen; x + 4 <= at + 46 + nameLen + extraLen; x += 4 + u16(dir, x + 2)) {
+        if (u16(dir, x) !== 1) continue;
+        let v = x + 4;
+        for (const key of ["size", "packed", "at"]) if (m[key] === 0xffffffff) { m[key] = u64(dir, v); v += 8; }
+      }
+      if (!name.endsWith("/")) members.push(m);
+      at += 46 + nameLen + extraLen + commentLen;
+    }
+    if (members.some((m) => m.name.startsWith("xl/"))) throw new ListingError("Save the spreadsheet as CSV first.");
+    if (members.length !== 1) throw new ListingError("The zip holds " + members.length + " files. Zip one listing at a time.");
+    const m = members[0];
+    if (m.flags & 1) throw new ListingError("The zip has a password. Unzip it first.");
+    if (m.size > MAX_UNPACKED) throw new ListingError("The zipped file is too large.");
+    if (m.method !== 0 && m.method !== 8) throw new ListingError("This zip uses a compression method the browser cannot open. Unzip it first.");
+    const local = await bytesOf(file.slice(m.at, m.at + 30));
+    if (local.length < 30 || u32(local, 0) !== 0x04034b50) throw damaged();
+    const start = m.at + 30 + u16(local, 26) + u16(local, 28);
+    return [file.slice(start, start + m.packed), m.method];
+  }
+
+  // Returns a function giving the next chunk of unpacked bytes, or null.
+  async function openBytes(file, onProgress) {
+    const magic = await bytesOf(file.slice(0, 4));
+    let source = file, pack = "";
+    if (magic[0] === 0x1f && magic[1] === 0x8b) pack = "gzip";
+    else if (magic.length === 4 && u32(magic, 0) === 0x04034b50) {
+      const [blob, method] = await zipMember(file);
+      source = blob;
+      pack = method === 8 ? "deflate-raw" : "";
+    }
+    let read = 0, unpacked = 0;
+    let stream = source.stream().pipeThrough(new TransformStream({
+      transform(chunk, c) { read += chunk.byteLength; c.enqueue(chunk); },
+    }));
+    if (pack) stream = stream.pipeThrough(new DecompressionStream(pack));
+    const reader = stream.getReader();
+    return async () => {
+      let result;
+      try { result = await reader.read(); }
+      catch (e) { throw new ListingError(pack ? "The compressed file is damaged or cut short." : "The browser could not read the file. It may have changed or been removed."); }
+      if (result.done) return null;
+      unpacked += result.value.byteLength;
+      if (unpacked > MAX_UNPACKED) throw new ListingError("The unpacked file is too large.");
+      onProgress(source.size ? read / source.size : 1);
+      return result.value;
+    };
+  }
+
+  function join(parts, total) {
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- raw $MFT
+
+  const UNKNOWN = "Unknown path";
+
+  function isMft(head) {
+    if (head.length < 42 || head[0] !== 0x46 || head[1] !== 0x49 || head[2] !== 0x4c || head[3] !== 0x45) return false;
+    const usa = u16(head, 4), size = u32(head, 28);
+    return usa >= 40 && usa < 64 && size >= 1024 && size <= 65536 && (size & (size - 1)) === 0;
+  }
+
+  async function readRawMft(head, next, includeDeleted) {
+    const recordSize = u32(head, 28);
+    const recFlags = new Numbers(Uint8Array);   // 1 present, 2 in use, 4 folder
+    const recSeq = new Numbers(Uint16Array);
+    const baseEntry = new Numbers(Float64Array, -1), baseSeq = new Numbers(Uint16Array);
+    const recSize = new Numbers(Float64Array, -1);
+    const recTime = new Numbers(Float64Array, Infinity); // Unix seconds
+    const linkRec = new Numbers(Int32Array), linkParent = new Numbers(Float64Array);
+    const linkParentSeq = new Numbers(Uint16Array), linkSpace = new Numbers(Uint8Array);
+    const linkName = new Strings();
+    let damaged = 0, hugeSizes = 0, records = 0;
+    const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
+    const seconds = (b, o) => { // FILETIME to Unix seconds, or Infinity
+      const t = (BigInt(u32(b, o + 4)) << 32n) | BigInt(u32(b, o));
+      if (!t) return Infinity;
+      const s = Number(t / 10000000n) - 11644473600;
+      return s < 253402300800 ? s : Infinity;
+    };
+    const size64 = (b, o) => {
+      if (u32(b, o + 4) >= 0x200000) { hugeSizes++; return 0; }
+      return u64(b, o);
+    };
+
+    function record(b, number) {
+      if (b[0] !== 0x46 || b[1] !== 0x49 || b[2] !== 0x4c || b[3] !== 0x45) {
+        if (u32(b, 0) !== 0) damaged++;
+        return;
+      }
+      // Update sequence: put back the last two bytes of each 512-byte stride.
+      const usaAt = u16(b, 4), usaCount = u16(b, 6);
+      if (usaCount < 2 || (usaCount - 1) * 512 > recordSize || usaAt + usaCount * 2 > recordSize) { damaged++; return; }
+      for (let i = 1; i < usaCount; i++) {
+        const end = i * 512 - 2;
+        if (b[end] !== b[usaAt] || b[end + 1] !== b[usaAt + 1]) { damaged++; return; }
+        b[end] = b[usaAt + i * 2];
+        b[end + 1] = b[usaAt + i * 2 + 1];
+      }
+      const flags = u16(b, 22);
+      const used = Math.min(u32(b, 24), recordSize);
+      recFlags.set(number, 1 | (flags & 1 ? 2 : 0) | (flags & 2 ? 4 : 0));
+      recSeq.set(number, u16(b, 16));
+      const base = u32(b, 32) + u16(b, 36) * 4294967296;
+      if (base || u16(b, 38)) { baseEntry.set(number, base); baseSeq.set(number, u16(b, 38)); }
+      let at = u16(b, 20);
+      while (at + 8 <= used) {
+        const type = u32(b, at);
+        if (type === 0xffffffff) return;
+        const len = u32(b, at + 4);
+        if (len < 24 || at + len > used) { damaged++; return; }
+        const nonResident = b[at + 8], named = b[at + 9];
+        if (!nonResident) {
+          const contentLen = u32(b, at + 16), c = at + u16(b, at + 20);
+          if (c + contentLen > at + len) { damaged++; return; }
+          if (type === 0x10 && contentLen >= 16) recTime.set(number, seconds(b, c + 8));
+          else if (type === 0x30 && contentLen >= 66) {
+            const nameLen = b[c + 64];
+            if (66 + nameLen * 2 > contentLen) { damaged++; return; }
+            linkRec.push(number);
+            linkParent.push(u32(b, c) + u16(b, c + 4) * 4294967296);
+            linkParentSeq.push(u16(b, c + 6));
+            linkSpace.push(b[c + 65]);
+            linkName.push(utf16.decode(b.subarray(c + 66, c + 66 + nameLen * 2)));
+          } else if (type === 0x80 && !named) recSize.set(number, contentLen);
+        } else if (type === 0x80 && !named && len >= 64) {
+          // Only the first extent holds the true size.
+          if (u32(b, at + 16) === 0 && u32(b, at + 20) === 0) recSize.set(number, size64(b, at + 48));
+        }
+        at += len;
+      }
+    }
+
+    let pending = [head], have = head.length, done = false;
+    while (!done) {
+      const chunk = await next();
+      if (chunk) { pending.push(chunk); have += chunk.length; }
+      else done = true;
+      if (have >= 1 << 20 || done) {
+        const all = join(pending, have);
+        let at = 0;
+        for (; at + recordSize <= all.length; at += recordSize) {
+          record(all.subarray(at, at + recordSize), records++);
+          if (records > 20e6) throw new ListingError("More than 20 million records. This $MFT is too large for the browser.");
+        }
+        const left = all.slice(at);
+        pending = [left]; have = left.length;
+      }
+    }
+    if (have) L.warnings.push("The $MFT ends part way through a record. It may be cut short.");
+
+    // Folder information held in an extension record belongs to its base record.
+    const ownerOf = (n) => {
+      const base = baseEntry.get(n);
+      if (base < 0) return n;
+      if (base >= records || !(recFlags.get(base) & 1) || baseEntry.get(base) >= 0) return -1;
+      const want = baseSeq.get(n), got = recSeq.get(base);
+      // Freeing a record raises its sequence number by one.
+      return got === want || (!(recFlags.get(base) & 2) && got === ((want + 1) & 0xffff)) ? base : -1;
+    };
+    for (let n = 0; n < recFlags.length; n++) {
+      if (baseEntry.get(n) < 0 || recSize.get(n) < 0) continue;
+      const base = ownerOf(n);
+      if (base >= 0 && recSize.get(base) < 0 && !(recFlags.get(n) & 2) === !(recFlags.get(base) & 2)) recSize.set(base, recSize.get(n));
+    }
+
+    // Chain each record's names, in order.
+    const first = new Int32Array(records).fill(-1), after = new Int32Array(linkRec.length);
+    for (let i = linkRec.length - 1; i >= 0; i--) {
+      const n = linkRec.a[i];
+      const owner = ownerOf(n);
+      if (owner < 0 || !(recFlags.get(n) & 2) !== !(recFlags.get(owner) & 2)) continue;
+      after[i] = first[owner];
+      first[owner] = i;
+    }
+    const primary = (entry) => {
+      let best = -1, rank = 9;
+      for (let i = first[entry]; i >= 0; i = after[i]) {
+        const space = linkSpace.a[i];
+        const r = space === 1 || space === 3 ? 0 : space === 2 ? 2 : 1;
+        if (r < rank) { rank = r; best = i; }
+      }
+      return best;
+    };
+
+    // The folder path a name sits in, checking sequence numbers on the way up.
+    const paths = new Map([[5, ""]]);
+    function parentOf(link) {
+      const p = linkParent.a[link];
+      if (p >= records || (recFlags.get(p) & 5) !== 5 || baseEntry.get(p) >= 0) return -1;
+      const want = linkParentSeq.a[link], got = recSeq.get(p);
+      if (want && got !== want && !(!(recFlags.get(p) & 2) && got === ((want + 1) & 0xffff))) return -1;
+      return p;
+    }
+    function folderOf(link) {
+      const chain = [], on = new Set();
+      let p = parentOf(link), prefix = null;
+      while (prefix === null) {
+        if (p < 0) prefix = UNKNOWN;
+        else if (paths.has(p)) prefix = paths.get(p);
+        else if (on.has(p) || chain.length >= 512 || primary(p) < 0) prefix = UNKNOWN;
+        else { on.add(p); chain.push(p); p = parentOf(primary(p)); }
+      }
+      while (chain.length) {
+        const entry = chain.pop();
+        const name = linkName.get(primary(entry));
+        prefix = prefix ? prefix + "\\" + name : name;
+        if (prefix.length > 32768) prefix = UNKNOWN;
+        paths.set(entry, prefix);
+      }
+      return prefix;
+    }
+
+    const stamp = (s) => s === Infinity ? "" : new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
+    for (let n = 0; n < records; n++) {
+      if (first[n] < 0 || !(recFlags.get(n) & 1)) continue;
+      if (!(recFlags.get(n) & 2) && !includeDeleted) continue;
+      let long = false;
+      for (let i = first[n]; i >= 0; i = after[i]) if (linkSpace.a[i] !== 2) long = true;
+      const isFolder = recFlags.get(n) & 4;
+      const seen = new Set();
+      for (let i = first[n]; i >= 0; i = after[i]) {
+        if (long && linkSpace.a[i] === 2) continue; // the 8.3 short name
+        const name = linkName.get(i);
+        if (!name || (name === "." && n === 5)) continue;
+        const folder = folderOf(i);
+        if (isFolder) { folderIndex(folder ? folder + "\\" + name : name); break; }
+        const key = folder + "\\" + name;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "");
+      }
+    }
+    if (damaged) L.warnings.push(damaged.toLocaleString("en-GB") + " damaged records or attributes were skipped, so some files may be missing.");
+    if (hugeSizes) L.warnings.push(hugeSizes.toLocaleString("en-GB") + " files have an impossible size. It is shown as 0.");
+  }
+
+  // ---------------------------------------------------------------- loading
+
+  async function load(file, includeDeleted) {
+    L = newListing();
+    let posted = 0;
+    const next = await openBytes(file, (fraction) => {
+      if (performance.now() - posted < 150) return;
+      posted = performance.now();
+      self.postMessage({ type: "progress", fraction, files: L.names.length });
+    });
+
+    const headParts = [];
+    let headLen = 0, chunk;
+    while (headLen < 262144 && (chunk = await next())) { headParts.push(chunk); headLen += chunk.length; }
+    const head = join(headParts, headLen);
+    let format;
+
+    if (isMft(head)) {
+      format = "raw";
+      await readRawMft(head, next, includeDeleted);
+    } else {
+      const encoding = encodingOf(head);
+      const decode = decoderFor(encoding);
+      let ended = headLen < 262144;
+      const startText = decode(head, ended);
+      format = formatOf(startText.slice(0, 65536));
+      let reader = null, push = null;
+      const json = [];
+      let jsonLen = 0;
+      if (format === "json") {
+        push = (text) => {
+          jsonLen += text.length;
+          if (jsonLen > MAX_JSON) throw new ListingError("The JSON is over 250 MB. Use a CSV listing instead.");
+          json.push(text);
+        };
+      } else {
+        reader = format === "pack" ? packReader() : format === "mft" ? mftCsvReader(includeDeleted) : format === "csv" ? csvReader() : format === "dir" ? dirReader() : textReader();
+        push = lineSplitter(reader.line);
+      }
+      push(startText, ended);
+      while (!ended) {
+        chunk = await next();
+        ended = !chunk;
+        push(decode(chunk || new Uint8Array(0), ended), ended);
+      }
+      if (format === "json") readJson(json.join(""));
+      else reader.end();
+    }
+    self.postMessage({ type: "progress", fraction: 1, files: L.names.length, sorting: true });
+    finish(format);
+  }
+
+  // Remove repeated lines (the last one wins) and folders listed as files.
+  function dropRepeats(removed, folders) {
+    const last = new Int32Array(folders).fill(-1), before = new Int32Array(removed.length);
+    for (let i = 0; i < removed.length; i++) {
+      const f = L.folder.a[i];
+      before[i] = last[f];
+      last[f] = i;
+    }
+    for (let f = 0; f < folders; f++) {
+      const path = L.paths[f], seen = new Set();
+      for (let i = last[f]; i >= 0; i = before[i]) {
+        const name = L.names.get(i);
+        if (seen.has(name) || L.byPath.has(path ? path + "\\" + name : name)) removed[i] = 1;
+        else seen.add(name);
+      }
+    }
+  }
+
+  // Number folders depth first, then total everything.
+  function finish(format) {
+    L.names.seal();
+    L.modified.seal();
+    if (L.term) { L.term.seal(); L.also.seal(); }
+    const n = L.paths.length, files = L.names.length;
+    const kids = Array.from({ length: n }, () => null);
+    for (let i = 1; i < n; i++) (kids[L.parents[i]] || (kids[L.parents[i]] = [])).push(i);
+    const lower = L.paths.map((p) => p.toLowerCase());
+    const order = [], stack = [0];
+    while (stack.length) {
+      const i = stack.pop();
+      order.push(i);
+      if (kids[i]) {
+        kids[i].sort((a, b) => (lower[a] > lower[b] ? -1 : lower[a] < lower[b] ? 1 : 0));
+        for (const k of kids[i]) stack.push(k);
+      }
+    }
+    const seqOf = new Int32Array(n);
+    order.forEach((old, seq) => { seqOf[old] = seq; });
+
+    // As listings._drop_repeats: not for either kind of $MFT.
+    const removed = new Uint8Array(files);
+    if (format !== "raw" && format !== "mft" && format !== "pack") dropRepeats(removed, n);
+
+    const paths = order.map((i) => L.paths[i]);
+    const info = order.map((i) => L.info[i]);
+    const parent = new Int32Array(n), end = new Int32Array(n);
+    order.forEach((old, seq) => { parent[seq] = old ? seqOf[L.parents[old]] : -1; end[seq] = seq; });
+    for (let s = n - 1; s > 0; s--) end[parent[s]] = Math.max(end[parent[s]], end[s]);
+
+    // Files in folder order, so a folder and everything under it is one run.
+    const count = new Int32Array(n + 1);
+    let total = 0;
+    for (let i = 0; i < files; i++) {
+      L.folder.a[i] = seqOf[L.folder.a[i]];
+      if (!removed[i]) { count[L.folder.a[i] + 1]++; total++; }
+    }
+    if (!total) throw new ListingError("No files were found in that listing.");
+    for (let s = 0; s < n; s++) count[s + 1] += count[s];
+    const sorted = new Int32Array(total), place = count.slice(0, n);
+    for (let i = 0; i < files; i++) if (!removed[i]) sorted[place[L.folder.a[i]]++] = i;
+
+    // Files directly in each folder: ten numbers, files then bytes, each in the
+    // order High, Medium, Low, No match, System.
+    const own = new Float64Array(n * 10);
+    for (let i = 0; i < total; i++) {
+      const f = sorted[i], at = L.folder.a[f] * 10 + 3 - L.severity.a[f];
+      own[at]++;
+      own[at + 5] += L.size.a[f];
+    }
+
+    Object.assign(L, { paths, info, parent, end, sorted, start: count, own, all: rollUp(own, parent), byPath: null, parents: null,
+      cache: null, cells: new Map(), ticks: new Map(), version: 0, on: new Uint8Array(n), has: new Uint8Array(n) });
+    applyTicks();
+    if (L.badStatus) L.warnings.push(L.badStatus.toLocaleString("en-GB") + " values in the Status column were not recognised and were ignored.");
+
+    const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths", pack: "Trawl offline copy" };
+    const from = L.pack ? { name: L.pack.name, made: L.pack.made, source: L.pack.source, countries: L.pack.countries,
+      reviews: [...L.pack.reviews].map(([path, r]) => ({ path, decision: r.decision, note: r.note || "", reviewer: r.reviewer || "", reviewed_at: r.reviewed_at || "" })) } : null;
+    self.postMessage({ type: "done", summary: { format: names[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from } });
+  }
+
+  // ---------------------------------------------------------------- ticks
+
+  // Add every folder's numbers to the folder above it.
+  function rollUp(own, parent) {
+    const all = own.slice();
+    for (let s = parent.length - 1; s > 0; s--) {
+      const from = s * 10, to = parent[s] * 10;
+      for (let v = 0; v < 10; v++) all[to + v] += all[from + v];
+    }
+    return all;
+  }
+
+  // A folder follows the closest folder above it that has its own tick.
+  function applyTicks() {
+    const n = L.paths.length, on = L.on, has = L.has;
+    for (let s = 0; s < n; s++) {
+      const own = L.ticks.get(L.paths[s]);
+      on[s] = own === undefined ? (s ? on[L.parent[s]] : 1) : own ? 1 : 0;
+      has[s] = L.start[s] === L.start[s + 1] ? 0 : on[s] ? 2 : 1; // bit 1: holds unticked files, bit 2: ticked files
+    }
+    for (let s = n - 1; s > 0; s--) has[L.parent[s]] |= has[s];
+    L.version++;
+    L.cache = null;
+    L.cells.clear();
+    L.ticked = L.all;
+    if (L.ticks.size) {
+      const own = L.own.slice();
+      for (let s = 0; s < n; s++) if (!on[s]) own.fill(0, s * 10, s * 10 + 10);
+      L.ticked = rollUp(own, L.parent);
+    }
+  }
+
+  // Tick or untick a folder and everything below it.
+  function tick({ seq, on }) {
+    const path = L.paths[seq];
+    if (!path) L.ticks.clear();
+    else {
+      for (const key of L.ticks.keys()) if (key === path || key.startsWith(path + "\\")) L.ticks.delete(key);
+    }
+    applyTicks();
+    if (!!L.on[seq] !== on) {
+      L.ticks.set(path, on);
+      applyTicks();
+    }
+    return { custom: L.ticks.size > 0 };
+  }
+
+  // ---------------------------------------------------------------- queries
+  // The same answers as folders, folder_map, cells and hot_folders in listings.py.
+
+  const nameOf = (path) => path.slice(path.lastIndexOf("\\") + 1);
+  const numbers = (from, seq) => Array.from(from.subarray(seq * 10, seq * 10 + 10));
+  const add = (list) => list.reduce((a, b) => a + b, 0);
+  const filesIn = (from, seq) => add(numbers(from, seq).slice(0, 5));
+
+  function describe(seq) {
+    const on = L.has[seq] & 2, total = numbers(on ? L.ticked : L.all, seq);
+    let folders = 0;
+    for (let c = seq + 1; c <= L.end[seq]; c = L.end[c] + 1) if (filesIn(L.all, c)) folders++;
+    return { seq, name: nameOf(L.paths[seq]), path: L.paths[seq], counts: total.slice(0, 5), bytes: add(total.slice(5)),
+      state: ["on", "off", "on", "mixed"][L.has[seq]], direct: L.start[seq + 1] - L.start[seq], folders,
+      review: L.pack ? reviewFor(L.paths[seq]) : undefined };
+  }
+
+  function folders({ parent, show }) {
+    if (show) return { folders: show.map(describe) };
+    const trail = [], inside = [];
+    for (let at = parent; at >= 0; at = L.parent[at]) trail.unshift({ seq: at, name: nameOf(L.paths[at]), path: L.paths[at] });
+    for (let c = parent + 1; c <= L.end[parent]; c = L.end[c] + 1) if (filesIn(L.all, c)) inside.push(describe(c));
+    return { trail, folder: describe(parent), folders: inside };
+  }
+
+  const MAP_LEVELS = 4, MAP_CHILDREN = 24, MAP_SMALLEST = 0.004;
+  function map({ folder, by }) {
+    const from = by === "bytes" ? 5 : 0, weigh = (t) => add(t.slice(from, from + 5));
+    const smallest = weigh(numbers(L.ticked, folder)) * MAP_SMALLEST;
+    function part(seq, level) {
+      const total = numbers(L.ticked, seq), own = numbers(L.own, seq);
+      const out = { seq, name: nameOf(L.paths[seq]), files: total.slice(0, 5), bytes: total.slice(5),
+        own: L.on[seq] && L.start[seq + 1] > L.start[seq] ? [own.slice(0, 5), own.slice(5)] : null, children: [], more: null };
+      if (level === MAP_LEVELS) return out;
+      const inside = [];
+      for (let c = seq + 1; c <= L.end[seq]; c = L.end[c] + 1) {
+        const t = numbers(L.ticked, c);
+        if (add(t.slice(0, 5))) inside.push([c, t, weigh(t)]);
+      }
+      inside.sort((a, b) => b[2] - a[2]);
+      const shown = inside.slice(0, MAP_CHILDREN).filter((c) => c[2] >= smallest);
+      out.children = shown.map((c) => part(c[0], level + 1));
+      if (inside.length > shown.length) {
+        const rest = new Array(10).fill(0);
+        for (const c of inside.slice(shown.length)) c[1].forEach((v, i) => { rest[i] += v; });
+        out.more = { folders: inside.length - shown.length, files: rest.slice(0, 5), bytes: rest.slice(5) };
+      }
+      return out;
+    }
+    const types = new Map();
+    if (L.on[folder]) for (let at = L.start[folder]; at < L.start[folder + 1]; at++) {
+      const i = L.sorted[at], key = L.rule.a[i] * 8 + L.severity.a[i] + 1;
+      if (!types.has(key)) types.set(key, [L.rule.a[i] ? ruleInfo(L.rule.a[i]).label : "", L.severity.a[i], 0, 0]);
+      const t = types.get(key);
+      t[2]++;
+      t[3] += L.size.a[i];
+    }
+    return { node: part(folder, 0), types: [...types.values()].sort((a, b) => b[2] - a[2]) };
+  }
+
+  // pii.likelihood and listings._likely: how likely each category of record is
+  // to be there, from each matched rule's score and its number of files.
+  // Returns [category, likelihood 0-100, files, rules], likeliest first.
+  function likely(perRule) {
+    const by = new Map();
+    for (const [id, files] of perRule) {
+      const rule = ruleInfo(id), chance = Math.min(Math.max(rule.score, 0), 99) / 100;
+      const c = by.get(rule.category) || { miss: 1, files: 0, rules: 0 };
+      c.miss *= (1 - chance) ** (1 + Math.log10(files));
+      c.files += files;
+      c.rules++;
+      by.set(rule.category, c);
+    }
+    return [...by].map(([category, c]) => [category, Math.floor(100 * (1 - c.miss) + 0.5), c.files, c.rules])
+      .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  }
+
+  function cells({ folder }) {
+    if (L.cells.has(folder)) return L.cells.get(folder);
+    const found = new Map(), perRule = new Map();
+    for (let at = L.start[folder]; at < L.start[L.end[folder] + 1]; at++) {
+      const i = L.sorted[at];
+      if (!L.on[L.folder.a[i]]) continue;
+      if (L.rule.a[i]) perRule.set(L.rule.a[i], (perRule.get(L.rule.a[i]) || 0) + 1);
+      const key = (L.year.a[i] * 8 + L.severity.a[i] + 1) * 65536 + L.rule.a[i];
+      let row = found.get(key);
+      if (!row) found.set(key, row = [L.year.a[i] ? String(L.year.a[i]) : "", L.severity.a[i], L.rule.a[i] ? ruleInfo(L.rule.a[i]).label : "", 0, 0, 0]);
+      row[3]++;
+      row[4] += L.size.a[i];
+      if (L.evidence.a[i] === 2) row[5]++;
+    }
+    const out = { cells: [...found.values()], likely: likely(perRule) };
+    if (L.cells.size > 60) L.cells.clear();
+    L.cells.set(folder, out);
+    return out;
+  }
+
+  // Folders with the most files of one sensitivity directly inside them.
+  function hot({ folder, severity }) {
+    const out = [], at = 3 - severity;
+    for (let s = folder; s <= L.end[folder]; s++) if (L.on[s] && L.own[s * 10 + at]) out.push([s, L.own[s * 10 + at]]);
+    return { folders: out.sort((a, b) => b[1] - a[1]).slice(0, 200).map(([seq, files]) => {
+      const rules = new Map();
+      for (let i = L.start[seq]; i < L.start[seq + 1]; i++) {
+        const f = L.sorted[i];
+        if (L.severity.a[f] === severity && L.rule.a[f]) rules.set(L.rule.a[f], (rules.get(L.rule.a[f]) || 0) + 1);
+      }
+      const names = [...rules].map(([id, n]) => [ruleInfo(id).label, n]).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+      return { seq, path: L.paths[seq], files, rules: names.map(([label]) => label) };
+    }) };
+  }
+
+  // Positions in L.sorted that pass the filters. Kept for paging.
+  function matches(f) {
+    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc]);
+    if (L.cache && L.cache.key === key) return L.cache.found;
+    const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
+    const q = f.q.toLowerCase();
+    const inPath = q ? L.paths.map((p) => p.toLowerCase().includes(q)) : null;
+    const found = new Int32Array(to - from), last = new Date().getUTCFullYear() + 1;
+    let n = 0;
+    for (let at = from; at < to; at++) {
+      const i = L.sorted[at];
+      if (!f.direct && !L.on[L.folder.a[i]]) continue; // an unticked folder can still be looked at
+      if (f.severity !== "" && L.severity.a[i] !== Number(f.severity)) continue;
+      if (f.rule && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).label === f.rule)) continue;
+      if (f.year === "none" ? L.year.a[i] >= 1980 && L.year.a[i] <= last : f.year && L.year.a[i] !== Number(f.year)) continue;
+      if (f.evidence === "name" && L.evidence.a[i] !== 1 && L.evidence.a[i] !== 3) continue;
+      if (f.evidence === "folder" && L.evidence.a[i] !== 2) continue;
+      if (f.filetype && (kindOf.get(splitExt(L.names.get(i))[1]) || "other") !== f.filetype) continue;
+      if (q && !inPath[L.folder.a[i]] && !L.names.get(i).toLowerCase().includes(q)) continue;
+      found[n++] = i;
+    }
+    L.cache = { key, found: inOrder(found.subarray(0, n), f.sort, f.desc) };
+    return L.cache.found;
+  }
+
+  function inOrder(found, sort, desc) {
+    const read = { severity: (i) => L.severity.a[i], size: (i) => L.size.a[i], name: (i) => L.names.get(i).toLowerCase(),
+      modified: (i) => L.year.a[i] + " " + L.modified.get(i) }[sort];
+    if (!read) return found;
+    const way = desc ? -1 : 1, value = Array.from(found, read);
+    const order = Uint32Array.from(found, (_, at) => at);
+    return order.sort((a, b) => (value[a] < value[b] ? -way : value[a] > value[b] ? way : a - b)).map((at) => found[at]);
+  }
+
+  function fileRow(i) {
+    const seq = L.folder.a[i], name = L.names.get(i);
+    // An offline copy carries what was decided when it was made.
+    const c = L.term ? { severity: L.severity.a[i], rule: L.rule.a[i], evidence: L.evidence.a[i], term: L.term.get(i), also: L.also.get(i) }
+      : classify(L.info[seq], name, true);
+    const info = c.rule ? ruleInfo(c.rule) : null;
+    return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i), status: R.statuses[L.status.a[i]],
+      severity: c.severity, rule: info ? info.label : "", category: info ? info.category : "",
+      evidence: EVIDENCE[c.evidence], term: c.term, also: c.also };
+  }
+
+  function files({ filters, offset, limit }) {
+    const found = matches(filters);
+    return { files: Array.from(found.subarray(offset, offset + limit), fileRow), has_more: offset + limit < found.length, total: found.length };
+  }
+
+  // The same guard as the Python export: Excel must not run a name as a formula.
+  function csvLine(values) {
+    return values.map((v) => {
+      let s = String(v);
+      if (typeof v === "string" && s && "=+-@\t\r".includes(s[0])) s = "'" + s;
+      return /[",\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
+    }).join(",") + "\r\n";
+  }
+
+  function csv({ kind, filters }) {
+    const parts = ["\ufeff"];
+    let lines = [];
+    const write = (values) => {
+      lines.push(csvLine(values));
+      if (lines.length === 5000) { parts.push(new Blob([lines.join("")])); lines = []; }
+    };
+    if (kind === "files") {
+      write(["Folder", "File", "Size (bytes)", "Modified", "Status", "Sensitivity", "Likely data type",
+        "Category", "Matched on", "Matched term", "Also matched"]);
+      for (const i of matches(filters)) {
+        const r = fileRow(i);
+        write([r.folder, r.name, r.size, r.modified, r.status, R.severities[r.severity], r.rule, r.category, r.evidence, r.term, r.also]);
+      }
+    } else {
+      write(["Folder", "Files", "Size (bytes)", "High", "Medium", "Low", "No match", "System files", "Likely data types"]);
+      for (let s = 0; s < L.paths.length; s++) {
+        const from = L.start[s], to = L.start[s + 1];
+        if (from === to || !L.on[s]) continue;
+        const sev = [0, 0, 0, 0, 0], rules = new Map();
+        let bytes = 0;
+        for (let at = from; at < to; at++) {
+          const i = L.sorted[at], r = L.rule.a[i];
+          sev[L.severity.a[i] + 1]++;
+          bytes += L.size.a[i];
+          if (r) rules.set(r, (rules.get(r) || 0) + 1);
+        }
+        write([L.paths[s], to - from, bytes, sev[4], sev[3], sev[2], sev[1], sev[0],
+          [...rules].sort((a, b) => b[1] - a[1]).map(([r, c]) => ruleInfo(r).label + " (" + c.toLocaleString("en-GB") + ")").join("; ")]);
+      }
+    }
+    parts.push(lines.join(""));
+    return new Blob(parts, { type: "text/csv;charset=utf-8" });
+  }
+
+  const operations = { folders, map, cells, hot, files, csv, tick, pack };
+
+  self.onmessage = async ({ data }) => {
+    try {
+      if (data.type === "load") {
+        setRules(data.rules);
+        await load(data.file, data.includeDeleted);
+      } else {
+        self.postMessage({ type: "reply", id: data.id, result: await operations[data.type](data) });
+      }
+    } catch (e) {
+      const message = e instanceof ListingError ? e.message
+        : e instanceof RangeError ? "The browser ran out of memory. Close other tabs, or split the listing."
+          : "Something went wrong reading this file. " + String(e && e.message || e).slice(0, 200);
+      if (data.type === "load") { L = null; self.postMessage({ type: "error", message }); }
+      else self.postMessage({ type: "reply", id: data.id, error: message });
+    }
+  };
+};
+</script>
+<script>"use strict";
+// The page inside an offline copy. It unpacks the results kept in this file and
+// shows them in the file browser from explorer.js. Nothing is fetched and
+// nothing leaves the computer: the page's security policy allows no requests.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const { el, num } = Visuals;
+  let worker = null, explorer = null, custom = false, nextId = 0, sayTimer = 0;
+  const waiting = new Map();
+  const say = (text) => {
+    clearTimeout(sayTimer);
+    $("message").textContent = text || "";
+    $("message").hidden = !text;
+    if (text) sayTimer = setTimeout(say, 12000);
+  };
+  // For a problem that leaves nothing to show: the message stays up.
+  function fail(text) {
+    if (worker) worker.terminate();
+    worker = null;
+    clearTimeout(sayTimer);
+    $("working").hidden = true;
+    $("browser").hidden = true;
+    $("message").textContent = text;
+    $("message").hidden = false;
+  }
+
+  // The results are gzipped and written as base64 in the "pack" element.
+  function packed() {
+    const text = $("pack").textContent, parts = [], step = 1 << 20; // a multiple of 4
+    if (!text || text.startsWith("@@")) return null;
+    for (let at = 0; at < text.length; at += step) {
+      const binary = atob(text.slice(at, at + step)), bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      parts.push(bytes);
+    }
+    $("pack").textContent = ""; // the worker has its own copy from here on
+    return new Blob(parts);
+  }
+
+  // A blob: worker takes on this page's security policy. See worker.js.
+  function startWorker() {
+    const url = URL.createObjectURL(new Blob(['"use strict";\n(', window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
+    const w = new Worker(url);
+    let started = false;
+    w.onmessage = ({ data }) => {
+      if (!started) { started = true; URL.revokeObjectURL(url); }
+      if (w === worker) receive(data);
+    };
+    w.onerror = () => { if (w === worker) fail("This offline copy could not be opened, most likely because the browser ran out of memory. Close other tabs and open it again."); };
+    return w;
+  }
+
+  function receive(data) {
+    if (data.type === "progress") {
+      $("progress").value = data.fraction;
+      $("progress-text").textContent = data.sorting ? "Sorting " + num(data.files) + " files into folders" : num(data.files) + " files";
+    } else if (data.type === "error") {
+      fail(data.message);
+    } else if (data.type === "done") {
+      browse(data.summary);
+    } else {
+      const pending = waiting.get(data.id);
+      waiting.delete(data.id);
+      if (!pending) return;
+      if (data.error) pending.reject(new Error(data.error));
+      else pending.resolve(data.result);
+    }
+  }
+
+  function ask(type, args) {
+    return new Promise((resolve, reject) => {
+      if (!worker) return reject(new Error("Stopped"));
+      const id = ++nextId;
+      waiting.set(id, { resolve, reject });
+      worker.postMessage({ type, id, ...args });
+    });
+  }
+
+  const tick = async (seq, on) => { ({ custom } = await ask("tick", { seq, on })); };
+
+  function browse(s) {
+    const from = s.pack;
+    if (!from) return fail("This file does not hold an offline copy.");
+    const made = new Date(from.made), when = isNaN(made) ? "" : made.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    const source = {
+      folders: (o) => ask("folders", o),
+      map: (o) => ask("map", o),
+      cells: (o) => ask("cells", o),
+      hot: (o) => ask("hot", o),
+      files: ({ offset, limit, ...filters }) => ask("files", { filters, offset, limit }),
+      ticked: () => custom,
+      // Unticking here changes this view only. The file itself never changes.
+      tick: (f, on) => tick(f.seq, on),
+      tickAll: (on) => tick(0, on),
+    };
+    if (from.reviews.length) source.log = async () => ({ reviews: from.reviews });
+    document.title = (from.name ? from.name + " \u00b7 " : "") + "Trawl offline copy";
+    $("announce").textContent = "Offline copy ready. " + num(s.files) + " files, " + num(s.high) + " high sensitivity.";
+    $("working").hidden = true;
+    $("browser").hidden = false;
+    const about = ["An offline copy of \u201c" + (from.name || "a listing") + "\u201d" + (when ? ", made on " + when : "") + ".",
+      from.countries.length ? "Countries looked for: " + from.countries.join(", ") + "." : "",
+      "Judged from file and folder names only. No file was opened. It holds every file name, so store it safely."].filter(Boolean).join(" ");
+    explorer = Explorer.open($("browser"), source, {
+      say,
+      left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "Trawl", el("small", { title: from.name }, from.name)),
+        el("span", { className: "small" }, "Offline copy" + (when ? ", " + when : ""))],
+      right: [
+        el("button", { type: "button", onclick: () => say(about) }, "About this copy"),
+        Explorer.menu("Download", "download", [
+          ["Files here and below", () => download("files"), "CSV of this folder or search, without folders left out"],
+          ["Folder summary", () => download("folders"), "CSV of every ticked folder. These hold file names, so store them safely."]]),
+      ],
+    });
+  }
+
+  async function download(kind) {
+    say("");
+    try {
+      const blob = await ask("csv", { kind, filters: explorer.filters() });
+      const a = el("a", { href: URL.createObjectURL(blob), download: "triage-" + kind + ".csv" });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    } catch (e) { if (e.message !== "Stopped") say(e.message); }
+  }
+
+  $("working-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));
+  if (!window.DecompressionStream) return fail("This browser is too old to open an offline copy. Use a current Chrome, Edge, Firefox or Safari.");
+  let file = null;
+  try { file = packed(); } catch { return fail("This offline copy is damaged. Ask for it to be made again."); }
+  if (!file) return fail("This is the empty page that offline copies are made from. It holds no results.");
+  worker = startWorker();
+  worker.postMessage({ type: "load", file, rules: window.JEB_RULES, includeDeleted: false });
+})();
+</script>
+</body>
+</html>

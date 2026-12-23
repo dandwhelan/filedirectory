@@ -99,7 +99,9 @@ async function openListing(id) {
       Explorer.menu("Download", "download", [
         ["Files here and below", () => save("files", { status, ...explorer.filters() }), "CSV of this folder or search, without folders left out"],
         ["Folder summary", () => save("folders", { status }), "CSV of every ticked folder"],
-        ["Review log", () => save("reviews"), "CSV of every decision"]]),
+        ["Review log", () => save("reviews"), "CSV of every decision"],
+        ["Offline copy", () => { location.href = `/api/listing/${listing.id}/package.html?` + query({ status }); },
+          "One HTML file with this view and its decisions inside, to open without the server. It holds every file name."]]),
       Explorer.menu("More", "more", [
         ["Re-apply search terms", guard(rescan), "After changing the terms. A large listing takes a minute or two."],
         ["Search terms", "/settings"], ["JSON exports", "/"],

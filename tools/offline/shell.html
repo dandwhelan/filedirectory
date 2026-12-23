@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="referrer" content="no-referrer">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trawl offline copy</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<p id="message" class="alert" role="alert" hidden></p>
+<p id="announce" class="sr" role="status"></p>
+<div id="browser" hidden></div>
+<div id="working" class="reading">
+  <div>
+    <div id="working-art"></div>
+    <h2 id="working-name">Opening this offline copy</h2>
+    <p><progress id="progress" max="1" value="0" aria-label="Opening progress"></progress></p>
+    <p id="progress-text" role="status"></p>
+    <noscript><p>This page needs JavaScript to show what it holds.</p></noscript>
+  </div>
+</div>
+<script type="application/octet-stream" id="pack">@@PACK@@</script>
+{{SCRIPTS}}
+</body>
+</html>

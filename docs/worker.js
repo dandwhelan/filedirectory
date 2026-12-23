@@ -336,6 +336,107 @@ window.JEB_WORKER = function jebWorker() {
     if (L.names.length > 20e6) throw new ListingError("More than 20 million files. Split the listing.");
   }
 
+  // ---------------------------------------------------------------- offline copies
+  // An offline copy holds results that are already decided: nothing in it is
+  // classified again. Line 1 is the header. Then each folder is a line holding
+  // its path as a JSON string, followed by a line per file:
+  //   [name, size, modified, status, severity, rule, evidence, term, also]
+  // with empty values left off the end. "rule" counts from 1 into the header's
+  // rules. listings.package_lines writes the same lines.
+  const PACK_START = '{"trawl":';
+  const DAMAGED = "This offline copy is damaged.";
+
+  function packReader() {
+    let header = null, folder = "";
+    const whole = (v, low, high) => { if (!Number.isInteger(v) || v < low || v > high) throw new ListingError(DAMAGED); return v; };
+    return {
+      line(text) {
+        if (!text) return;
+        let row;
+        try { row = JSON.parse(text); } catch { throw new ListingError(DAMAGED); }
+        if (!header) {
+          if (!row || row.trawl !== 1 || !Array.isArray(row.rules)) throw new ListingError("This offline copy was made by a newer version of Trawl.");
+          header = row;
+          R = { ...R, detectors: [], folderDetectors: [], patterns: row.rules.map(([label, category, severity, score]) =>
+            ({ label: String(label), category: String(category), severity: whole(severity, -1, 3), score: Number(score) || 0, keywords: [] })) };
+          const text = (v) => typeof v === "string" ? v : "";
+          L.pack = { name: text(row.name), made: text(row.made), source: text(row.source), countries: (row.countries || []).map(text),
+            reviews: new Map(Object.entries(row.reviews || {}).filter(([, r]) => r && typeof r.decision === "string")) };
+          L.term = new Strings();
+          L.also = new Strings();
+        } else if (typeof row === "string") {
+          folder = row;
+        } else if (Array.isArray(row) && typeof row[0] === "string") {
+          const [name, size = 0, modified = "", status = 0, severity = 0, rule = 0, evidence = 0, term = "", also = ""] = row;
+          if (!(size >= 0) || typeof modified !== "string" || typeof term !== "string" || typeof also !== "string") throw new ListingError(DAMAGED);
+          L.folder.push(folderIndex(folder));
+          L.names.push(name);
+          L.modified.push(modified);
+          L.year.push(yearOf(modified));
+          L.size.push(size);
+          L.status.push(whole(status, 0, 3));
+          L.severity.push(whole(severity, -1, 3));
+          L.rule.push(whole(rule, 0, R.patterns.length));
+          L.evidence.push(whole(evidence, 0, 3));
+          L.term.push(term);
+          L.also.push(also);
+          if (status) L.hasStatus = true;
+          if (L.names.length > 20e6) throw new ListingError("More than 20 million files. Split the listing.");
+        } else throw new ListingError(DAMAGED);
+      },
+      end() { if (!header) throw new ListingError(DAMAGED); },
+    };
+  }
+
+  // JSON on one line. JSON.stringify leaves these three in, and some readers
+  // take them as line ends.
+  const oneLine = (value) => JSON.stringify(value).replace(/[\x85\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")) + "\n";
+
+  // The ticked folders as an offline copy: gzipped, then base64 so it can sit
+  // inside an HTML file.
+  async function pack({ name, countries }) {
+    const place = new Map(), rules = [];
+    const lines = [], parts = [];
+    let files = 0;
+    for (let seq = 0; seq < L.paths.length; seq++) {
+      const from = L.start[seq], to = L.start[seq + 1];
+      if (from === to || !L.on[seq]) continue;
+      lines.push(oneLine(L.paths[seq]));
+      for (let at = from; at < to; at++) {
+        const i = L.sorted[at], file = L.names.get(i);
+        const c = L.term ? { rule: L.rule.a[i], term: L.term.get(i), also: L.also.get(i) } : classify(L.info[seq], file, true);
+        if (c.rule && !place.has(c.rule)) {
+          const r = ruleInfo(c.rule);
+          rules.push([r.label, r.category, r.severity, r.score]);
+          place.set(c.rule, rules.length);
+        }
+        const row = [file, L.size.a[i], L.modified.get(i), L.status.a[i], L.severity.a[i], c.rule ? place.get(c.rule) : 0, L.evidence.a[i], c.term, c.also];
+        while (row.length > 1 && !row[row.length - 1]) row.pop();
+        lines.push(oneLine(row));
+        files++;
+        if (lines.length >= 5000) { parts.push(new Blob([lines.join("")])); lines.length = 0; }
+      }
+    }
+    if (!files) throw new ListingError("Every folder is unticked, so there is nothing to put in an offline copy.");
+    parts.push(new Blob([lines.join("")]));
+    const reviews = L.pack ? Object.fromEntries(L.pack.reviews) : {};
+    const header = oneLine({ trawl: 1, name: String(name || ""), made: new Date().toISOString().slice(0, 19) + "Z",
+      source: L.pack ? L.pack.source : String(name || ""), countries: countries || [], rules, reviews });
+    const zipped = await new Response(new Blob([header, ...parts]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+    const bytes = new Uint8Array(zipped), text = [];
+    for (let at = 0; at < bytes.length; at += 24570) text.push(btoa(String.fromCharCode.apply(null, bytes.subarray(at, at + 24570)))); // a multiple of 3
+    return { data: new Blob(text), files };
+  }
+
+  // The folder's own decision, or the nearest one above it. listings._review_for.
+  function reviewFor(path) {
+    for (let here = path; ; here = here.slice(0, Math.max(0, here.lastIndexOf("\\")))) {
+      const r = L.pack.reviews.get(here);
+      if (r) return { ...r, inherited: here !== path };
+      if (!here) return null;
+    }
+  }
+
   // ---------------------------------------------------------------- text readers
 
   function toInt(value) {
@@ -431,6 +532,7 @@ window.JEB_WORKER = function jebWorker() {
 
   function formatOf(head) {
     if (!strip(head)) throw new ListingError("The file is empty.");
+    if (head.startsWith(PACK_START)) return "pack";
     if ("{[".includes(head.trimStart()[0])) return "json";
     const lines = head.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/).filter((l) => strip(l) && !l.startsWith("#TYPE"));
     if (!lines.length) throw new ListingError("No files were found in that listing.");
@@ -950,7 +1052,7 @@ window.JEB_WORKER = function jebWorker() {
           json.push(text);
         };
       } else {
-        reader = format === "mft" ? mftCsvReader(includeDeleted) : format === "csv" ? csvReader() : format === "dir" ? dirReader() : textReader();
+        reader = format === "pack" ? packReader() : format === "mft" ? mftCsvReader(includeDeleted) : format === "csv" ? csvReader() : format === "dir" ? dirReader() : textReader();
         push = lineSplitter(reader.line);
       }
       push(startText, ended);
@@ -988,6 +1090,7 @@ window.JEB_WORKER = function jebWorker() {
   function finish(format) {
     L.names.seal();
     L.modified.seal();
+    if (L.term) { L.term.seal(); L.also.seal(); }
     const n = L.paths.length, files = L.names.length;
     const kids = Array.from({ length: n }, () => null);
     for (let i = 1; i < n; i++) (kids[L.parents[i]] || (kids[L.parents[i]] = [])).push(i);
@@ -1006,7 +1109,7 @@ window.JEB_WORKER = function jebWorker() {
 
     // As listings._drop_repeats: not for either kind of $MFT.
     const removed = new Uint8Array(files);
-    if (format !== "raw" && format !== "mft") dropRepeats(removed, n);
+    if (format !== "raw" && format !== "mft" && format !== "pack") dropRepeats(removed, n);
 
     const paths = order.map((i) => L.paths[i]);
     const info = order.map((i) => L.info[i]);
@@ -1027,7 +1130,7 @@ window.JEB_WORKER = function jebWorker() {
     for (let i = 0; i < files; i++) if (!removed[i]) sorted[place[L.folder.a[i]]++] = i;
 
     // Files directly in each folder: ten numbers, files then bytes, each in the
-    // order High, Medium, Low, Not sorted, System.
+    // order High, Medium, Low, No match, System.
     const own = new Float64Array(n * 10);
     for (let i = 0; i < total; i++) {
       const f = sorted[i], at = L.folder.a[f] * 10 + 3 - L.severity.a[f];
@@ -1040,8 +1143,10 @@ window.JEB_WORKER = function jebWorker() {
     applyTicks();
     if (L.badStatus) L.warnings.push(L.badStatus.toLocaleString("en-GB") + " values in the Status column were not recognised and were ignored.");
 
-    const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths" };
-    self.postMessage({ type: "done", summary: { format: names[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings } });
+    const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths", pack: "Trawl offline copy" };
+    const from = L.pack ? { name: L.pack.name, made: L.pack.made, source: L.pack.source, countries: L.pack.countries,
+      reviews: [...L.pack.reviews].map(([path, r]) => ({ path, decision: r.decision, note: r.note || "", reviewer: r.reviewer || "", reviewed_at: r.reviewed_at || "" })) } : null;
+    self.postMessage({ type: "done", summary: { format: names[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from } });
   }
 
   // ---------------------------------------------------------------- ticks
@@ -1104,7 +1209,8 @@ window.JEB_WORKER = function jebWorker() {
     let folders = 0;
     for (let c = seq + 1; c <= L.end[seq]; c = L.end[c] + 1) if (filesIn(L.all, c)) folders++;
     return { seq, name: nameOf(L.paths[seq]), path: L.paths[seq], counts: total.slice(0, 5), bytes: add(total.slice(5)),
-      state: ["on", "off", "on", "mixed"][L.has[seq]], direct: L.start[seq + 1] - L.start[seq], folders };
+      state: ["on", "off", "on", "mixed"][L.has[seq]], direct: L.start[seq + 1] - L.start[seq], folders,
+      review: L.pack ? reviewFor(L.paths[seq]) : undefined };
   }
 
   function folders({ parent, show }) {
@@ -1238,7 +1344,9 @@ window.JEB_WORKER = function jebWorker() {
 
   function fileRow(i) {
     const seq = L.folder.a[i], name = L.names.get(i);
-    const c = classify(L.info[seq], name, true);
+    // An offline copy carries what was decided when it was made.
+    const c = L.term ? { severity: L.severity.a[i], rule: L.rule.a[i], evidence: L.evidence.a[i], term: L.term.get(i), also: L.also.get(i) }
+      : classify(L.info[seq], name, true);
     const info = c.rule ? ruleInfo(c.rule) : null;
     return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i), status: R.statuses[L.status.a[i]],
       severity: c.severity, rule: info ? info.label : "", category: info ? info.category : "",
@@ -1274,7 +1382,7 @@ window.JEB_WORKER = function jebWorker() {
         write([r.folder, r.name, r.size, r.modified, r.status, R.severities[r.severity], r.rule, r.category, r.evidence, r.term, r.also]);
       }
     } else {
-      write(["Folder", "Files", "Size (bytes)", "High", "Medium", "Low", "Not sorted", "System files", "Likely data types"]);
+      write(["Folder", "Files", "Size (bytes)", "High", "Medium", "Low", "No match", "System files", "Likely data types"]);
       for (let s = 0; s < L.paths.length; s++) {
         const from = L.start[s], to = L.start[s + 1];
         if (from === to || !L.on[s]) continue;
@@ -1294,7 +1402,7 @@ window.JEB_WORKER = function jebWorker() {
     return new Blob(parts, { type: "text/csv;charset=utf-8" });
   }
 
-  const operations = { folders, map, cells, hot, files, csv, tick };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack };
 
   self.onmessage = async ({ data }) => {
     try {
@@ -1302,7 +1410,7 @@ window.JEB_WORKER = function jebWorker() {
         setRules(data.rules);
         await load(data.file, data.includeDeleted);
       } else {
-        self.postMessage({ type: "reply", id: data.id, result: operations[data.type](data) });
+        self.postMessage({ type: "reply", id: data.id, result: await operations[data.type](data) });
       }
     } catch (e) {
       const message = e instanceof ListingError ? e.message

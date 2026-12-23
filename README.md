@@ -95,15 +95,37 @@ choices. The filters combine, and the CSV download follows them.
 
 ![Search results filtered to spreadsheets](screenshots/file-type-filter.png)
 
+Every file gets one of five labels. **High**, **Medium** and **Low** mean a
+rule matched. **No match** means the file is a kind that can hold personal
+records, such as a document or a spreadsheet, but nothing in its name or its
+folders points to any. It could still hold some. **System or program** covers
+file types that do not hold personal records.
+
 Results are based on names only. They are a guide to what to check and do not
 prove what a file contains.
+
+### Offline copy
+
+**Download → Offline copy** saves one HTML file with the file browser and the
+results inside it. Whoever receives it double-clicks it. It needs no server, no
+install and no internet, and the page is not allowed to make any network
+request. It holds the ticked folders only, with every file's label, matching
+rule and matched word, and the folder decisions. The viewer is about 190 KB, and
+the made-up 5,000-file example adds about 100 KB.
+
+![An offline copy opened straight from disk](screenshots/offline-copy.png)
+
+An offline copy holds every file name, so treat it like the listing itself. It
+is a snapshot: the labels in it do not change when the rules do, and decisions
+cannot be added to it.
 
 ### Browser-only version
 
 `docs/` holds a version with no server at all, suitable for GitHub Pages. The
 file is read inside the browser tab and is not uploaded. It also reads a raw
 `$MFT` directly. It does not save anything, so it has no copied-file status and
-no review log. Its rules are generated from the Python ones:
+no review log. It can save an offline copy, which is the way to keep its
+results. Its rules are generated from the Python ones:
 
 ```bash
 python3 tools/build_static.py
@@ -418,11 +440,12 @@ Both numbers are for triage. They come from names alone and are not a compliance
 │   ├── pii.py                # Pattern engine (DB-backed), scoring, likelihood
 │   ├── regions.py            # Country packs: each country's own terms
 │   ├── readers.py            # Listing formats ($MFT CSV, CSV, JSON, dir, text)
-│   ├── listings.py           # Whole-drive listings: import, sort, review, export
+│   ├── listings.py           # Whole-drive listings: import, sort, review, export, offline copy
 │   ├── names.py              # People, number plates and national ID numbers in names
 │   ├── importer.py           # Schema validation, store_export, startup sync
 │   ├── handlers.py           # HTTP handler + route dispatch
 │   └── server.py             # Main entry (ThreadingHTTPServer)
+├── tools/                    # build_static.py, and offline/ (the offline copy's page)
 ├── tests/                    # stdlib unittest suite
 ├── data/                     # Raw JSON files (backup + startup sync source)
 ├── db/                       # SQLite database (auto-created, gitignored)

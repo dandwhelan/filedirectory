@@ -71,6 +71,11 @@ Backend (split from the old `app.py` monolith):
   fails if any generated file is stale. Matching and totals are mirrored by hand
   in `docs/worker.js`, so change both. The page allows no inline styles or
   scripts and no network requests.
+- `tools/offline/` — the page inside an offline copy (`shell.html`,
+  `viewer.js`). `tools/build_static.py` puts it together with the file browser
+  and `docs/worker.js` into one HTML file, `web/offline.html`, and the same page
+  as text in `docs/offline.js` for the website. `listings.package` and the
+  worker's `pack` put the results in where it says `@@PACK@@`.
 - `backend/handlers.py` — `FileBrowserHandler` and all `_handle_*` methods.
 - `backend/server.py` — `main()`: init DB, seed patterns, sync data/, start
   `ThreadingHTTPServer`.
@@ -129,6 +134,7 @@ Frontend (`frontend/src/`):
 | `GET`  | `/api/listings` | List whole-drive listings |
 | `POST` | `/api/listings?name=&file=` | Import a listing (raw file as the body) |
 | `GET`  | `/api/listing/<id>/{summary,folders,hot-folders,files,reviews,export.csv}` | Query a listing |
+| `GET`  | `/api/listing/<id>/package.html` | Download the ticked folders as an offline copy |
 | `POST` | `/api/listing/<id>/ticks` | Set the ticked folders (`{ticks: {path: bool}}` or `{only_copied: true}`) |
 | `POST` | `/api/listing/<id>/review` | Record a folder decision (append-only) |
 | `POST` | `/api/listing/<id>/rescan` | Re-apply the current patterns |
@@ -164,6 +170,13 @@ Frontend (`frontend/src/`):
 - Likelihood per category is `pii.likelihood`. `listings.cells` returns it for a
   folder as `likely`, and `cells` in `docs/worker.js` does the same sum, so
   change both. A file counts once, under its main rule.
+- An offline copy's lines are written by `listings.package_lines` and by `pack`
+  in `docs/worker.js`, and read by `packReader` there. Change all three
+  together, and raise the `trawl` number in the header if an old copy could no
+  longer be read. It holds results, not rules, and is never classified again.
+- The offline page names each of its scripts by hash in its security policy.
+  Whatever goes into it must not contain `</script`, `<script`, `</style` or
+  `<!--` (the build stops if one does), and results must only go in as base64.
 - The file browser's "File type" filter uses the groups in `pii.FILE_KINDS`.
   The labels are repeated in `web/explorer.js`.
 - Pattern changes invalidate the in-process cache via

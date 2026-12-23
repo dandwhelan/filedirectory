@@ -444,7 +444,7 @@ window.Explorer = (() => {
     async function hot(mine) {
       const now = at(), { folders } = await source.hot({ folder: 0, severity: now.severity });
       if (mine !== turn) return;
-      options.append(V.choice("Sensitivity", [[3, "High"], [2, "Medium"], [1, "Low"], [0, "Not sorted"]], now.severity, (k) => go({ ...now, severity: k }, true)));
+      options.append(V.choice("Sensitivity", [[3, "High"], [2, "Medium"], [1, "Low"], [0, "No match"]], now.severity, (k) => go({ ...now, severity: k }, true)));
       const most = Math.max(1, ...folders.map((f) => f.files));
       main.replaceChildren(el("div", { className: "results-top" }, el("h2", {}, "Folders to check first")), el("p", { className: "small" }, "Folders with the most of these files directly inside them."),
         folders.length ? el("ol", { className: "ranks" }, ...folders.map((f) => {
@@ -492,7 +492,7 @@ window.Explorer = (() => {
         V.splitBar(f.counts, pick), el("p", { className: "small" }, plural(total, "file") + ", " + size(f.bytes)),
         types,
         el("label", { className: "switch" }, include, el("span", {}, "Count this folder", el("small", {}, "Totals, charts and downloads"))),
-        source.review ? reviewForm(f) : "");
+        source.review ? reviewForm(f) : f.review ? decided(f.review) : "");
       if (f.state === "off" || !total) return;
       guard(async () => {
         const { cells, likely = [] } = await source.cells({ folder: f.seq });
@@ -515,6 +515,13 @@ window.Explorer = (() => {
           return row;
         })), el("p", { className: "small" }, "An estimate from names. Each file counts once, under its main type. More files and more rules raise it."));
       })();
+    }
+    // An offline copy shows the decision that was made. It cannot be changed there.
+    function decided(r) {
+      return el("div", { className: "review" }, el("h3", {}, "Decision"),
+        el("p", {}, (DECISIONS[r.decision] || r.decision) + (r.inherited ? " (from a folder above)" : "")),
+        r.note ? el("p", { className: "small" }, r.note) : "",
+        r.reviewer ? el("p", { className: "small" }, "By " + r.reviewer + (r.reviewed_at ? " on " + r.reviewed_at.slice(0, 10) : "")) : "");
     }
     function reviewForm(f) {
       const own = f.review && !f.review.inherited ? f.review : null, saved = el("p", { className: "small", role: "status" });
