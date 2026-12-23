@@ -25,7 +25,9 @@
 
   // A blob: worker takes on this page's security policy. See worker.js.
   function startWorker() {
-    const url = URL.createObjectURL(new Blob(['"use strict";\n(', window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
+    // The readers in docs/evidence go in as text, ahead of the worker: each is one function with all it needs.
+    const readers = Object.entries(window.TRAWL_READERS || {}).map(([kind, reader]) => `try { self.TRAWL_READ[${JSON.stringify(kind)}] = (${reader.toString()})(); } catch (e) { /* that kind is left unread */ }\n`);
+    const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_READ = {};\n', ...readers, "(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
     const w = new Worker(url);
     let started = false;
     w.onmessage = ({ data }) => {
@@ -141,6 +143,7 @@
     tickAll: (on) => tick(0, on),
     index: () => ({ rows: [...RULES.patterns, ...RULES.detectors, ...RULES.folderDetectors], countries: RULES.regions, on: countries }),
     findings: () => ask("findings", {}),
+    learn: window.TRAWL_LEARN || {},
     check: (o) => ask("check", o),
     // The confidence bar: with a number it is moved there. Either way, where it is and what it leaves out.
     bar: (level) => ask("bar", { level }),
@@ -165,6 +168,7 @@
           ["Folder summary", () => download("folders"), "CSV of every ticked folder. These hold file names, so store them safely."],
           ["Time line", () => download("timeline"), "CSV of every finding and everything the evidence saw, oldest first. Timesketch and Timeline Explorer open it."],
           ["Findings", () => download("findings"), "CSV of what Investigate found, with the checklist and what each one shows"],
+          ["Case report", () => report(name), "One page to keep or print: what was read, the machine, and every finding with what it shows and what to do next"],
           ["Offline copy", () => offline(name), "One HTML file with this view inside, to open without internet. It holds every file name."]]),
       ],
     });
@@ -188,6 +192,12 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+
+  async function report(name) {
+    say("");
+    try { saveAs(await ask("report", { name }), "trawl-case-report.html"); }
+    catch (e) { if (e.message !== "Stopped") say(e.message); }
   }
 
   async function download(kind) {
