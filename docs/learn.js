@@ -274,6 +274,60 @@
       look: "The task files are plain XML, so open them in Notepad. First check the command being run, especially for tasks outside the Microsoft folder.",
       more: [["Task Scheduler, by Microsoft", "https://learn.microsoft.com/en-us/windows/win32/taskschd/task-scheduler-start-page"]]
     },
+    browser: {
+      name: "Browser history",
+      what: "Chrome, Edge and Firefox each keep a small database of the pages a person visited and the files they downloaded.",
+      why: "It shows where a tool came from: the download, the site it was on and the minute it arrived. It also shows visits to file sharing and paste sites.",
+      cannot: "A private window leaves nothing here, and history can be cleared. A visit does not show what was typed or uploaded on the page.",
+      where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\History (Edge is alike; Firefox keeps places.sqlite)",
+      look: "Copy the History file and open it with Eric Zimmerman's SQLECmd, or any SQLite viewer. First read the downloads table, then the visits just before each download.",
+      more: [["SQLECmd", "https://github.com/EricZimmerman/SQLECmd"]]
+    },
+    "remote-tools": {
+      name: "Remote control tool logs",
+      what: "AnyDesk and TeamViewer each write plain text logs of the sessions that came in to this machine and went out from it.",
+      why: "They give the time of each session and a number or name for the other side, which the tool's maker can sometimes tie to an account.",
+      cannot: "What was done in the session. The other side's number is not a person, and the logs are plain text that an intruder can delete or edit.",
+      where: "C:\\ProgramData\\AnyDesk\\connection_trace.txt and ad_svc.trace; C:\\Program Files\\TeamViewer\\Connections_incoming.txt",
+      look: "Open the files in Notepad. First match each session's time to the sign-ins and the files made in the minutes after it.",
+      more: []
+    },
+    rclone: {
+      name: "rclone settings",
+      what: "rclone is a free tool that copies files to cloud storage. It keeps the places it was set up to copy to in a small text file, rclone.conf.",
+      why: "It names where the data went: the kind of storage and often the account. Intruders use rclone a great deal to take files.",
+      cannot: "What was copied, or whether a copy finished. The file also holds the passwords or keys for that storage, which Trawl never shows.",
+      where: "C:\\Users\\<name>\\AppData\\Roaming\\rclone\\rclone.conf, or beside rclone.exe",
+      look: "Open rclone.conf in Notepad and read each name in square brackets and its type line. Treat the file as a secret: it can open that storage.",
+      more: []
+    },
+    ssh: {
+      name: "SSH keys and known hosts",
+      what: "OpenSSH keeps a list of the servers an account has connected to (known_hosts) and a list of keys allowed to sign in to this machine (authorized_keys).",
+      why: "A key added to authorized_keys lets its holder back in without a password. known_hosts shows where an account went next.",
+      cannot: "When a key was used. Host names in known_hosts can be stored scrambled, and then only the count is known.",
+      where: "C:\\Users\\<name>\\.ssh\\ and C:\\ProgramData\\ssh\\administrators_authorized_keys",
+      look: "Open the files in Notepad. First check each key's comment at the end of its line against the keys your own staff use.",
+      more: []
+    },
+    shellbags: {
+      name: "Shellbags",
+      what: "Windows remembers how each folder window looked, and to do that it keeps a record of every folder a person opened in File Explorer.",
+      why: "It shows folders a person browsed, including ones on network shares and USB drives, and folders that have since been deleted.",
+      cannot: "Which files were opened, or that anything was copied. A folder's time is when its entry was last written, not each visit.",
+      where: "UsrClass.dat under Local Settings\\Software\\Microsoft\\Windows\\Shell\\BagMRU",
+      look: "Open the user's UsrClass.dat with Eric Zimmerman's ShellBags Explorer or SBECmd. First check for folders on other machines and removable drives.",
+      more: [["SBECmd and ShellBags Explorer (on the tools page)", "https://ericzimmerman.github.io/"]]
+    },
+    ual: {
+      name: "User Access Logging",
+      what: "Windows Server keeps a database of which accounts and which addresses used its services, such as file sharing, day by day.",
+      why: "It can go back two or three years, far longer than the event logs, and gives the client's address and the first and last day it was seen.",
+      cannot: "What was done, or the time of day of each visit. It exists on Windows Server only, not on desktop Windows.",
+      where: "C:\\Windows\\System32\\LogFiles\\Sum\\*.mdb",
+      look: "Parse the folder with Eric Zimmerman's SumECmd. First check for addresses outside your network and accounts seen from new addresses.",
+      more: [["User Access Logging, by Microsoft", "https://learn.microsoft.com/en-us/windows-server/administration/user-access-logging/get-started-with-user-access-logging"]]
+    },
     timeline: {
       name: "Time line",
       what: "A time line puts events from many sources into one list in time order.",
