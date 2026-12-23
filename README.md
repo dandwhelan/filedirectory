@@ -14,7 +14,7 @@ Every screenshot on this page uses made-up data.
 - **Compare two exports** — side-by-side diff showing added, removed, and resized paths, with a net-size-delta summary
 - **Settings** — edit, disable, or add PII patterns (label, category, severity, weighted score, keyword list) through the UI; "Rescan all" applies new rules to existing imports
 - **Countries** — tick the countries whose records could be in the data. Each adds its own terms and ID numbers (P45, Lohnabrechnung, CPF). Twelve countries are built in; see [Countries](#countries)
-- **Tunable scoring** — change the weights behind the 0–100 score and the Medium and High thresholds in Settings; "Explain score" shows how likely each type of record (HR, payroll, health) is to be present
+- **Tunable scoring** — change the weights behind the 0–100 score and the Medium and High thresholds in Settings; "Explain score" shows how likely each type of record (HR, payroll, health) is to be present, and the file browser shows the same for each folder
 - **Charts** — donut chart for file type distribution, horizontal bar chart for PII categories by weighted score
 - **Whole-drive listings** — import an `$MFT`, CSV, `dir` output or path list with millions of files at `/review.html`; filter the results by sensitivity, type of data, year and file type
 - **Expanded PII detection** — keyword-based patterns across 12 categories (legal, government ID, personal identifiers, contact info, tax/payroll, financial, health, employment, education, credentials, IT security) with density-weighted scoring. Patterns live in SQLite and are editable.
@@ -393,6 +393,13 @@ rules in the same category count as independent evidence. To make "HR" matches
 count for more or less, change the score of the Employment records rules.
 
 ![Score breakdown with a likelihood bar for each type of record](screenshots/score-likelihood.png)
+
+The file browser shows the same likelihood for every folder. Click a folder and
+the panel on the right lists "How likely each type is here" for that folder and
+everything below it, in both the server and the browser-only version. There,
+each file counts once, under its main type, and unticked folders are left out.
+
+![A folder's details with a likelihood bar for each type of record](screenshots/folder-likelihood.png)
 
 Both numbers are for triage. They come from names alone and are not a compliance guarantee.
 

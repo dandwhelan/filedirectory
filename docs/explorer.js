@@ -495,7 +495,7 @@ window.Explorer = (() => {
         source.review ? reviewForm(f) : "");
       if (f.state === "off" || !total) return;
       guard(async () => {
-        const { cells } = await source.cells({ folder: f.seq });
+        const { cells, likely = [] } = await source.cells({ folder: f.seq });
         const found = new Map();
         for (const c of cells) if (c[2] && c[1] > 0) { const t = found.get(c[2] + c[1]) || { rule: c[2], severity: c[1], files: 0 }; t.files += c[3]; found.set(c[2] + c[1], t); }
         const top = [...found.values()].sort((a, b) => b.severity - a.severity || b.files - a.files).slice(0, 6), most = Math.max(...top.map((t) => t.files));
@@ -505,6 +505,15 @@ window.Explorer = (() => {
           fill.style.width = Math.max(1, t.files / most * 100) + "%";
           return el("li", {}, el("button", { type: "button", onclick: () => pick({ rule: t.rule, severity: t.severity }) }, el("span", {}, t.rule), el("b", {}, num(t.files)), el("span", { className: "track" }, fill)));
         })));
+        if (!likely.length) return;
+        // [category, likelihood, files, rules]: an estimate, so it is worded as one.
+        types.append(el("h3", {}, "How likely each type is here"), el("ul", { className: "top-types likely" }, ...likely.slice(0, 6).map(([category, percent, files, rules]) => {
+          const fill = el("i", { className: "fill" });
+          fill.style.width = Math.max(1, percent) + "%";
+          const row = el("li", {}, el("span", {}, category), el("b", {}, percent + "%"), el("span", { className: "track" }, fill));
+          V.tip(row, category, percent + "% likely", plural(files, "file") + " matched by " + plural(rules, "rule"));
+          return row;
+        })), el("p", { className: "small" }, "An estimate from names. Each file counts once, under its main type. More files and more rules raise it."));
       })();
     }
     function reviewForm(f) {

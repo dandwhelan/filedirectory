@@ -1150,12 +1150,30 @@ window.JEB_WORKER = function jebWorker() {
     return { node: part(folder, 0), types: [...types.values()].sort((a, b) => b[2] - a[2]) };
   }
 
+  // pii.likelihood and listings._likely: how likely each category of record is
+  // to be there, from each matched rule's score and its number of files.
+  // Returns [category, likelihood 0-100, files, rules], likeliest first.
+  function likely(perRule) {
+    const by = new Map();
+    for (const [id, files] of perRule) {
+      const rule = ruleInfo(id), chance = Math.min(Math.max(rule.score, 0), 99) / 100;
+      const c = by.get(rule.category) || { miss: 1, files: 0, rules: 0 };
+      c.miss *= (1 - chance) ** (1 + Math.log10(files));
+      c.files += files;
+      c.rules++;
+      by.set(rule.category, c);
+    }
+    return [...by].map(([category, c]) => [category, Math.floor(100 * (1 - c.miss) + 0.5), c.files, c.rules])
+      .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  }
+
   function cells({ folder }) {
     if (L.cells.has(folder)) return L.cells.get(folder);
-    const found = new Map();
+    const found = new Map(), perRule = new Map();
     for (let at = L.start[folder]; at < L.start[L.end[folder] + 1]; at++) {
       const i = L.sorted[at];
       if (!L.on[L.folder.a[i]]) continue;
+      if (L.rule.a[i]) perRule.set(L.rule.a[i], (perRule.get(L.rule.a[i]) || 0) + 1);
       const key = (L.year.a[i] * 8 + L.severity.a[i] + 1) * 65536 + L.rule.a[i];
       let row = found.get(key);
       if (!row) found.set(key, row = [L.year.a[i] ? String(L.year.a[i]) : "", L.severity.a[i], L.rule.a[i] ? ruleInfo(L.rule.a[i]).label : "", 0, 0, 0]);
@@ -1163,7 +1181,7 @@ window.JEB_WORKER = function jebWorker() {
       row[4] += L.size.a[i];
       if (L.evidence.a[i] === 2) row[5]++;
     }
-    const out = { cells: [...found.values()] };
+    const out = { cells: [...found.values()], likely: likely(perRule) };
     if (L.cells.size > 60) L.cells.clear();
     L.cells.set(folder, out);
     return out;
