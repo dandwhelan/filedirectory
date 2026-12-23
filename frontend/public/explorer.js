@@ -15,11 +15,33 @@ window.Explorer = (() => {
   const DECISIONS = { personal_data: "Personal data likely", no_personal_data: "No personal data expected", needs_content_check: "Needs a content check" };
   const MATCHED = { name: "file name", folder: "folder name only", both: "file and folder name" };
   const PAGE = 200, BRANCH = 250;
-  const NO_FILTERS = { q: "", severity: "", rule: "", year: "", evidence: "", filetype: "", direct: false };
+  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", year: "", evidence: "", filetype: "", direct: false };
+  // The five labels, in the words of the written guide.
+  const LABELS = [
+    [3, "The name matches a rule for the most sensitive records, such as payroll, health, identity documents or passwords."],
+    [2, "The name matches a rule for records that usually name people, such as contact lists, staff files or contracts."],
+    [1, "The name matches a rule for ordinary business records, which now and then name a person."],
+    [0, "A document, spreadsheet or similar file with nothing in its name, or its folders, that points to personal data. It could still hold some."],
+    [-1, "A program or system file. These do not hold personal records."],
+  ];
   // The groups are pii.FILE_KINDS: the server and the worker hold the extensions.
   const FILE_KINDS = [["documents", "Documents and slides"], ["spreadsheets", "Spreadsheets"], ["email", "Email and contacts"],
     ["images", "Pictures and scans"], ["archives", "Zip and archives"], ["databases", "Databases and backups"],
     ["media", "Audio and video"], ["other", "Everything else"]];
+
+  // The tour is offered once. The answer is kept in this browser where it can
+  // be: a page opened from disk may not be allowed to keep anything, and then
+  // the offer comes back the next time the page is opened.
+  const OFFERED = "trawl-tour-offered";
+  let offered = false;
+  const wasOffered = () => {
+    if (offered) return true;
+    try { return localStorage.getItem(OFFERED) === "1"; } catch { return false; }
+  };
+  const markOffered = () => {
+    offered = true;
+    try { localStorage.setItem(OFFERED, "1"); } catch { /* not kept */ }
+  };
 
   function open(root, source, { left = [], right = [], say = () => {} } = {}) {
     const key = "explorer" + Date.now() + Math.random();
@@ -65,8 +87,11 @@ window.Explorer = (() => {
     const edge = el("div", { className: "edge", title: "Drag to resize", ariaHidden: "true" });
     edge.onpointerdown = (e) => { e.preventDefault(); edge.setPointerCapture(e.pointerId); };
     edge.onpointermove = (e) => { if (edge.hasPointerCapture(e.pointerId)) app.style.setProperty("--side-width", Math.max(230, Math.min(innerWidth * 0.55, e.clientX - app.querySelector(".panes").getBoundingClientRect().left)) + "px"); };
+    const help = menu("Help", "help", [
+      ["Take the tour", () => startTour(), "A click-through of each part of this page"],
+      ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"]]);
     const app = el("div", { className: "explorer" },
-      el("header", { className: "titlebar" }, ...left, el("span", { className: "gap" }), ...right),
+      el("header", { className: "titlebar" }, ...left, el("span", { className: "gap" }), help, ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox),
       el("div", { className: "commands" }, views, options, banner),
       el("div", { className: "panes" }, side, edge, main, details), status);
@@ -141,7 +166,7 @@ window.Explorer = (() => {
         if (last) b.setAttribute("aria-current", "page");
         return el("span", {}, i ? icon("chevron") : "", b);
       });
-      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log" }[place])));
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works" }[place])));
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
@@ -277,6 +302,7 @@ window.Explorer = (() => {
       if (now.place === "find") return results(mine);
       if (now.place === "hot") return hot(mine);
       if (now.place === "log") return log(mine);
+      if (now.place === "guide") return guide();
       const box = el("div", { className: "view " + view }), parts = [box], f = here.folder;
       if (f.state === "off") parts.unshift(el("p", { className: "notice" }, "This folder is left out of the totals. ", el("button", { type: "button", onclick: guard(async () => { await source.tick(f, true); await ticksChanged(); }) }, "Put it back")));
       if (view === "list" || view === "tiles") {
@@ -414,8 +440,9 @@ window.Explorer = (() => {
 
     // Files from this folder and below, with filters.
     async function results(mine) {
-      const now = at(), f = now.filters, { cells } = await source.cells({ folder: now.folder });
+      const now = at(), f = now.filters, { cells, likely = [] } = await source.cells({ folder: now.folder });
       if (mine !== turn) return;
+      const groups = [...new Set([...likely.map((c) => c[0]), f.category].filter(Boolean))].sort();
       const change = (o) => go({ ...now, filters: { ...f, ...o } }, true);
       const pick = (label, name, list) => {
         const s = el("select", { name, onchange: () => { lastPicked = name; change({ [name]: name === "severity" && s.value !== "" ? Number(s.value) : s.value }); } }, el("option", { value: "" }, "Any"), ...list.map(([v, t]) => el("option", { value: v }, t)));
@@ -424,13 +451,16 @@ window.Explorer = (() => {
       };
       const rules = [...new Set(cells.filter((c) => c[2]).map((c) => c[2]))].sort(), years = [...new Set(cells.map((c) => c[0]))].filter(Boolean).sort().reverse();
       const place = el("tbody"), where = here.folder.path ? here.folder.name : "all files", total = el("span", { role: "status" });
-      const known = f.q || f.evidence || f.filetype || f.direct ? null : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
-      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.rule, f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
+      // A group's files are counted with its likelihood. The cells do not carry the group.
+      const known = f.q || f.evidence || f.filetype || f.direct ? null
+        : f.category ? (f.severity === "" && !f.rule && !f.year ? (likely.find((c) => c[0] === f.category) || [0, 0, 0])[2] : null)
+        : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
+      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
       main.replaceChildren(
         el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
         el("p", { className: "small" }, f.direct ? "Directly in " : "In ", el("b", {}, where), f.direct ? ". " : " and everything below. ",
           now.folder ? el("button", { type: "button", className: "link", onclick: () => go({ ...now, folder: 0, filters: { ...f, direct: false } }) }, "Look in all files") : ""),
-        el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
+        el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Group", "category", groups.map((x) => [x, x])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
           pick("File type", "filetype", FILE_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]])),
         el("table", { className: "files found" }, el("thead", {}, el("tr", {}, ...headings())), place));
       main.querySelector(`select[name="${lastPicked}"]`)?.focus();
@@ -463,6 +493,125 @@ window.Explorer = (() => {
         ? el("table", { className: "files log" }, el("thead", {}, el("tr", {}, ...["Folder", "Decision", "Note", "Reviewer", "Time (UTC)"].map((t) => el("th", { scope: "col" }, t)))),
           el("tbody", {}, ...reviews.map((r) => el("tr", {}, el("td", { title: r.path }, r.path ? ending(r.path) : "All files"), el("td", {}, DECISIONS[r.decision] || "Cleared"), el("td", {}, r.note), el("td", {}, r.reviewer), el("td", {}, r.reviewed_at.replace("T", " ").slice(0, 16))))))
         : el("p", { className: "empty" }, "No folders have been reviewed yet. Open a folder and use the panel on the right."));
+    }
+
+    // The written guide.
+    function guide() {
+      const steps = [
+        ["Start with the worst.", "High sensitivity files, top left, lists every one. Folders to check first ranks the folders that hold the most."],
+        ["Open a folder.", "The pane on the right shows how much of it looks sensitive, the types found, and how likely each type is to be there."],
+        ["Click anything that counts files.", "A colour in a bar, a type, a likelihood row or a label in the bottom bar opens the list of files behind it."],
+        ["Narrow the list.", "Search by name, then filter by sensitivity, group, type of data, date and file type."],
+        ["Leave out what does not matter.", "Untick a folder and it drops out of the totals, the charts and the downloads."],
+        source.review ? ["Record a decision.", "Pick a folder and use Your decision on the right. Decisions are kept as a log and are never overwritten."] : null,
+        ["Take it with you.", "Download saves the files on show, or a summary of every folder, as a spreadsheet."]];
+      main.replaceChildren(el("div", { className: "guide" },
+        el("div", { className: "results-top" }, el("h2", {}, "How it works"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Close")),
+        el("p", {}, "This page reads a list of file and folder names and marks the files whose names suggest personal data. No file is opened, so the results are a guide to what to check. They do not prove what a file holds."),
+        el("p", {}, el("button", { type: "button", className: "main-button", onclick: () => startTour() }, "Take the tour")),
+        el("h3", {}, "What the labels mean"),
+        el("dl", {}, ...LABELS.flatMap(([s, about]) => [el("dt", {}, pill(s)), el("dd", {}, about)])),
+        el("h3", {}, "How to use it"),
+        el("ol", {}, ...steps.filter(Boolean).map(([lead, rest]) => el("li", {}, el("b", {}, lead), " " + rest))),
+        el("h3", {}, "How a file gets its label"),
+        el("p", {}, "Each rule is a list of words for one type of record. A file takes the most sensitive rule that matches a whole word in its own name or in a folder above it, and the details pane says which word that was."),
+        el("p", {}, "The likelihood figures are for a folder. They go up with the number of files and the number of different rules that point to the same group of records, such as Government ID.")));
+    }
+
+    // ------------------------------------------------------------- the tour
+
+    // A click-through of the page. Each step rings one part and says what it is
+    // for. The page stays live underneath, so the part can be tried on the spot.
+    let endTour = null, offer = null;
+    // A small card in the corner, the first time. It does not get in the way.
+    function offerTour() {
+      if (wasOffered() || endTour || offer) return;
+      const answer = (start) => { markOffered(); offer.remove(); offer = null; if (start) startTour(); };
+      offer = el("div", { className: "tour-offer", role: "region", ariaLabel: "Tour of this page" },
+        el("b", {}, "New here?"), el("p", {}, "A short tour shows what each part of this page is for. You can also start it from Help."),
+        el("div", { className: "tour-buttons" }, el("button", { type: "button", onclick: () => answer(false) }, "No thanks"),
+          el("button", { type: "button", className: "main-button", onclick: () => answer(true) }, "Take the tour")));
+      app.append(offer);
+    }
+    function startTour() {
+      if (endTour) endTour();
+      markOffered();
+      if (offer) { offer.remove(); offer = null; }
+      const seen = (node) => node && node.getClientRects().length > 0;
+      const steps = [
+        { part: () => quick, title: "Start here", text: "Click High sensitivity files to see every one in a single list. Folders to check first ranks the folders that hold the most." },
+        { part: () => tree, title: "Folders", text: "Click a folder\u2019s name to open it. The red number is how many highly sensitive files are inside. Untick a folder to leave it out of the totals, charts and downloads." },
+        { part: () => main, list: true, title: "What is in this folder", text: "Folders and files, most sensitive first. Click a row to see its details on the right. Click Open to go inside." },
+        { part: () => views, list: true, title: "Other ways to look", text: "The same folder as tiles or charts. Bubbles and Blocks show where the files are, Years shows when they were last changed, and Types lists what the names suggest." },
+        { part: () => details, list: true, title: "Details", text: "The folder or file you picked. Click a colour in the bar, a type, or a row under \u201CHow likely each type is here\u201D to list the files behind it." },
+        { part: () => searchBox, title: "Search", text: "Type part of a name and press Enter. The results can be narrowed by sensitivity, group, type of data, date and file type." },
+        { part: () => status.querySelector(".legend"), title: "What the colours mean", text: "High, Medium and Low mean a rule matched the name. No match means nothing in the name points to personal data, though the file could still hold some. Click a label to list its files." },
+        { part: () => [...app.querySelectorAll(".titlebar .menu")].find((m) => m !== help && m.querySelector("summary").textContent.includes("Download")), title: "Take it with you", text: "Download saves the files on show, or a summary of every folder, as a spreadsheet." },
+        { part: () => help, title: "That is the tour", text: "Run it again from Help at any time. \u201CHow it works\u201D there has the same in writing." },
+      ].filter((s) => seen(s.part()));
+      if (!steps.length) return;
+      let n = -1;
+      const ring = el("div", { className: "tour-ring", ariaHidden: "true" });
+      const count = el("small"), title = el("h3"), text = el("p");
+      const backButton = el("button", { type: "button", onclick: () => move(-1) }, "Back");
+      const nextButton = el("button", { type: "button", className: "main-button", onclick: () => move(1) });
+      const card = el("div", { className: "tour-card", role: "dialog", ariaLabel: "Tour of this page" },
+        el("button", { type: "button", className: "round", ariaLabel: "Close the tour", title: "Close the tour", onclick: () => end() }, icon("close")),
+        count, title, text, el("div", { className: "tour-buttons" }, backButton, nextButton));
+      // Parts of the page are redrawn as it is used, so the ring is placed again and again.
+      function place() {
+        if (!app.isConnected) return end();
+        const part = steps[n].part();
+        if (!seen(part)) return;
+        const r = part.getBoundingClientRect(), c = card.getBoundingClientRect(), gap = 14;
+        Object.assign(ring.style, { left: r.left - 4 + "px", top: r.top - 4 + "px", width: r.width + 8 + "px", height: r.height + 8 + "px" });
+        let x = r.left, y = r.top;
+        if (innerWidth - r.right >= c.width + gap + 8) x = r.right + gap;
+        else if (r.left >= c.width + gap + 8) x = r.left - gap - c.width;
+        else if (innerHeight - r.bottom >= c.height + gap + 8) y = r.bottom + gap;
+        else if (r.top >= c.height + gap + 8) y = r.top - gap - c.height;
+        else { x = r.right - c.width - 20; y = r.bottom - c.height - 20; }
+        card.style.left = Math.max(8, Math.min(x, innerWidth - c.width - 8)) + "px";
+        card.style.top = Math.max(8, Math.min(y, innerHeight - c.height - 8)) + "px";
+      }
+      async function move(by) {
+        if (!steps[n + by]) return by > 0 ? end() : undefined;
+        n += by;
+        const step = steps[n];
+        // Some steps talk about the plain list of a folder: go back to it.
+        if (step.list && at().place !== "folder") { view = "list"; await go({ place: "folder", folder: at().folder }); }
+        else if (step.list && view !== "list") { view = "list"; paintViews(); await guard(paintMain)(); }
+        if (!endTour) return;
+        count.textContent = `${n + 1} of ${steps.length}`;
+        title.textContent = step.title;
+        text.textContent = step.text;
+        backButton.disabled = !n;
+        nextButton.textContent = n === steps.length - 1 ? "Done" : "Next";
+        step.part().scrollIntoView({ block: "nearest" });
+        place();
+        nextButton.focus({ preventScroll: true });
+      }
+      const onKey = (e) => {
+        if (e.key === "Escape") end();
+        else if (card.contains(e.target) && e.key === "ArrowRight") move(1);
+        else if (card.contains(e.target) && e.key === "ArrowLeft") move(-1);
+      };
+      const timer = setInterval(place, 250);
+      function end() {
+        if (!endTour) return;
+        endTour = null;
+        clearInterval(timer);
+        removeEventListener("resize", place);
+        document.removeEventListener("keydown", onKey);
+        ring.remove();
+        card.remove();
+        if (app.isConnected) help.querySelector("summary").focus({ preventScroll: true });
+      }
+      endTour = end;
+      addEventListener("resize", place);
+      document.addEventListener("keydown", onKey);
+      app.append(ring, card);
+      move(1);
     }
 
     // -------------------------------------------------------- the details pane
@@ -510,10 +659,10 @@ window.Explorer = (() => {
         types.append(el("h3", {}, "How likely each type is here"), el("ul", { className: "top-types likely" }, ...likely.slice(0, 6).map(([category, percent, files, rules]) => {
           const fill = el("i", { className: "fill" });
           fill.style.width = Math.max(1, percent) + "%";
-          const row = el("li", {}, el("span", {}, category), el("b", {}, percent + "%"), el("span", { className: "track" }, fill));
-          V.tip(row, category, percent + "% likely", plural(files, "file") + " matched by " + plural(rules, "rule"));
-          return row;
-        })), el("p", { className: "small" }, "An estimate from names. Each file counts once, under its main type. More files and more rules raise it."));
+          const row = el("button", { type: "button", onclick: () => pick({ category }) }, el("span", {}, category), el("b", {}, percent + "%"), el("span", { className: "track" }, fill));
+          V.tip(row, category, percent + "% likely", plural(files, "file") + " matched by " + plural(rules, "rule"), "Click to see " + (files === 1 ? "it" : "them"));
+          return el("li", {}, row);
+        })), el("p", { className: "small" }, "An estimate from names. Each file counts once, under its main type. More files and more rules raise it. Click a row to see its files."));
       })();
     }
     // An offline copy shows the decision that was made. It cannot be changed there.
@@ -555,13 +704,15 @@ window.Explorer = (() => {
       let n = await plant();
       while (!n.f.direct && n.all?.length === 1) n = nodes.get(n.all[0].seq);
       await openFolder(n.f.seq);
+      offerTour();
     })();
     return {
       // The numbers have changed, such as the status filter: read them again and stay here.
       refresh: () => guard(async () => { await plant(); await show(true); })(),
       // The files on show, for the download.
       filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
-      close: () => { removeEventListener("popstate", onPop); root.replaceChildren(); },
+      close: () => { if (endTour) endTour(); removeEventListener("popstate", onPop); root.replaceChildren(); },
+      tour: () => startTour(),
     };
   }
 

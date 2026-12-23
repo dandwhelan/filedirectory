@@ -80,6 +80,20 @@ Uploads through the page are limited to 4 GB (`JEB_MAX_LISTING_MB`, default
 4096). There is no set limit on the number of files, and
 `import_listing.py` has no size limit.
 
+### Help and the tour
+
+The **Help** menu at the top of the file browser has two things. **Take the
+tour** is a click-through: it rings each part of the page in turn and says what
+it is for, and the page stays usable underneath so each part can be tried on
+the spot. **How it works** is the same in writing: what the five labels mean,
+how to use the page, and how a file gets its label. Both are in the server
+version, the browser-only version and every offline copy.
+
+The first time someone opens the file browser, a small card in the corner
+offers the tour. The answer is remembered in that browser, so it is asked once.
+
+![The tour pointing at the details pane](screenshots/tour.png)
+
 ### Reading the results
 
 Each match says whether it came from the file's own name or only from a folder
@@ -87,8 +101,10 @@ above it. Reviewers can record a decision per folder. Decisions are never
 overwritten, so the log is an audit trail. Folder, file and review lists
 download as CSV.
 
-Search results have one row of filters: sensitivity, type of data, last
-changed, file type and where the match was found. **File type** groups the
+Search results have one row of filters: sensitivity, group, type of data, last
+changed, file type and where the match was found. **Group** takes every rule
+of one kind together, so "Government ID" lists passports, driving licences and
+national ID numbers in one view. **File type** groups the
 extensions (documents, spreadsheets, email, pictures, archives, databases, audio
 and video, everything else), so "high sensitivity spreadsheets in HR" is two
 choices. The filters combine, and the CSV download follows them.
@@ -426,6 +442,12 @@ everything below it, in both the server and the browser-only version. There,
 each file counts once, under its main type, and unticked folders are left out.
 
 ![A folder's details with a likelihood bar for each type of record](screenshots/folder-likelihood.png)
+
+Click a likelihood row to list the files it counted, whichever rule matched
+them. The list is the Group filter, so the other filters and the CSV download
+work on it as usual.
+
+![Every Government ID file in a folder, in one list](screenshots/group-filter.png)
 
 Both numbers are for triage. They come from names alone and are not a compliance guarantee.
 

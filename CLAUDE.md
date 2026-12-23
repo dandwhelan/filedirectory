@@ -170,6 +170,14 @@ Frontend (`frontend/src/`):
 - Likelihood per category is `pii.likelihood`. `listings.cells` returns it for a
   folder as `likely`, and `cells` in `docs/worker.js` does the same sum, so
   change both. A file counts once, under its main rule.
+- The file browser's "Group" filter is a rule's category. `listings._file_filter`
+  and `matches` in `docs/worker.js` both apply it, and a group must list exactly
+  the files its likelihood counted (tested on both sides).
+- The Help menu, the written guide and the tour are in `web/explorer.js`
+  (`guide`, `startTour`), so every version and every offline copy gets them. A
+  tour step names the part of the page it rings; a step whose part is not on
+  screen is left out. The tour is offered once per browser, remembered under the
+  `trawl-tour-offered` localStorage key.
 - An offline copy's lines are written by `listings.package_lines` and by `pack`
   in `docs/worker.js`, and read by `packReader` there. Change all three
   together, and raise the `trawl` number in the header if an old copy could no
