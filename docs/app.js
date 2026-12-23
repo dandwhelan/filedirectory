@@ -57,8 +57,38 @@
     $("progress-text").textContent = "Opening";
     $("working-name").textContent = file.name;
     custom = false;
-    worker.postMessage({ type: "load", file, rules: RULES, includeDeleted: $("deleted").checked });
+    // Rules and detectors that belong to a country only run when it is ticked.
+    const on = new Set(countries), keep = (x) => !x.region || on.has(x.region);
+    const rules = { ...RULES, patterns: RULES.patterns.filter(keep), detectors: RULES.detectors.filter(keep), folderDetectors: RULES.folderDetectors.filter(keep) };
+    worker.postMessage({ type: "load", file, rules, includeDeleted: $("deleted").checked });
   }
+
+  // The chosen countries are remembered in this browser only.
+  const known = new Set(RULES.regions.map(([code]) => code));
+  let countries = RULES.defaultRegions;
+  try {
+    const saved = JSON.parse(localStorage.getItem("jeb-countries"));
+    if (Array.isArray(saved)) countries = saved.filter((code) => known.has(code));
+  } catch { /* storage is off, or holds something else */ }
+  function showCountries() {
+    const names = RULES.regions.filter(([code]) => countries.includes(code)).map(([, name]) => name);
+    $("countries-now").textContent = names.length ? names.join(", ") : "none, general terms only";
+  }
+  for (const continent of new Set(RULES.regions.map((r) => r[2]))) {
+    const group = el("fieldset", {}, el("legend", {}, continent));
+    for (const [code, name, where] of RULES.regions) {
+      if (where !== continent) continue;
+      const box = el("input", { type: "checkbox", checked: countries.includes(code) });
+      box.onchange = () => {
+        countries = RULES.regions.map(([c]) => c).filter((c) => c === code ? box.checked : countries.includes(c));
+        try { localStorage.setItem("jeb-countries", JSON.stringify(countries)); } catch { /* not remembered */ }
+        showCountries();
+      };
+      group.append(el("label", { className: "check" }, box, name));
+    }
+    $("countries").append(group);
+  }
+  showCountries();
 
   function receive(data) {
     if (data.type === "progress") {

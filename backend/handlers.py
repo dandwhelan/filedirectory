@@ -125,6 +125,10 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
             return self._handle_diff(params)
         if parsed.path == "/api/pii-patterns":
             return self._handle_list_patterns()
+        if parsed.path == "/api/regions":
+            return self._handle_get_regions()
+        if parsed.path == "/api/scoring":
+            return self._handle_get_scoring()
         if parsed.path == "/api/updates/check":
             return self._handle_updates_check()
 
@@ -206,6 +210,10 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
             except ValueError:
                 return self._error_response(HTTPStatus.BAD_REQUEST, "Invalid pattern ID")
             return self._handle_update_pattern(pattern_id)
+        if parsed.path == "/api/regions":
+            return self._handle_set_regions()
+        if parsed.path == "/api/scoring":
+            return self._handle_set_scoring()
         return self._error_response(HTTPStatus.NOT_FOUND, "Unknown endpoint")
 
     def do_DELETE(self):
@@ -993,7 +1001,8 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
                 ).fetchall()
             ]
             # Mirror compute_pii's "relevant nodes" denominator.
-            from .pii import is_pii_relevant, explain_score
+            from .pii import is_pii_relevant, explain_score, get_scoring
+            scoring = get_scoring(conn)
             node_rows = conn.execute(
                 "SELECT name, path, is_dir FROM nodes WHERE export_id = ?",
                 (export_id,),
@@ -1005,7 +1014,7 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
             1 for r in node_rows
             if is_pii_relevant({"name": r["name"], "path": r["path"], "is_dir": r["is_dir"]})
         )
-        breakdown = explain_score(signals, relevant)
+        breakdown = explain_score(signals, relevant, scoring)
         breakdown["export_id"] = row["id"]
         breakdown["filename"] = row["filename"]
         breakdown["stored_score"] = row["pii_score"]
@@ -1160,6 +1169,58 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
         finally:
             conn.close()
         self._json_response({"reset": True})
+
+    # ------------------------------------------------------------------
+    # Countries and scoring weights
+    # ------------------------------------------------------------------
+
+    def _handle_get_regions(self):
+        conn = get_db()
+        try:
+            self._json_response({"regions": pii_mod.list_regions(conn)})
+        finally:
+            conn.close()
+
+    def _handle_set_regions(self):
+        body = self._read_json_body()
+        if body is None:
+            return
+        enabled = body.get("enabled") if isinstance(body, dict) else None
+        if not isinstance(enabled, list) or not all(isinstance(c, str) for c in enabled):
+            return self._error_response(HTTPStatus.UNPROCESSABLE_ENTITY,
+                                        "enabled must be a list of country codes")
+        unknown = sorted({c.upper() for c in enabled} - pii_mod.regions.CODES)
+        if unknown:
+            return self._error_response(HTTPStatus.UNPROCESSABLE_ENTITY,
+                                        "Unknown country code: " + ", ".join(unknown))
+        conn = get_db()
+        try:
+            pii_mod.set_regions(conn, enabled)
+            self._json_response({"regions": pii_mod.list_regions(conn)})
+        finally:
+            conn.close()
+
+    def _handle_get_scoring(self):
+        conn = get_db()
+        try:
+            self._json_response({"scoring": pii_mod.get_scoring(conn),
+                                 "defaults": pii_mod.DEFAULT_SCORING})
+        finally:
+            conn.close()
+
+    def _handle_set_scoring(self):
+        body = self._read_json_body()
+        if body is None:
+            return
+        clean, err = pii_mod.validate_scoring(body)
+        if err or clean is None:
+            return self._error_response(HTTPStatus.UNPROCESSABLE_ENTITY, err or "Invalid scoring")
+        conn = get_db()
+        try:
+            pii_mod.set_scoring(conn, clean)
+        finally:
+            conn.close()
+        self._json_response({"scoring": clean, "defaults": pii_mod.DEFAULT_SCORING})
 
     def _handle_rescan_all(self):
         conn = get_db()

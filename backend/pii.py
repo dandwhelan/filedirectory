@@ -8,10 +8,14 @@ pattern is created/updated/deleted.
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import time
 import threading
+import unicodedata
+
+from . import regions
 
 
 # ---------------------------------------------------------------------------
@@ -31,9 +35,9 @@ CORE_PATTERNS: list[dict] = [
     {"label": "Passport or travel identity", "category": "Government ID", "severity": "high", "score": 40,
      "keywords": ["passport", "travel document", "resident permit", "visa application", "work visa", "immigration"]},
     {"label": "Driver license records", "category": "Government ID", "severity": "high", "score": 38,
-     "keywords": ["driver license", "drivers license", "driving licence", "dmv", "vehicle registration"]},
+     "keywords": ["driver license", "drivers license", "driving licence", "vehicle registration"]},
     {"label": "National ID / SSN", "category": "Government ID", "severity": "high", "score": 44,
-     "keywords": ["ssn", "social security", "national id", "national insurance", "sin number", "tax id", "ein number", "tin number"]},
+     "keywords": ["social security", "national id", "tax id", "tin number"]},
     {"label": "Birth certificate", "category": "Government ID", "severity": "high", "score": 40,
      "keywords": ["birth certificate", "birth record", "certificate of birth"]},
 
@@ -53,14 +57,13 @@ CORE_PATTERNS: list[dict] = [
 
     # Tax & payroll
     {"label": "Tax forms and identifiers", "category": "Tax & payroll", "severity": "high", "score": 36,
-     "keywords": ["w-2", "w2", "w-9", "w9", "1099", "tax return", "irs", "tax form"]},
+     "keywords": ["tax return", "tax form"]},
     {"label": "Payroll / compensation records", "category": "Tax & payroll", "severity": "medium", "score": 24,
      "keywords": ["compensation", "direct deposit", "overtime"]},
 
     # Financial accounts
     {"label": "Banking / payment instructions", "category": "Financial accounts", "severity": "high", "score": 34,
-     "keywords": ["routing number", "iban", "swift code", "wire transfer", "payment instruction", "ach payment",
-                  "bank account detail"]},
+     "keywords": ["iban", "swift code", "wire transfer", "payment instruction", "bank account detail"]},
     {"label": "Credit card data", "category": "Financial accounts", "severity": "high", "score": 42,
      "keywords": ["card number", "cvv", "cardholder", "pci"]},
     {"label": "Invoice / billing records", "category": "Financial accounts", "severity": "low", "score": 16,
@@ -72,9 +75,9 @@ CORE_PATTERNS: list[dict] = [
 
     # Health data
     {"label": "Medical / health records", "category": "Health data", "severity": "high", "score": 32,
-     "keywords": ["medical", "health record", "patient", "diagnosis", "prescription", "phi", "hipaa"]},
+     "keywords": ["medical", "health record", "patient", "diagnosis", "prescription"]},
     {"label": "Insurance claims", "category": "Health data", "severity": "high", "score": 28,
-     "keywords": ["insurance claim", "health insurance", "dental", "vision insurance", "benefits enrollment", "cobra election"]},
+     "keywords": ["insurance claim", "health insurance", "dental", "vision insurance", "benefits enrollment"]},
 
     # Employment / HR
     {"label": "Performance reviews", "category": "Employment records", "severity": "medium", "score": 20,
@@ -82,13 +85,13 @@ CORE_PATTERNS: list[dict] = [
     {"label": "Termination / disciplinary", "category": "Employment records", "severity": "high", "score": 30,
      "keywords": ["termination letter", "termination of employment", "disciplinary", "separation agreement", "severance", "exit interview", "dismissal"]},
     {"label": "Offer letters / employment", "category": "Employment records", "severity": "medium", "score": 22,
-     "keywords": ["offer letter", "employment agreement", "hire letter", "onboarding", "i-9", "work authorization", "e-verify"]},
+     "keywords": ["offer letter", "employment agreement", "hire letter", "onboarding", "work authorization"]},
     {"label": "Background checks", "category": "Sensitive personnel", "severity": "medium", "score": 26,
      "keywords": ["background check", "criminal record", "fingerprint", "screening", "drug test", "reference check"]},
 
     # Education
     {"label": "Education / student records", "category": "Education records", "severity": "medium", "score": 20,
-     "keywords": ["transcript", "student record", "ferpa", "diploma", "enrollment", "academic record", "gpa"]},
+     "keywords": ["transcript", "student record", "diploma", "enrollment", "academic record", "gpa"]},
 
     # IT / Security
     {"label": "Credentials / secret tokens", "category": "Credentials & secrets", "severity": "high", "score": 36,
@@ -181,9 +184,40 @@ UK_PATTERNS: list[dict] = [
                   "utility bill"]},
 ]
 
+# Terms the core list held before country packs existed. They are now in the
+# United States pack (or, for "sin number" and "national insurance", the Canada
+# pack and the UK list). Used once, to trim core rules nobody has edited.
+_MOVED_FROM_CORE: dict[str, list[str]] = {
+    "Driver license records": ["dmv"],
+    "National ID / SSN": ["ssn", "national insurance", "sin number", "ein number"],
+    "Tax forms and identifiers": ["w-2", "w2", "w-9", "w9", "1099", "irs"],
+    "Banking / payment instructions": ["routing number", "ach payment"],
+    "Medical / health records": ["phi", "hipaa"],
+    "Insurance claims": ["cobra election"],
+    "Offer letters / employment": ["i-9", "e-verify"],
+    "Education / student records": ["ferpa"],
+}
+
+
+def _in_region(patterns: list[dict], region: str) -> list[dict]:
+    return [{**p, "region": region} for p in patterns]
+
+
 # A keyword that starts with "-" is an exception: "-bonus credit" stops the
 # rule matching any name that contains "bonus credit".
-BUILTIN_PATTERNS: list[dict] = CORE_PATTERNS + UK_PATTERNS
+#
+# Every rule carries a region: "" is general English and always on, anything
+# else is a country code from regions.REGIONS that Settings switches on or off.
+BUILTIN_PATTERNS: list[dict] = (
+    _in_region(CORE_PATTERNS, "")
+    + [{**p, "region": "GB" if p["label"] in regions.UK_ONLY_LABELS else ""} for p in UK_PATTERNS]
+    + [p for code, pack in regions.PACKS.items() for p in _in_region(pack, code)]
+)
+
+
+def default_patterns() -> list[dict]:
+    """The builtin rules a new install matches with: general plus the default countries."""
+    return [p for p in BUILTIN_PATTERNS if not p["region"] or p["region"] in regions.DEFAULT_REGIONS]
 
 
 # File extensions relevant for PII scanning (business/document files).
@@ -210,6 +244,24 @@ PII_RELEVANT_EXTENSIONS = {
 }
 
 
+# The same extensions in the groups the file browser's "File type" filter
+# offers: key -> (label, extensions). Anything else is "other".
+FILE_KINDS: dict[str, tuple[str, frozenset[str]]] = {
+    "documents": ("Documents and slides", frozenset(
+        "pdf doc docx docm dot dotx txt rtf odt pages wpd prn pub one vsd vsdx htm html mht xps "
+        "ppt pptx odp key".split())),
+    "spreadsheets": ("Spreadsheets", frozenset("xls xlsx xlsm xlsb xlt xltx csv ods numbers tsv".split())),
+    "email": ("Email and contacts", frozenset("eml msg pst mbox ost oft vcf ics".split())),
+    "images": ("Pictures and scans", frozenset(
+        "jpg jpeg png gif bmp tiff tif svg webp heic raw ico".split())),
+    "archives": ("Zip and archives", frozenset("zip rar 7z tar gz bz2".split())),
+    "databases": ("Databases and backups", frozenset("mdb accdb sql db sqlite dbf bak mdf dta qbw".split())),
+    "media": ("Audio and video", frozenset(
+        "mp3 mp4 avi mov wav wmv flv mkv m4a aac wma amr".split())),
+}
+OTHER_FILE_KIND = ("other", "Everything else")
+
+
 ALLOWED_SEVERITIES = ("high", "medium", "low")
 
 
@@ -217,57 +269,181 @@ ALLOWED_SEVERITIES = ("high", "medium", "low")
 # Seeding
 # ---------------------------------------------------------------------------
 
-_UK_SEED_MIGRATION = 5  # row in schema_migrations; see backend/db.py
+# Rows in schema_migrations; see backend/db.py.
+_UK_SEED_MIGRATION = 5
+_REGION_SEED_MIGRATION = 7
 
 
 def _insert_patterns(conn: sqlite3.Connection, patterns: list[dict]) -> None:
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     conn.executemany(
         """INSERT INTO pii_patterns
-           (label, category, severity, score, keywords, enabled, is_builtin, updated_at)
-           VALUES (?, ?, ?, ?, ?, 1, 1, ?)""",
-        [(p["label"], p["category"], p["severity"], p["score"], json.dumps(p["keywords"]), now)
+           (label, category, severity, score, keywords, region, enabled, is_builtin, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?)""",
+        [(p["label"], p["category"], p["severity"], p["score"], json.dumps(p["keywords"]),
+          p.get("region", ""), now)
          for p in patterns],
     )
 
 
+def _seeded(conn: sqlite3.Connection, migration: int) -> bool:
+    return bool(conn.execute("SELECT 1 FROM schema_migrations WHERE id = ?", (migration,)).fetchone())
+
+
+def _add_uk_terms(conn: sqlite3.Connection) -> None:
+    # Bring core rules up to date too, but only those never edited: seeded
+    # rows share one timestamp, and any edit or toggle gives a row its own.
+    seeded = conn.execute(
+        """SELECT updated_at FROM pii_patterns WHERE is_builtin = 1
+           GROUP BY updated_at HAVING COUNT(*) > 1 ORDER BY COUNT(*) DESC, updated_at LIMIT 1"""
+    ).fetchone()
+    if seeded:
+        conn.executemany(
+            """UPDATE pii_patterns SET severity = ?, score = ?, keywords = ?
+               WHERE label = ? AND is_builtin = 1 AND updated_at = ?""",
+            [(p["severity"], p["score"], json.dumps(p["keywords"]), p["label"], seeded[0])
+             for p in CORE_PATTERNS],
+        )
+    have = {r[0] for r in conn.execute("SELECT label FROM pii_patterns")}
+    _insert_patterns(conn, [p for p in UK_PATTERNS if p["label"] not in have])
+
+
+def _add_country_packs(conn: sqlite3.Connection) -> None:
+    """Give an older database its regions without touching rules the user edited."""
+    conn.executemany(
+        "UPDATE pii_patterns SET region = 'GB' WHERE label = ? AND is_builtin = 1 AND region = ''",
+        [(label,) for label in sorted(regions.UK_ONLY_LABELS)],
+    )
+    # US terms leave a core rule only if it still holds exactly what was seeded.
+    core = {p["label"]: p["keywords"] for p in CORE_PATTERNS}
+    for label, moved in _MOVED_FROM_CORE.items():
+        rows = conn.execute(
+            "SELECT id, keywords FROM pii_patterns WHERE label = ? AND is_builtin = 1", (label,)
+        ).fetchall()
+        for row_id, raw in rows:
+            try:
+                have = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            if isinstance(have, list) and all(isinstance(k, str) for k in have) \
+                    and set(have) == set(core[label]) | set(moved):
+                conn.execute("UPDATE pii_patterns SET keywords = ? WHERE id = ?",
+                             (json.dumps(core[label]), row_id))
+    labels = {r[0] for r in conn.execute("SELECT label FROM pii_patterns")}
+    _insert_patterns(conn, [p for p in BUILTIN_PATTERNS if p["region"] and p["label"] not in labels])
+
+
 def seed_builtin_patterns(conn: sqlite3.Connection) -> None:
-    """Seed an empty table, or add the UK terms once to an older database."""
+    """Seed an empty table, or top up an older database once per change."""
     count = conn.execute("SELECT COUNT(*) FROM pii_patterns").fetchone()[0]
     if count == 0:
         _insert_patterns(conn, BUILTIN_PATTERNS)
-    elif not conn.execute(
-        "SELECT 1 FROM schema_migrations WHERE id = ?", (_UK_SEED_MIGRATION,)
-    ).fetchone():
-        # Bring core rules up to date too, but only those never edited: seeded
-        # rows share one timestamp, and any edit or toggle gives a row its own.
-        seeded = conn.execute(
-            """SELECT updated_at FROM pii_patterns WHERE is_builtin = 1
-               GROUP BY updated_at HAVING COUNT(*) > 1 ORDER BY COUNT(*) DESC, updated_at LIMIT 1"""
-        ).fetchone()
-        if seeded:
-            conn.executemany(
-                """UPDATE pii_patterns SET severity = ?, score = ?, keywords = ?
-                   WHERE label = ? AND is_builtin = 1 AND updated_at = ?""",
-                [(p["severity"], p["score"], json.dumps(p["keywords"]), p["label"], seeded[0])
-                 for p in CORE_PATTERNS],
-            )
-        have = {r["label"] for r in conn.execute("SELECT label FROM pii_patterns")}
-        _insert_patterns(conn, [p for p in UK_PATTERNS if p["label"] not in have])
-    conn.execute(
+    else:
+        if not _seeded(conn, _UK_SEED_MIGRATION):
+            _add_uk_terms(conn)
+        if not _seeded(conn, _REGION_SEED_MIGRATION):
+            _add_country_packs(conn)
+    conn.executemany(
         "INSERT OR IGNORE INTO schema_migrations (id, applied_at) VALUES (?, datetime('now'))",
-        (_UK_SEED_MIGRATION,),
+        [(_UK_SEED_MIGRATION,), (_REGION_SEED_MIGRATION,)],
     )
     conn.commit()
     invalidate_cache()
 
 
 def reset_to_builtins(conn: sqlite3.Connection) -> None:
-    """Wipe pii_patterns and reseed from BUILTIN_PATTERNS."""
+    """Wipe pii_patterns and reseed from BUILTIN_PATTERNS. Chosen countries are kept."""
     conn.execute("DELETE FROM pii_patterns")
     conn.commit()
     seed_builtin_patterns(conn)
     invalidate_cache()
+
+
+# ---------------------------------------------------------------------------
+# Settings: which countries are on, and the weights behind the score
+# ---------------------------------------------------------------------------
+
+# score = intensity * (rule scores / files) + breadth * categories
+#         + min(density_cap, density * matches / files), capped at 100.
+DEFAULT_SCORING: dict[str, float] = {
+    "intensity": 8,
+    "breadth": 4,
+    "density": 40,
+    "density_cap": 20,
+    "high_band": 70,
+    "medium_band": 35,
+}
+_SCORING_LIMITS = {
+    "intensity": (0, 100), "breadth": (0, 50), "density": (0, 200), "density_cap": (0, 100),
+    "high_band": (1, 100), "medium_band": (0, 99),
+}
+
+
+def _setting(conn: sqlite3.Connection, key: str) -> object:
+    row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+    if not row:
+        return None
+    try:
+        return json.loads(row[0])
+    except (ValueError, TypeError):
+        return None
+
+
+def _save_setting(conn: sqlite3.Connection, key: str, value: object) -> None:
+    conn.execute(
+        """INSERT INTO app_settings (key, value) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value""",
+        (key, json.dumps(value)),
+    )
+    conn.commit()
+
+
+def get_regions(conn: sqlite3.Connection) -> list[str]:
+    """Country codes whose rules take part in matching."""
+    saved = _setting(conn, "regions")
+    return regions.clean_codes(saved if isinstance(saved, list) else regions.DEFAULT_REGIONS)
+
+
+def set_regions(conn: sqlite3.Connection, codes: object) -> list[str]:
+    clean = regions.clean_codes(codes)
+    _save_setting(conn, "regions", clean)
+    invalidate_cache()
+    return clean
+
+
+def list_regions(conn: sqlite3.Connection) -> list[dict]:
+    """Every country with whether it is on and how many rules it has."""
+    on = set(get_regions(conn))
+    counts = {r[0]: r[1] for r in conn.execute("SELECT region, COUNT(*) FROM pii_patterns GROUP BY region")}
+    return [{"code": code, "name": name, "continent": continent, "enabled": code in on,
+             "patterns": counts.get(code, 0)} for code, name, continent in regions.REGIONS]
+
+
+def validate_scoring(data: object) -> tuple[dict | None, str | None]:
+    if not isinstance(data, dict):
+        return None, "scoring must be an object"
+    out: dict[str, float] = {}
+    for key, default in DEFAULT_SCORING.items():
+        value = data.get(key, default)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+            return None, f"{key} must be a number"
+        low, high = _SCORING_LIMITS[key]
+        if not low <= value <= high:
+            return None, f"{key} must be between {low} and {high}"
+        out[key] = value
+    if out["medium_band"] >= out["high_band"]:
+        return None, "medium_band must be lower than high_band"
+    return out, None
+
+
+def get_scoring(conn: sqlite3.Connection) -> dict:
+    """The weights in use: the saved ones if they are still valid, else the defaults."""
+    clean, _ = validate_scoring(_setting(conn, "scoring"))
+    return clean or dict(DEFAULT_SCORING)
+
+
+def set_scoring(conn: sqlite3.Connection, scoring: dict) -> None:
+    _save_setting(conn, "scoring", scoring)
 
 
 # ---------------------------------------------------------------------------
@@ -284,69 +460,70 @@ def invalidate_cache() -> None:
         _cached_patterns = None
 
 
+def _keywords(raw: object) -> list:
+    try:
+        keywords = json.loads(raw)  # type: ignore[arg-type]
+    except (ValueError, TypeError):
+        return []
+    return keywords if isinstance(keywords, list) else []
+
+
 def load_patterns(conn: sqlite3.Connection) -> list[dict]:
-    """Load enabled patterns. Cached in-process."""
+    """Load the rules that are enabled and whose country is on. Cached in-process."""
     global _cached_patterns
     with _cache_lock:
         if _cached_patterns is not None:
             return _cached_patterns
 
+        on = get_regions(conn)
         rows = conn.execute(
-            """SELECT id, label, category, severity, score, keywords, enabled, is_builtin
-               FROM pii_patterns WHERE enabled = 1"""
+            f"""SELECT id, label, category, severity, score, keywords, region, enabled, is_builtin
+                FROM pii_patterns
+                WHERE enabled = 1 AND (region = '' OR region IN ({','.join('?' * len(on)) or "''"}))""",
+            on,
         ).fetchall()
 
-        compiled: list[dict] = []
-        for r in rows:
-            try:
-                keywords = json.loads(r["keywords"])
-                if not isinstance(keywords, list):
-                    keywords = []
-            except (ValueError, TypeError):
-                keywords = []
-            compiled.append({
-                "id": r["id"],
-                "label": r["label"],
-                "category": r["category"],
-                "severity": r["severity"],
-                "score": int(r["score"]),
-                "keywords": keywords,
-                "is_builtin": bool(r["is_builtin"]),
-            })
-        _cached_patterns = compiled
-        return compiled
-
-
-def list_patterns(conn: sqlite3.Connection) -> list[dict]:
-    """Return all patterns (enabled + disabled) for the Settings UI."""
-    rows = conn.execute(
-        """SELECT id, label, category, severity, score, keywords, enabled, is_builtin,
-                  updated_at
-           FROM pii_patterns
-           ORDER BY category ASC, label ASC"""
-    ).fetchall()
-    out = []
-    for r in rows:
-        try:
-            keywords = json.loads(r["keywords"])
-        except (ValueError, TypeError):
-            keywords = []
-        out.append({
+        _cached_patterns = [{
             "id": r["id"],
             "label": r["label"],
             "category": r["category"],
             "severity": r["severity"],
             "score": int(r["score"]),
-            "keywords": keywords,
-            "enabled": bool(r["enabled"]),
+            "keywords": _keywords(r["keywords"]),
+            "region": r["region"],
             "is_builtin": bool(r["is_builtin"]),
-            "updated_at": r["updated_at"],
-        })
-    return out
+        } for r in rows]
+        return _cached_patterns
+
+
+def list_patterns(conn: sqlite3.Connection) -> list[dict]:
+    """Return all patterns (enabled + disabled, every country) for the Settings UI."""
+    rows = conn.execute(
+        """SELECT id, label, category, severity, score, keywords, region, enabled, is_builtin,
+                  updated_at
+           FROM pii_patterns
+           ORDER BY category ASC, label ASC"""
+    ).fetchall()
+    return [{
+        "id": r["id"],
+        "label": r["label"],
+        "category": r["category"],
+        "severity": r["severity"],
+        "score": int(r["score"]),
+        "keywords": _keywords(r["keywords"]),
+        "region": r["region"],
+        "enabled": bool(r["enabled"]),
+        "is_builtin": bool(r["is_builtin"]),
+        "updated_at": r["updated_at"],
+    } for r in rows]
 
 
 def validate_pattern_input(data: dict) -> tuple[dict | None, str | None]:
-    """Normalize and validate a pattern dict from the API."""
+    """Normalize and validate a pattern dict from the API.
+
+    ``region`` is only in the result when the caller sent one, so an update
+    that leaves it out keeps the rule's country.
+    """
     label = str(data.get("label", "")).strip()
     category = str(data.get("category", "")).strip()
     severity = str(data.get("severity", "")).strip().lower()
@@ -376,23 +553,29 @@ def validate_pattern_input(data: dict) -> tuple[dict | None, str | None]:
     if not clean_kw:
         return None, "at least one keyword is required"
 
-    return {
+    clean = {
         "label": label,
         "category": category,
         "severity": severity,
         "score": score,
         "keywords": clean_kw,
-    }, None
+    }
+    if "region" in data:
+        region = str(data["region"] or "").strip().upper()
+        if region and region not in regions.CODES:
+            return None, "region must be empty or a known country code"
+        clean["region"] = region
+    return clean, None
 
 
 def create_pattern(conn: sqlite3.Connection, data: dict) -> int:
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     cur = conn.execute(
         """INSERT INTO pii_patterns
-           (label, category, severity, score, keywords, enabled, is_builtin, updated_at)
-           VALUES (?, ?, ?, ?, ?, 1, 0, ?)""",
+           (label, category, severity, score, keywords, region, enabled, is_builtin, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)""",
         (data["label"], data["category"], data["severity"], data["score"],
-         json.dumps(data["keywords"]), now),
+         json.dumps(data["keywords"]), data.get("region", ""), now),
     )
     conn.commit()
     invalidate_cache()
@@ -407,23 +590,15 @@ def update_pattern(conn: sqlite3.Connection, pattern_id: int, data: dict,
     ).fetchone()
     if not existing:
         return False
-    if enabled is None:
-        conn.execute(
-            """UPDATE pii_patterns
-               SET label=?, category=?, severity=?, score=?, keywords=?, updated_at=?
-               WHERE id=?""",
-            (data["label"], data["category"], data["severity"], data["score"],
-             json.dumps(data["keywords"]), now, pattern_id),
-        )
-    else:
-        conn.execute(
-            """UPDATE pii_patterns
-               SET label=?, category=?, severity=?, score=?, keywords=?, enabled=?,
-                   updated_at=?
-               WHERE id=?""",
-            (data["label"], data["category"], data["severity"], data["score"],
-             json.dumps(data["keywords"]), 1 if enabled else 0, now, pattern_id),
-        )
+    conn.execute(
+        """UPDATE pii_patterns
+           SET label=?, category=?, severity=?, score=?, keywords=?,
+               region=COALESCE(?, region), enabled=COALESCE(?, enabled), updated_at=?
+           WHERE id=?""",
+        (data["label"], data["category"], data["severity"], data["score"],
+         json.dumps(data["keywords"]), data.get("region"),
+         None if enabled is None else (1 if enabled else 0), now, pattern_id),
+    )
     conn.commit()
     invalidate_cache()
     return True
@@ -485,13 +660,39 @@ VRM = re.compile(r"(?<![A-Za-z0-9])[A-HJ-PR-Y][A-HJ-PR-Y][0-9]{2} ?"
                  r"[A-HJ-PR-Z]{3}(?![A-Za-z0-9])")
 
 
+def fold(text: str) -> str:
+    """Drop accents, so "nómina" and "nomina" are one word. Plain ASCII is returned as it is."""
+    if text.isascii():
+        return text
+    text = unicodedata.normalize("NFD", text)
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
+    return text.replace("\u00df", "ss").replace("\u1e9e", "SS")
+
+
+# German file names often spell an umlaut out: Kuendigung for Kündigung.
+_UMLAUTS = str.maketrans({"\u00e4": "ae", "\u00f6": "oe", "\u00fc": "ue",
+                          "\u00c4": "Ae", "\u00d6": "Oe", "\u00dc": "Ue"})
+
+
+def _spellings(keyword: str) -> list[list[str]]:
+    """The words of a keyword, and of its spelt-out form if it has umlauts."""
+    out = [split_words(keyword)]
+    spelt = unicodedata.normalize("NFC", keyword).translate(_UMLAUTS)
+    if spelt != keyword:
+        words = split_words(spelt)
+        if words != out[0]:
+            out.append(words)
+    return out
+
+
 def split_words(text: str) -> list[str]:
-    """Split a file name into lower-case words.
+    """Split a file name into lower-case words without accents.
 
     Underscores, dashes and dots separate words, and so does the join between
     a word and a number: ``Payslip_JAN2024`` -> payslip, jan, 2024. Short codes
     such as P45, P11D and V5C stay whole.
     """
+    text = fold(text)
     text = _APOSTROPHE.sub("", text)
     text = _CODE_THEN_YEAR.sub(r"\1 ", text)  # CV2024, HR2023
     text = _LETTERS_THEN_DIGIT.sub(r"\1 ", text)
@@ -510,18 +711,18 @@ class Matcher:
             for kw in pat["keywords"]:
                 if not isinstance(kw, str):
                     continue
-                words = split_words(kw)
-                if not words:
-                    continue
-                self._max_words = max(self._max_words, len(words))
-                forms = [" ".join(words)]
-                last = words[-1]
-                if (len(last) >= 4 and last.isalpha() and last[-1] != "s") or (
-                    not last.isalpha() and not last.isdigit()
-                ):
-                    forms.append(forms[0] + "s")  # invoice -> invoices, P60 -> P60s
-                for form in forms:
-                    self._index.setdefault(form, []).append((i, kw, kw.startswith("-")))
+                for words in _spellings(kw):
+                    if not words:
+                        continue
+                    self._max_words = max(self._max_words, len(words))
+                    forms = [" ".join(words)]
+                    last = words[-1]
+                    if (len(last) >= 4 and last.isalpha() and last[-1] != "s") or (
+                        not last.isalpha() and not last.isdigit()
+                    ):
+                        forms.append(forms[0] + "s")  # invoice -> invoices, P60 -> P60s
+                    for form in forms:
+                        self._index.setdefault(form, []).append((i, kw, kw.startswith("-")))
 
     def scan(self, text: str) -> tuple[dict[int, str], set[int]]:
         """Return ({pattern index: keyword that matched}, {excepted patterns})."""
@@ -552,14 +753,48 @@ class Matcher:
                         hits.setdefault(i, kw)
 
 
-def compute_pii(nodes_flat: list[dict],
-                patterns: list[dict]) -> tuple[list[dict], int, str]:
+def _one_per_country_term(hits: dict[int, str], patterns: list[dict]) -> list[int]:
+    """Rules to count for one file.
+
+    Two countries can share a term (P45 in the UK and Ireland, RH in France
+    and Brazil). With both switched on it is still one piece of evidence, so
+    only the higher-scoring rule counts. General rules are never dropped.
+    """
+    best: dict[tuple[str, str], int] = {}
+    keep: list[int] = []
+    for i, keyword in hits.items():
+        pat = patterns[i]
+        if not pat.get("region"):
+            keep.append(i)
+            continue
+        key = (pat["category"], " ".join(split_words(keyword)))
+        if key not in best or (pat["score"], -i) > (patterns[best[key]]["score"], -best[key]):
+            best[key] = i
+    return sorted(keep + list(best.values()))
+
+
+def _total(raw: float, categories: int, matches: int, nodes: int, scoring: dict | None) -> dict:
+    """The three parts of a score, the total and its band."""
+    w = {**DEFAULT_SCORING, **(scoring or {})}
+    nodes = max(int(nodes), 1)
+    intensity = round(raw / nodes * w["intensity"])
+    breadth = round(categories * w["breadth"])
+    density_bonus = round(min(w["density_cap"], matches / nodes * w["density"]))
+    score = min(100, intensity + breadth + density_bonus)
+    band = "High" if score >= w["high_band"] else "Medium" if score >= w["medium_band"] else "Low"
+    return {"intensity": intensity, "breadth": breadth, "density_bonus": density_bonus,
+            "score": score, "band": band, "weights": w}
+
+
+def compute_pii(nodes_flat: list[dict], patterns: list[dict],
+                scoring: dict | None = None) -> tuple[list[dict], int, str]:
     """Run PII detection. Returns (signals, normalized_score, band).
 
     Each signal includes a ``node_path`` so callers can resolve the matching
     ``nodes`` row after insert and backfill the ``node_id`` foreign key. A
     single (node, pattern) pair never produces more than one signal even when
     multiple keywords from the same pattern match the concatenated name+path.
+    ``scoring`` holds the weights from Settings; the defaults apply without it.
     """
     relevant_nodes = [n for n in nodes_flat if is_pii_relevant(n)]
     signals: list[dict] = []
@@ -569,7 +804,7 @@ def compute_pii(nodes_flat: list[dict],
         hits = matcher.find(node.get("name") or "")
         for part in re.split(r"[\\/]", node.get("path") or ""):
             hits.update(matcher.find(part))
-        for i in sorted(hits):
+        for i in _one_per_country_term(hits, patterns):
             pat = patterns[i]
             signals.append({
                 "pattern_label": pat["label"],
@@ -581,31 +816,33 @@ def compute_pii(nodes_flat: list[dict],
                 "node_name": node.get("name") or "",
             })
 
-    total_raw = sum(s["score"] for s in signals)
-    categories = set(s["category"] for s in signals)
-    total_nodes = max(len(relevant_nodes), 1)
-
-    # Density bonus: many PII hits in small tree = much higher risk
-    density = len(signals) / total_nodes
-    density_bonus = min(20, round(density * 40))
-
-    normalized = min(100, round(
-        (total_raw / total_nodes) * 8
-        + len(categories) * 4
-        + density_bonus
-    ))
-
-    if normalized >= 70:
-        band = "High"
-    elif normalized >= 35:
-        band = "Medium"
-    else:
-        band = "Low"
-
-    return signals, normalized, band
+    total = _total(sum(s["score"] for s in signals), len({s["category"] for s in signals}),
+                   len(signals), len(relevant_nodes), scoring)
+    return signals, total["score"], total["band"]
 
 
-def explain_score(signals: list[dict], total_relevant_nodes: int) -> dict:
+def category_likelihood(signals: list[dict]) -> dict[str, int]:
+    """How likely each kind of record is really there, 0 to 100.
+
+    A rule's score is read as the chance, out of 100, that one match on it is
+    the real thing. More matches on a rule raise that chance slowly (ten times
+    the files adds one more "vote"), and separate rules in the same category
+    combine as independent evidence. It is an estimate from names alone.
+    """
+    rules: dict[tuple[str, str], list[int]] = {}
+    for s in signals:
+        entry = rules.setdefault((s.get("category") or "Other", s.get("pattern_label") or ""), [0, 0])
+        entry[0] = max(entry[0], int(s.get("score", 0)))
+        entry[1] += 1
+    miss: dict[str, float] = {}
+    for (category, _), (score, matches) in rules.items():
+        chance = min(max(score, 0), 99) / 100
+        miss[category] = miss.get(category, 1.0) * (1 - chance) ** (1 + math.log10(matches))
+    return {category: round(100 * (1 - m)) for category, m in miss.items()}
+
+
+def explain_score(signals: list[dict], total_relevant_nodes: int,
+                  scoring: dict | None = None) -> dict:
     """Break down a PII score into its three contributing terms.
 
     Returns the same arithmetic ``compute_pii`` performs, plus a
@@ -615,46 +852,43 @@ def explain_score(signals: list[dict], total_relevant_nodes: int) -> dict:
     total_raw = sum(int(s.get("score", 0)) for s in signals)
     categories = sorted({s.get("category", "") for s in signals if s.get("category")})
     total_nodes = max(int(total_relevant_nodes), 1)
-
-    density = len(signals) / total_nodes
-    density_bonus = min(20, round(density * 40))
-    intensity = round((total_raw / total_nodes) * 8)
-    breadth = len(categories) * 4
-    final_score = min(100, intensity + breadth + density_bonus)
+    total = _total(total_raw, len(categories), len(signals), total_nodes, scoring)
+    w = total["weights"]
+    likelihood = category_likelihood(signals)
 
     by_category: dict[str, dict] = {}
     by_severity: dict[str, int] = {"high": 0, "medium": 0, "low": 0}
+    rules: dict[str, set[str]] = {}
     for s in signals:
         cat = s.get("category") or "Other"
         bucket = by_category.setdefault(cat, {"category": cat, "count": 0, "raw_score": 0})
         bucket["count"] += 1
         bucket["raw_score"] += int(s.get("score", 0))
+        rules.setdefault(cat, set()).add(s.get("pattern_label") or "")
         sev = (s.get("severity") or "").lower()
         if sev in by_severity:
             by_severity[sev] += 1
-
-    if final_score >= 70:
-        band = "High"
-    elif final_score >= 35:
-        band = "Medium"
-    else:
-        band = "Low"
+    for cat, bucket in by_category.items():
+        bucket["rules"] = len(rules[cat])
+        bucket["likelihood"] = likelihood.get(cat, 0)
 
     return {
-        "score": final_score,
-        "band": band,
+        "score": total["score"],
+        "band": total["band"],
         "signal_count": len(signals),
         "relevant_node_count": total_nodes,
         "components": {
-            "intensity": intensity,
-            "breadth": breadth,
-            "density_bonus": density_bonus,
+            "intensity": total["intensity"],
+            "breadth": total["breadth"],
+            "density_bonus": total["density_bonus"],
         },
+        "weights": w,
         "raw_total": total_raw,
         "category_count": len(categories),
         "by_category": sorted(
             by_category.values(), key=lambda x: x["raw_score"], reverse=True
         ),
         "by_severity": by_severity,
-        "formula": "score = min(100, round(raw_total/nodes * 8) + categories * 4 + min(20, round(signals/nodes * 40)))",
+        "formula": (f"score = min(100, round(raw_total/nodes * {w['intensity']:g}) + round(categories * {w['breadth']:g})"
+                    f" + round(min({w['density_cap']:g}, signals/nodes * {w['density']:g})))"),
     }

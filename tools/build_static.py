@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "docs" / "patterns.js"
 sys.path.insert(0, str(ROOT))
 
-from backend import listings, names, pii, readers  # noqa: E402
+from backend import listings, names, pii, readers, regions  # noqa: E402
 
 # Python's Unicode classes written out for a JavaScript "u" regex.
 _LETTER = r"[\p{L}\p{Nl}\p{No}]"          # Python [^\W\d_]
@@ -41,6 +41,13 @@ _DETECTOR_KINDS = {
     "Vehicle registration in file name": ("vrm", "AB12 CDE", "registration"),
     "Folder named after a person": ("person", "Jane Example", "Jane Example"),
     "Folder named after a vehicle": ("vrm", "AB12 CDE", "registration"),
+    # National ID numbers: the JavaScript check is the regex of the same name.
+    "US Social Security number in file name": ("ssn", "123-45-6789", "SSN"),
+    "Indian PAN in file name": ("pan", "ABCPE1234F", "PAN"),
+    "Brazilian CPF in file name": ("cpf", "123.456.789-09", "CPF"),
+    "Spanish NIE in file name": ("nie", "X1234567L", "NIE"),
+    "Italian codice fiscale in file name": ("codiceFiscale", "RSSMRA85T10A562S", "codice fiscale"),
+    "German social insurance number in file name": ("svNummer", "12150385A123", "Sozialversicherungsnummer"),
 }
 
 
@@ -57,14 +64,14 @@ def js_regex(compiled: re.Pattern, flags: str = "") -> list[str]:
 
 def detectors(table: tuple) -> list[dict]:
     out = []
-    for label, category, severity, score, check in table:
+    for label, category, severity, score, check, region in table:
         if label not in _DETECTOR_KINDS:
             raise SystemExit(f"New detector '{label}': add it to build_static.py and docs/worker.js.")
         kind, sample, expected = _DETECTOR_KINDS[label]
         if check(sample) != expected:
             raise SystemExit(f"Detector '{label}' has changed: update build_static.py and docs/worker.js.")
         out.append({"kind": kind, "label": label, "category": category,
-                    "severity": severity, "score": score, "term": expected})
+                    "severity": severity, "score": score, "term": expected, "region": region})
     return out
 
 
@@ -72,8 +79,13 @@ def render() -> str:
     rules = {
         "patterns": [{"label": p["label"], "category": p["category"],
                       "severity": listings._SEVERITY_NUMBER.get(p["severity"], 1),
-                      "score": p["score"], "keywords": p["keywords"]} for p in pii.BUILTIN_PATTERNS],
+                      "score": p["score"], "keywords": p["keywords"], "region": p["region"]}
+                     for p in pii.BUILTIN_PATTERNS],
+        # Rules and detectors with a region only run when that country is ticked.
+        "regions": [list(r) for r in regions.REGIONS],
+        "defaultRegions": list(regions.DEFAULT_REGIONS),
         "extensions": sorted(pii.PII_RELEVANT_EXTENSIONS),
+        "fileKinds": {key: sorted(exts) for key, (_, exts) in pii.FILE_KINDS.items()},
         "firstNames": sorted(names.FIRST_NAMES),
         "notSurnames": sorted(names._NOT_SURNAMES),
         "detectors": detectors(names.DETECTORS),
@@ -89,6 +101,12 @@ def render() -> str:
             "vrm": js_regex(pii.VRM),
             "nino": js_regex(names._NINO),
             "email": js_regex(names._EMAIL),
+            "ssn": js_regex(names._SSN),
+            "pan": js_regex(names._PAN),
+            "cpf": js_regex(names._CPF),
+            "nie": js_regex(names._NIE),
+            "codiceFiscale": js_regex(names._CODICE_FISCALE),
+            "svNummer": js_regex(names._SV_NUMMER),
             "dirHeader": js_regex(readers._DIR_HEADER),
             "dirRow": js_regex(readers._DIR_ROW),
         },

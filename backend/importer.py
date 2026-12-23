@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import config
 from .db import get_db
-from .pii import compute_pii, load_patterns
+from .pii import compute_pii, get_scoring, load_patterns
 
 
 def validate_export_schema(data: dict) -> str | None:
@@ -70,7 +70,7 @@ def store_export(
     total_size = sum(int(n.get("size", 0)) for n in files)
 
     patterns = load_patterns(conn)
-    signals, pii_score, pii_band = compute_pii(all_nodes, patterns)
+    signals, pii_score, pii_band = compute_pii(all_nodes, patterns, get_scoring(conn))
 
     existing = conn.execute(
         "SELECT id, deleted_at FROM exports WHERE filename = ?", (filename,)
@@ -176,7 +176,7 @@ def rescan_export(conn: sqlite3.Connection, export_id: int) -> dict | None:
 
     all_nodes = flatten_children(data.get("children", []))
     patterns = load_patterns(conn)
-    signals, pii_score, pii_band = compute_pii(all_nodes, patterns)
+    signals, pii_score, pii_band = compute_pii(all_nodes, patterns, get_scoring(conn))
 
     conn.execute("DELETE FROM pii_signals WHERE export_id = ?", (export_id,))
     if signals:

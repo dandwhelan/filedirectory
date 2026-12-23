@@ -15,7 +15,11 @@ window.Explorer = (() => {
   const DECISIONS = { personal_data: "Personal data likely", no_personal_data: "No personal data expected", needs_content_check: "Needs a content check" };
   const MATCHED = { name: "file name", folder: "folder name only", both: "file and folder name" };
   const PAGE = 200, BRANCH = 250;
-  const NO_FILTERS = { q: "", severity: "", rule: "", year: "", evidence: "", direct: false };
+  const NO_FILTERS = { q: "", severity: "", rule: "", year: "", evidence: "", filetype: "", direct: false };
+  // The groups are pii.FILE_KINDS: the server and the worker hold the extensions.
+  const FILE_KINDS = [["documents", "Documents and slides"], ["spreadsheets", "Spreadsheets"], ["email", "Email and contacts"],
+    ["images", "Pictures and scans"], ["archives", "Zip and archives"], ["databases", "Databases and backups"],
+    ["media", "Audio and video"], ["other", "Everything else"]];
 
   function open(root, source, { left = [], right = [], say = () => {} } = {}) {
     const key = "explorer" + Date.now() + Math.random();
@@ -420,14 +424,14 @@ window.Explorer = (() => {
       };
       const rules = [...new Set(cells.filter((c) => c[2]).map((c) => c[2]))].sort(), years = [...new Set(cells.map((c) => c[0]))].filter(Boolean).sort().reverse();
       const place = el("tbody"), where = here.folder.path ? here.folder.name : "all files", total = el("span", { role: "status" });
-      const known = f.q || f.evidence || f.direct ? null : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
-      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.rule, f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
+      const known = f.q || f.evidence || f.filetype || f.direct ? null : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
+      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.rule, f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
       main.replaceChildren(
         el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
         el("p", { className: "small" }, f.direct ? "Directly in " : "In ", el("b", {}, where), f.direct ? ". " : " and everything below. ",
           now.folder ? el("button", { type: "button", className: "link", onclick: () => go({ ...now, folder: 0, filters: { ...f, direct: false } }) }, "Look in all files") : ""),
         el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
-          pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]])),
+          pick("File type", "filetype", FILE_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]])),
         el("table", { className: "files found" }, el("thead", {}, el("tr", {}, ...headings())), place));
       main.querySelector(`select[name="${lastPicked}"]`)?.focus();
       lastPicked = "";

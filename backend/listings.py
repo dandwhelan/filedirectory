@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
 from . import pii
-from .names import DETECTORS, FOLDER_DETECTORS
+from .names import DETECTORS, FOLDER_DETECTORS, for_regions
 from .readers import FORMATS, ListingError, clean_path, read_listing
 
 # Status of each file, as shown by other evidence. 0 means nothing ties the
@@ -57,8 +57,11 @@ def sha256_file(path: Path) -> str:
 class Classifier:
     """Picks the most sensitive match for a file and says where it came from."""
 
-    def __init__(self, patterns: list[dict]):
+    def __init__(self, patterns: list[dict], regions: object = None):
+        """``regions`` is the country codes switched on; ``None`` runs every detector."""
         self.patterns = patterns
+        self.detectors = for_regions(DETECTORS, regions)
+        self.folder_detectors = for_regions(FOLDER_DETECTORS, regions)
         self.matcher = pii.Matcher(patterns)
         self.rank = [(_SEVERITY_NUMBER.get(p["severity"], 1), p["score"]) for p in patterns]
         # path -> (matches, excepted rules, detector matches), each including
@@ -75,7 +78,7 @@ class Classifier:
             hits, blocked, named = info
             name = path.rpartition("\\")[2]
             own_hits, own_blocked = self.matcher.scan(name)
-            own_named = {i: t for i, d in enumerate(FOLDER_DETECTORS) if (t := d[4](name))}
+            own_named = {i: t for i, d in enumerate(self.folder_detectors) if (t := d[4](name))}
             if own_blocked:
                 blocked = blocked | own_blocked
             if own_hits or own_blocked:
@@ -99,12 +102,12 @@ class Classifier:
              in_name.get(i) or in_folder[i])
             for i in in_name.keys() | in_folder.keys()
         ]
-        for label, category, severity, score, detect in DETECTORS:
+        for label, category, severity, score, detect, _ in self.detectors:
             term = detect(stem)
             if term:
                 found.append((severity, score, True, label, category, "name", term))
         for i, term in named.items():
-            label, category, severity, score, _ = FOLDER_DETECTORS[i]
+            label, category, severity, score, _, _ = self.folder_detectors[i]
             found.append((severity, score, False, label, category, "folder", term))
         if not found:
             return 0, "", "", "", "", ""
@@ -219,7 +222,7 @@ def import_listing(
 
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     digest = sha256_file(source)
-    classifier = Classifier(pii.load_patterns(conn))
+    classifier = Classifier(pii.load_patterns(conn), pii.get_regions(conn))
     try:
         if old:
             _delete_rows(conn, old["id"])
@@ -283,7 +286,7 @@ def rescan_listing(conn: sqlite3.Connection, listing_id: int) -> dict:
     """Apply the current patterns to a stored listing."""
     paths = dict(conn.execute(
         "SELECT seq, path FROM listing_folders WHERE listing_id = ?", (listing_id,)).fetchall())
-    classifier = Classifier(pii.load_patterns(conn))
+    classifier = Classifier(pii.load_patterns(conn), pii.get_regions(conn))
     rows = conn.execute(
         "SELECT id, folder_seq, name FROM listing_files WHERE listing_id = ?", (listing_id,)).fetchall()
     try:
@@ -711,6 +714,14 @@ def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tup
             raise ListingError("Year must be a number such as 2020.")
         where += f" AND {_YEAR} = ?"
         args.append(str(year[0]))
+    kind = params.get("filetype")
+    if kind:  # a group of extensions from pii.FILE_KINDS, or everything outside them
+        if kind != pii.OTHER_FILE_KIND[0] and kind not in pii.FILE_KINDS:
+            raise ListingError("Unknown file type.")
+        wanted = sorted(pii.FILE_KINDS[kind][1] if kind in pii.FILE_KINDS
+                        else frozenset().union(*(exts for _, exts in pii.FILE_KINDS.values())))
+        where += f" AND f.ext {'IN' if kind in pii.FILE_KINDS else 'NOT IN'} ({','.join('?' * len(wanted))})"
+        args += wanted
     if params.get("evidence") == "name":
         where += " AND f.evidence IN ('name', 'both')"
     elif params.get("evidence") == "folder":
