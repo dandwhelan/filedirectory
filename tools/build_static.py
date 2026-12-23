@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "docs" / "patterns.js"
 sys.path.insert(0, str(ROOT))
 
-from backend import listings, names, pii, readers, regions  # noqa: E402
+from backend import contents, listings, names, pii, readers, regions  # noqa: E402
 
 # Python's Unicode classes written out for a JavaScript "u" regex.
 _LETTER = r"[\p{L}\p{Nl}\p{No}]"          # Python [^\W\d_]
@@ -94,6 +94,8 @@ def rules() -> dict:
         "defaultRegions": list(regions.DEFAULT_REGIONS),
         "extensions": sorted(pii.PII_RELEVANT_EXTENSIONS),
         "fileKinds": {key: sorted(exts) for key, (_, exts) in pii.FILE_KINDS.items()},
+        # What a file likely holds, from its type and size.
+        "contents": contents.table(),
         "firstNames": sorted(names.FIRST_NAMES),
         "notSurnames": sorted(names._NOT_SURNAMES),
         "detectors": detectors(names.DETECTORS),
@@ -143,7 +145,7 @@ OFFLINE = ROOT / "tools" / "offline"
 # What worker.js needs to start. An offline copy brings its own rules, already
 # applied, so the keyword lists and name lists stay out of it. "index" is only
 # for the Help menu: the built-in rules with their levels.
-_KEPT_RULES = ("regex", "fileKinds", "severities", "statuses", "statusWords")
+_KEPT_RULES = ("regex", "fileKinds", "contents", "severities", "statuses", "statusWords")
 _EMPTY_RULES = {"patterns": [], "detectors": [], "folderDetectors": [], "extensions": [], "firstNames": [],
                 "notSurnames": [], "columns": {}, "regions": [], "defaultRegions": []}
 

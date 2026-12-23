@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-riC5sHGpqdoTxP57/MZGfVxuMpku3/k333YTkXGnB/I=' 'sha256-tpSiNPVbT2IQOYNlX+g4z5vlHS4Jjol5HxoEZnJ5pYQ=' 'sha256-p1e7yRWK/8Nr/fs2H7W5tpnDX2dIJMaYX8zzouSvlJQ=' 'sha256-/4IRsXU9FhtCy9NyKTZDek1ETn+WXQao+oL1vYTiIa0=' 'sha256-Sj/qn42ZcL2AlOT2kNFn5mjzUMGAJbJVpVbXWTv9hjM='; style-src 'sha256-Wm596c4v7b47pn72uTMjYD7RmLBeQcaabVv3dMI7xQM='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-coD2bV84Dw6hTWX6y/w9MIeq8KOmUGI914SnC8vsSfI=' 'sha256-l4iiPikM/3u8ccG6+hINrHbo2jgkC64uyYY0jokzsnI=' 'sha256-X+Gic7ZgJac+8NXqMG04vSuxaE1FId8C/1BkCTxDjTU=' 'sha256-ygRPDyYEezpApivMufvMeM9QqNvO3l0Jtb5R0O7+2YY=' 'sha256-Sj/qn42ZcL2AlOT2kNFn5mjzUMGAJbJVpVbXWTv9hjM='; style-src 'sha256-Wm596c4v7b47pn72uTMjYD7RmLBeQcaabVv3dMI7xQM='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -913,55 +913,7 @@ window.Visuals = (() => {
     paint();
   }
 
-  // ---- a guess at what is inside a file -------------------------------------
-  // Worked out from the file's type and size and the group its name matched. The file is never
-  // opened, and the sizes are rough working figures, so every answer is worded as a guess.
-  // Each row: the types, then [smaller than this many bytes, what it likely is, how the subject joins on].
-  const KB = 1e3, MB = 1e6, GB = 1e9, ANY = Infinity;
-  const INSIDE = [
-    ["jpg jpeg png heic tif tiff bmp gif webp raw", [[30 * KB, "A small picture such as an icon, logo or thumbnail. Too small for a readable scan"],
-      [300 * KB, "A picture, screenshot or small scan", "showing"], [ANY, "A photo or scan", "showing"]]],
-    ["pdf", [[150 * KB, "A few pages of text", "about"], [1 * MB, "Several pages of text, or one or two scanned pages", "about"],
-      [20 * MB, "Scanned pages, or a document with pictures", "showing"], [ANY, "A long scanned document, or one with many pictures", "showing"]]],
-    // These are stored compressed, so text alone stays small. A large one has pictures in it.
-    ["docx docm dotx odt pages", [[100 * KB, "Text with no pictures, or only very small ones", "about"], [1 * MB, "Text with a few small pictures, such as a logo", "about"],
-      [ANY, "A document with pictures or scans pasted in", "showing"]]],
-    // The older types are not compressed, so the same text takes more room.
-    ["doc dot rtf wpd", [[500 * KB, "Text with no pictures, or only small ones", "about"], [3 * MB, "Text, perhaps with a few pictures", "about"],
-      [ANY, "A document with pictures or scans pasted in", "showing"]]],
-    ["txt", [[1 * MB, "Plain text", "about"], [ANY, "A lot of plain text, such as a log or an export", "about"]]],
-    ["xlsx xlsm xlsb ods numbers", [[50 * KB, "A small sheet: a few hundred rows at most, or a template", "about"], [1 * MB, "Thousands of rows", "about"],
-      [10 * MB, "Tens of thousands of rows, or pictures pasted in", "about"], [ANY, "A very large sheet: hundreds of thousands of rows, or many pictures pasted in", "about"]]],
-    ["xls xlt", [[150 * KB, "A small sheet: a few hundred rows at most, or a template", "about"], [3 * MB, "Thousands of rows", "about"],
-      [30 * MB, "Tens of thousands of rows, or pictures pasted in", "about"], [ANY, "A very large sheet: hundreds of thousands of rows, or many pictures pasted in", "about"]]],
-    ["csv tsv", [[20 * KB, "Up to a few hundred rows", "about"], [2 * MB, "Thousands of rows", "about"], [100 * MB, "Tens or hundreds of thousands of rows", "about"],
-      [ANY, "Millions of rows", "about"]]],
-    ["ppt pptx pps ppsx odp key", [[20 * MB, "Slides, usually with pictures", "about"], [ANY, "Slides with many pictures or video", "about"]]],
-    ["msg eml", [[150 * KB, "One email, with no attachment or a small one", "about"], [ANY, "One email with attachments", "about"]]],
-    ["pst ost mbox", [[1 * GB, "A mailbox: many emails and their attachments", "holding"], [ANY, "A large mailbox: likely thousands of emails and their attachments", "holding"]]],
-    ["vcf", [[3 * KB, "One contact"], [ANY, "A list of contacts"]]],
-    ["zip rar 7z tar gz bz2", [[ANY, "A bundle of other files. What is inside it is not in this listing", "holding"]]],
-    ["mdb accdb db sqlite dbf mdf bak sql dta qbw", [[1 * MB, "A small database or backup", "holding"], [100 * MB, "A database or backup with many records", "holding"],
-      [ANY, "A large database or backup, likely many thousands of records", "holding"]]],
-    ["mp3 m4a aac wma wav amr", [[1 * MB, "A short sound clip", "about"], [ANY, "A sound recording, such as a call, a meeting or a voice note", "about"]]],
-    ["mp4 avi mov wmv flv mkv", [[10 * MB, "A short video clip", "showing"], [ANY, "A video recording", "showing"]]],
-  ];
-  // The groups the built-in rules and detectors use. Any other group is quoted as it is written.
-  const SUBJECTS = { "Government ID": "ID documents", "Personal identifiers": "personal details", "Contact information": "contact details", "Tax & payroll": "pay or tax details",
-    "Financial accounts": "bank or card details", "Health data": "health details", "Employment records": "staff records", "Sensitive personnel": "sensitive staff matters",
-    "Education records": "education records", "Customer records": "customer details", "Credentials & secrets": "passwords or keys", "IT security": "IT security details",
-    "Legal agreements": "agreements", "Business records": "business records", "Named people": "a named person\u2019s details", "Vehicle records": "vehicle details" };
-  // "" when there is nothing to go on: a type not in the table, or a listing with no sizes.
-  function contents(name, bytes, group) {
-    const ext = /\.([A-Za-z0-9]{1,7})$/.exec(String(name || ""))?.[1].toLowerCase() || "";
-    const row = INSIDE.find(([types]) => types.split(" ").includes(ext));
-    if (!row || !(bytes > 0)) return "";
-    const [, text, join] = row[1].find(([below]) => bytes < below);
-    const subject = group && join ? SUBJECTS[group] || `\u201C${group}\u201D` : "";
-    return text + "." + (subject ? ` Possibly ${join} ${subject}.` : "");
-  }
-
-  return { LEVELS, NAMES, noDate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural, contents };
+  return { LEVELS, NAMES, noDate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
 })();
 </script>
 <script>"use strict";
@@ -981,7 +933,7 @@ window.Explorer = (() => {
   const DECISIONS = { personal_data: "Personal data likely", no_personal_data: "No personal data expected", needs_content_check: "Needs a content check" };
   const MATCHED = { name: "file name", folder: "folder name only", both: "file and folder name" };
   const PAGE = 200, BRANCH = 250;
-  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", year: "", evidence: "", filetype: "", direct: false };
+  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", form: "", year: "", evidence: "", filetype: "", direct: false };
   // The five labels, in the words of the written guide.
   const LABELS = [
     [3, "The name matches a rule for the most sensitive records, such as payroll, health, identity documents or passwords."],
@@ -990,6 +942,8 @@ window.Explorer = (() => {
     [0, "A document, spreadsheet or similar file with nothing in its name, or its folders, that points to personal data. It could still hold some."],
     [-1, "A program or system file. These do not hold personal records."],
   ];
+  // The kinds of contents are contents.FORMS: the server and the worker hold the size bands.
+  const FORM_KINDS = [["picture", "Photos and scans"], ["scanned", "Documents with scans or pictures"], ["text", "Text documents"], ["rows", "Large sheets"], ["sheet", "Small sheets"], ["slides", "Slides"], ["email", "Single emails"], ["mailbox", "Mailboxes"], ["bundle", "Zip bundles"], ["database", "Databases and backups"], ["sound", "Sound recordings"], ["video", "Videos"], ["contacts", "Contact lists"], ["icon", "Icons and thumbnails"]];
   // The groups are pii.FILE_KINDS: the server and the worker hold the extensions.
   const FILE_KINDS = [["documents", "Documents and slides"], ["spreadsheets", "Spreadsheets"], ["email", "Email and contacts"],
     ["images", "Pictures and scans"], ["archives", "Zip and archives"], ["databases", "Databases and backups"],
@@ -1474,9 +1428,10 @@ window.Explorer = (() => {
 
     // Files from this folder and below, with filters.
     async function results(mine) {
-      const now = at(), f = now.filters, { cells, likely = [] } = await source.cells({ folder: now.folder });
+      const now = at(), f = now.filters, { cells, likely = [], forms = [] } = await source.cells({ folder: now.folder });
       if (mine !== turn) return;
       const groups = [...new Set([...likely.map((c) => c[0]), f.category].filter(Boolean))].sort();
+      const formName = (FORM_KINDS.find(([k]) => k === f.form) || ["", ""])[1];
       const change = (o) => go({ ...now, filters: { ...f, ...o } }, true);
       const pick = (label, name, list) => {
         const s = el("select", { name, onchange: () => { lastPicked = name; change({ [name]: name === "severity" && s.value !== "" ? Number(s.value) : s.value }); } }, el("option", { value: "" }, "Any"), ...list.map(([v, t]) => el("option", { value: v }, t)));
@@ -1487,15 +1442,16 @@ window.Explorer = (() => {
       const place = el("tbody"), where = here.folder.path ? here.folder.name : "all files", total = el("span", { role: "status" });
       // A group's files are counted with its likelihood. The cells do not carry the group.
       const known = f.q || f.evidence || f.filetype || f.direct ? null
+        : f.form ? (f.category && f.severity === "" && !f.rule && !f.year ? (forms.find((c) => c[0] === f.form && c[2] === f.category) || [0, 0, 0, 0, 0])[4] : null)
         : f.category ? (f.severity === "" && !f.rule && !f.year ? (likely.find((c) => c[0] === f.category) || [0, 0, 0])[2] : null)
         : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
-      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
+      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
       main.replaceChildren(
         el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
         el("p", { className: "small" }, f.direct ? "Directly in " : "In ", el("b", {}, where), f.direct ? ". " : " and everything below. ",
           now.folder ? el("button", { type: "button", className: "link", onclick: () => go({ ...now, folder: 0, filters: { ...f, direct: false } }) }, "Look in all files") : ""),
         el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Group", "category", groups.map((x) => [x, x])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
-          pick("File type", "filetype", FILE_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]])),
+          pick("File type", "filetype", FILE_KINDS), pick("Likely contents", "form", FORM_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]])),
         el("table", { className: "files found" }, el("thead", {}, el("tr", {}, ...headings())), place));
       main.querySelector(`select[name="${lastPicked}"]`)?.focus();
       lastPicked = "";
@@ -1750,7 +1706,7 @@ window.Explorer = (() => {
     function fileDetails(f) {
       const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [];
       details.replaceChildren(el("div", { className: "big-art" }, V.fileArt(f.name, f.severity)), el("h2", {}, f.name), pill(f.severity),
-        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)), ...line("Likely contents", V.contents(f.name, f.size, f.category)),
+        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)), ...line("Likely contents", f.contents),
           ...line("Last changed", day(f.modified)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
         at().place === "find" ? el("button", { type: "button", onclick: () => openFolder(f.folder_seq) }, "Go to its folder") : "",
         el("p", { className: "small" }, "Judged from the names, type and size only. The file has not been opened."));
@@ -1771,7 +1727,7 @@ window.Explorer = (() => {
         source.review ? reviewForm(f) : f.review ? decided(f.review) : "");
       if (f.state === "off" || !total) return;
       guard(async () => {
-        const { cells, likely = [] } = await source.cells({ folder: f.seq });
+        const { cells, likely = [], forms = [] } = await source.cells({ folder: f.seq });
         const found = new Map();
         for (const c of cells) if (c[2] && c[1] > 0) { const t = found.get(c[2] + c[1]) || { rule: c[2], severity: c[1], files: 0 }; t.files += c[3]; found.set(c[2] + c[1], t); }
         const top = [...found.values()].sort((a, b) => b.severity - a.severity || b.files - a.files).slice(0, 6), most = Math.max(...top.map((t) => t.files));
@@ -1781,15 +1737,24 @@ window.Explorer = (() => {
           fill.style.width = Math.max(1, t.files / most * 100) + "%";
           return el("li", {}, el("button", { type: "button", onclick: () => pick({ rule: t.rule, severity: t.severity }) }, el("span", {}, t.rule), el("b", {}, num(t.files)), el("span", { className: "track" }, fill)));
         })));
-        if (!likely.length) return;
         // [category, likelihood, files, rules]: an estimate, so it is worded as one.
-        types.append(el("h3", {}, "How likely each type is here"), el("ul", { className: "top-types likely" }, ...likely.slice(0, 6).map(([category, percent, files, rules]) => {
+        if (likely.length) types.append(el("h3", {}, "How likely each type is here"), el("ul", { className: "top-types likely" }, ...likely.slice(0, 6).map(([category, percent, files, rules]) => {
           const fill = el("i", { className: "fill" });
           fill.style.width = Math.max(1, percent) + "%";
           const row = el("button", { type: "button", onclick: () => pick({ category }) }, el("span", {}, category), el("b", {}, percent + "%"), el("span", { className: "track" }, fill));
           V.tip(row, category, percent + "% likely", plural(files, "file") + " matched by " + plural(rules, "rule"), "Click to see " + (files === 1 ? "it" : "them"));
           return el("li", {}, row);
         })), el("p", { className: "small" }, "An estimate from names. Each file counts once, under its main type. More files and more rules raise it. Click a row to see its files."));
+        if (!forms.length) return;
+        // [form, its name, category, the two in words, files, bytes, highest severity]: a guess from type and size.
+        const shown = forms.slice(0, 6), mostFiles = Math.max(...shown.map((c) => c[4]));
+        types.append(el("h3", {}, "What is likely inside"), el("ul", { className: "top-types inside" }, ...shown.map(([form, , category, words, files, bytes, severity]) => {
+          const fill = el("i", { className: "fill " + V.colour(severity) });
+          fill.style.width = Math.max(1, files / mostFiles * 100) + "%";
+          const row = el("button", { type: "button", onclick: () => pick({ form, category }) }, el("span", {}, words), el("b", {}, num(files)), el("span", { className: "track" }, fill));
+          V.tip(row, words, plural(files, "file") + ", " + size(bytes), "Click to see " + (files === 1 ? "it" : "them"));
+          return el("li", {}, row);
+        })), el("p", { className: "small" }, "A guess from the type and size of each file whose name matched. No file has been opened." + (forms.length > shown.length ? " The first " + shown.length + " groups are shown, most sensitive first." : "") + " Click a row to see its files."));
       })();
     }
     // An offline copy shows the decision that was made. It cannot be changed there.
@@ -1862,6 +1827,7 @@ window.Explorer = (() => {
 window.JEB_RULES = {
 "regex": {"apostrophe": ["['\\u2019]", "gu"], "lettersThenDigit": ["([\\p{L}\\p{Nl}\\p{No}]{3,})(?=\\p{Nd})", "gu"], "digitThenLetters": ["(\\p{Nd})(?=[\\p{L}\\p{Nl}\\p{No}]{3,})", "gu"], "codeThenYear": ["(?<![\\p{L}\\p{N}])([A-Za-z]{2})(?=(?:19|20)\\p{Nd}\\p{Nd}(?!\\p{Nd}))", "gu"], "camel": ["([a-z])(?=[A-Z])", "gu"], "word": ["[\\p{L}\\p{N}]+", "gu"], "nameWord": ["[\\p{L}\\p{Nl}\\p{No}](?:[\\p{L}\\p{Nl}\\p{No}]|['\\u2019-](?=[\\p{L}\\p{Nl}\\p{No}]))*", "gu"], "vrm": ["(?<![A-Za-z0-9])[A-HJ-PR-Y][A-HJ-PR-Y][0-9]{2} ?(?!YTD|VAT|INV|REC|PAY|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-HJ-PR-Z]{3}(?![A-Za-z0-9])", "u"], "nino": ["(?<![A-Za-z0-9])[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z] ?\\p{Nd}{2} ?\\p{Nd}{2} ?\\p{Nd}{2} ?[A-D](?![A-Za-z0-9])", "iu"], "email": ["[\\p{L}\\p{N}_.+\\-]+@[\\p{L}\\p{N}_\\-]+\\.[\\p{L}\\p{N}_.]+", "u"], "ssn": ["(?<![A-Za-z0-9-])(?!000|666|9[0-9][0-9])[0-9]{3}-(?!00)[0-9]{2}-(?!0000)[0-9]{4}(?![A-Za-z0-9-])", "u"], "pan": ["(?<![A-Za-z0-9])[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z](?![A-Za-z0-9])", "u"], "cpf": ["(?<![A-Za-z0-9.])[0-9]{3}[.][0-9]{3}[.][0-9]{3}-[0-9]{2}(?![A-Za-z0-9])", "u"], "nie": ["(?<![A-Za-z0-9])[XYZ][0-9]{7}[A-HJ-NP-TV-Z](?![A-Za-z0-9])", "iu"], "codiceFiscale": ["(?<![A-Za-z0-9])[A-Z]{6}[0-9]{2}[A-EHLMPRST][0-9]{2}[A-Z][0-9]{3}[A-Z](?![A-Za-z0-9])", "iu"], "svNummer": ["(?<![A-Za-z0-9])[0-9]{2}(?:0[1-9]|[12][0-9]|3[01])(?:0[1-9]|1[0-2])[0-9]{2}[A-Z][0-9]{3}(?![A-Za-z0-9])", "u"], "dirHeader": ["^\\s*(?:Directory of|Verzeichnis von|R\\u00e9pertoire de)\\s+(.+?)\\s*$", "u"], "dirRow": ["^(\\p{Nd}{1,4}[/.\\-]\\p{Nd}{1,2}[/.\\-]\\p{Nd}{1,4})\\s+(\\p{Nd}{1,2}:\\p{Nd}{2}(?:\\s?[AaPp][Mm])?)\\s+(<[A-Z]+>|\\p{Nd}[\\p{Nd},.\\u00a0\\u202f]*)\\s+(.+?)\\s*$", "u"]},
 "fileKinds": {"documents": ["doc", "docm", "docx", "dot", "dotx", "htm", "html", "key", "mht", "odp", "odt", "one", "pages", "pdf", "ppt", "pptx", "prn", "pub", "rtf", "txt", "vsd", "vsdx", "wpd", "xps"], "spreadsheets": ["csv", "numbers", "ods", "tsv", "xls", "xlsb", "xlsm", "xlsx", "xlt", "xltx"], "email": ["eml", "ics", "mbox", "msg", "oft", "ost", "pst", "vcf"], "images": ["bmp", "gif", "heic", "ico", "jpeg", "jpg", "png", "raw", "svg", "tif", "tiff", "webp"], "archives": ["7z", "bz2", "gz", "rar", "tar", "zip"], "databases": ["accdb", "bak", "db", "dbf", "dta", "mdb", "mdf", "qbw", "sql", "sqlite"], "media": ["aac", "amr", "avi", "flv", "m4a", "mkv", "mov", "mp3", "mp4", "wav", "wma", "wmv"]},
+"contents": {"forms": {"picture": ["Photos and scans", "showing"], "scanned": ["Documents with scans or pictures", "showing"], "text": ["Text documents", "about"], "rows": ["Large sheets", "about"], "sheet": ["Small sheets", "about"], "slides": ["Slides", "about"], "email": ["Single emails", "about"], "mailbox": ["Mailboxes", "holding"], "bundle": ["Zip bundles", "holding"], "database": ["Databases and backups", "holding"], "sound": ["Sound recordings", "about"], "video": ["Videos", "showing"], "contacts": ["Contact lists", "matched as"], "icon": ["Icons and thumbnails", "matched as"]}, "bands": [[["jpg", "jpeg", "png", "heic", "tif", "tiff", "bmp", "gif", "webp", "raw"], [[30000, "icon", "A small picture such as an icon, logo or thumbnail. Too small for a readable scan", ""], [300000, "picture", "A picture, screenshot or small scan", "showing"], [null, "picture", "A photo or scan", "showing"]]], [["pdf"], [[150000, "text", "A few pages of text", "about"], [1000000, "text", "Several pages of text, or one or two scanned pages", "about"], [20000000, "scanned", "Scanned pages, or a document with pictures", "showing"], [null, "scanned", "A long scanned document, or one with many pictures", "showing"]]], [["docx", "docm", "dotx", "odt", "pages"], [[100000, "text", "Text with no pictures, or only very small ones", "about"], [1000000, "text", "Text with a few small pictures, such as a logo", "about"], [null, "scanned", "A document with pictures or scans pasted in", "showing"]]], [["doc", "dot", "rtf", "wpd"], [[500000, "text", "Text with no pictures, or only small ones", "about"], [3000000, "text", "Text, perhaps with a few pictures", "about"], [null, "scanned", "A document with pictures or scans pasted in", "showing"]]], [["txt"], [[1000000, "text", "Plain text", "about"], [null, "text", "A lot of plain text, such as a log or an export", "about"]]], [["xlsx", "xlsm", "xlsb", "ods", "numbers"], [[50000, "sheet", "A small sheet: a few hundred rows at most, or a template", "about"], [1000000, "rows", "Thousands of rows", "about"], [10000000, "rows", "Tens of thousands of rows, or pictures pasted in", "about"], [null, "rows", "A very large sheet: hundreds of thousands of rows, or many pictures pasted in", "about"]]], [["xls", "xlt"], [[150000, "sheet", "A small sheet: a few hundred rows at most, or a template", "about"], [3000000, "rows", "Thousands of rows", "about"], [30000000, "rows", "Tens of thousands of rows, or pictures pasted in", "about"], [null, "rows", "A very large sheet: hundreds of thousands of rows, or many pictures pasted in", "about"]]], [["csv", "tsv"], [[20000, "sheet", "Up to a few hundred rows", "about"], [2000000, "rows", "Thousands of rows", "about"], [100000000, "rows", "Tens or hundreds of thousands of rows", "about"], [null, "rows", "Millions of rows", "about"]]], [["ppt", "pptx", "pps", "ppsx", "odp", "key"], [[20000000, "slides", "Slides, usually with pictures", "about"], [null, "slides", "Slides with many pictures or video", "about"]]], [["msg", "eml"], [[150000, "email", "One email, with no attachment or a small one", "about"], [null, "email", "One email with attachments", "about"]]], [["pst", "ost", "mbox"], [[1000000000, "mailbox", "A mailbox: many emails and their attachments", "holding"], [null, "mailbox", "A large mailbox: likely thousands of emails and their attachments", "holding"]]], [["vcf"], [[3000, "contacts", "One contact", ""], [null, "contacts", "A list of contacts", ""]]], [["zip", "rar", "7z", "tar", "gz", "bz2"], [[null, "bundle", "A bundle of other files. What is inside it is not in this listing", "holding"]]], [["mdb", "accdb", "db", "sqlite", "dbf", "mdf", "bak", "sql", "dta", "qbw"], [[1000000, "database", "A small database or backup", "holding"], [100000000, "database", "A database or backup with many records", "holding"], [null, "database", "A large database or backup, likely many thousands of records", "holding"]]], [["mp3", "m4a", "aac", "wma", "wav", "amr"], [[1000000, "sound", "A short sound clip", "about"], [null, "sound", "A sound recording, such as a call, a meeting or a voice note", "about"]]], [["mp4", "avi", "mov", "wmv", "flv", "mkv"], [[10000000, "video", "A short video clip", "showing"], [null, "video", "A video recording", "showing"]]]], "subjects": {"Government ID": "ID documents", "Personal identifiers": "personal details", "Contact information": "contact details", "Tax & payroll": "pay or tax details", "Financial accounts": "bank or card details", "Health data": "health details", "Employment records": "staff records", "Sensitive personnel": "sensitive staff matters", "Education records": "education records", "Customer records": "customer details", "Credentials & secrets": "passwords or keys", "IT security": "IT security details", "Legal agreements": "agreements", "Business records": "business records", "Named people": "a named person\u2019s details", "Vehicle records": "vehicle details"}},
 "severities": {"3": "High", "2": "Medium", "1": "Low", "0": "No match", "-1": "System or program file"},
 "statuses": {"0": "Not identified as copied", "1": "Copied", "2": "Probably copied", "3": "Not reached"},
 "statusWords": {"": 0, "none": 0, "unknown": 0, "notidentifiedascopied": 0, "copied": 1, "taken": 1, "exfiltrated": 1, "probablycopied": 2, "probablytaken": 2, "likelycopied": 2, "likelytaken": 2, "notreached": 3, "nottaken": 3, "notcopied": 3},
@@ -1942,7 +1908,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // ---------------------------------------------------------------- rules
 
-  let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, maxWords = 1;
+  let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, bandsOf, maxWords = 1;
 
   function setRules(rules) {
     R = rules;
@@ -1954,6 +1920,8 @@ window.JEB_WORKER = function jebWorker() {
     notSurnames = new Set(R.notSurnames);
     kindOf = new Map();
     for (const [kind, list] of Object.entries(R.fileKinds)) for (const ext of list) kindOf.set(ext, kind);
+    bandsOf = new Map();
+    for (const [list, bands] of R.contents.bands) for (const ext of list) bandsOf.set(ext, bands);
     index = new Map();
     R.patterns.forEach((pattern, i) => {
       for (const keyword of pattern.keywords) {
@@ -3135,6 +3103,26 @@ window.JEB_WORKER = function jebWorker() {
     return { node: part(folder, 0), types: [...types.values()].sort((a, b) => b[2] - a[2]) };
   }
 
+  // backend/contents.py: a guess at what a file holds, from its type and size.
+  // band gives [form, sentence, joining word], or null with nothing to go on.
+  function band(name, size) {
+    const bands = bandsOf.get(splitExt(name)[1]);
+    if (!bands || !(size > 0)) return null;
+    for (const [below, form, text, join] of bands) if (below === null || size < below) return [form, text, join];
+    return null;
+  }
+  const subject = (category) => Object.hasOwn(R.contents.subjects, category) ? R.contents.subjects[category] : category ? `\u201c${category}\u201d` : "";
+  function guess(name, size, category) {
+    const found = band(name, size);
+    if (!found) return "";
+    const about = found[2] ? subject(category) : "";
+    return found[1] + "." + (about ? ` Possibly ${found[2]} ${about}.` : "");
+  }
+  function phrase(form, category) {
+    const [name, join] = R.contents.forms[form], about = subject(category);
+    return about ? `${name} ${join} ${about}` : name;
+  }
+
   // pii.likelihood and listings._likely: how likely each category of record is
   // to be there, from each matched rule's score and its number of files.
   // Returns [category, likelihood 0-100, files, rules], likeliest first.
@@ -3154,11 +3142,22 @@ window.JEB_WORKER = function jebWorker() {
 
   function cells({ folder }) {
     if (L.cells.has(folder)) return L.cells.get(folder);
-    const found = new Map(), perRule = new Map();
+    const found = new Map(), perRule = new Map(), forms = new Map();
     for (let at = L.start[folder]; at < L.start[L.end[folder] + 1]; at++) {
       const i = L.sorted[at];
       if (!L.on[L.folder.a[i]]) continue;
-      if (L.rule.a[i]) perRule.set(L.rule.a[i], (perRule.get(L.rule.a[i]) || 0) + 1);
+      if (L.rule.a[i]) {
+        perRule.set(L.rule.a[i], (perRule.get(L.rule.a[i]) || 0) + 1);
+        // What the matched files likely hold: [form, category, files, bytes, highest severity].
+        const category = ruleInfo(L.rule.a[i]).category, form = category && band(L.names.get(i), L.size.a[i]);
+        if (form) {
+          const key = form[0] + "\n" + category, both = forms.get(key) || [form[0], category, 0, 0, L.severity.a[i]];
+          both[2]++;
+          both[3] += L.size.a[i];
+          if (L.severity.a[i] > both[4]) both[4] = L.severity.a[i];
+          forms.set(key, both);
+        }
+      }
       const key = (L.year.a[i] * 8 + L.severity.a[i] + 1) * 65536 + L.rule.a[i];
       let row = found.get(key);
       if (!row) found.set(key, row = [L.year.a[i] ? String(L.year.a[i]) : "", L.severity.a[i], L.rule.a[i] ? ruleInfo(L.rule.a[i]).label : "", 0, 0, 0]);
@@ -3166,7 +3165,11 @@ window.JEB_WORKER = function jebWorker() {
       row[4] += L.size.a[i];
       if (L.evidence.a[i] === 2) row[5]++;
     }
-    const out = { cells: [...found.values()], likely: likely(perRule) };
+    // Most sensitive first, then the most files, then the order of the forms in backend/contents.py.
+    const place = Object.keys(R.contents.forms);
+    const order = (a, b) => b[4] - a[4] || b[2] - a[2] || place.indexOf(a[0]) - place.indexOf(b[0]) || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
+    const out = { cells: [...found.values()], likely: likely(perRule),
+      forms: [...forms.values()].sort(order).map(([form, category, files, bytes, severity]) => [form, R.contents.forms[form][0], category, phrase(form, category), files, bytes, severity]) };
     if (L.cells.size > 60) L.cells.clear();
     L.cells.set(folder, out);
     return out;
@@ -3189,7 +3192,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // Positions in L.sorted that pass the filters. Kept for paging.
   function matches(f) {
-    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc]);
+    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc]);
     if (L.cache && L.cache.key === key) return L.cache.found;
     const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
     const q = f.q.toLowerCase();
@@ -3202,6 +3205,7 @@ window.JEB_WORKER = function jebWorker() {
       if (f.severity !== "" && L.severity.a[i] !== Number(f.severity)) continue;
       if (f.rule && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).label === f.rule)) continue;
       if (f.category && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).category === f.category)) continue;
+      if (f.form && (band(L.names.get(i), L.size.a[i]) || [""])[0] !== f.form) continue;
       if (f.year === "none" ? L.year.a[i] >= 1980 && L.year.a[i] <= last : f.year && L.year.a[i] !== Number(f.year)) continue;
       if (f.evidence === "name" && L.evidence.a[i] !== 1 && L.evidence.a[i] !== 3) continue;
       if (f.evidence === "folder" && L.evidence.a[i] !== 2) continue;
@@ -3230,6 +3234,7 @@ window.JEB_WORKER = function jebWorker() {
     const info = c.rule ? ruleInfo(c.rule) : null;
     return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i), status: R.statuses[L.status.a[i]],
       severity: c.severity, rule: info ? info.label : "", category: info ? info.category : "",
+      contents: guess(name, L.size.a[i], info ? info.category : ""),
       evidence: EVIDENCE[c.evidence], term: c.term, also: c.also };
   }
 

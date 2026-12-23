@@ -63,7 +63,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // ---------------------------------------------------------------- rules
 
-  let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, maxWords = 1;
+  let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, bandsOf, maxWords = 1;
 
   function setRules(rules) {
     R = rules;
@@ -75,6 +75,8 @@ window.JEB_WORKER = function jebWorker() {
     notSurnames = new Set(R.notSurnames);
     kindOf = new Map();
     for (const [kind, list] of Object.entries(R.fileKinds)) for (const ext of list) kindOf.set(ext, kind);
+    bandsOf = new Map();
+    for (const [list, bands] of R.contents.bands) for (const ext of list) bandsOf.set(ext, bands);
     index = new Map();
     R.patterns.forEach((pattern, i) => {
       for (const keyword of pattern.keywords) {
@@ -1256,6 +1258,26 @@ window.JEB_WORKER = function jebWorker() {
     return { node: part(folder, 0), types: [...types.values()].sort((a, b) => b[2] - a[2]) };
   }
 
+  // backend/contents.py: a guess at what a file holds, from its type and size.
+  // band gives [form, sentence, joining word], or null with nothing to go on.
+  function band(name, size) {
+    const bands = bandsOf.get(splitExt(name)[1]);
+    if (!bands || !(size > 0)) return null;
+    for (const [below, form, text, join] of bands) if (below === null || size < below) return [form, text, join];
+    return null;
+  }
+  const subject = (category) => Object.hasOwn(R.contents.subjects, category) ? R.contents.subjects[category] : category ? `\u201c${category}\u201d` : "";
+  function guess(name, size, category) {
+    const found = band(name, size);
+    if (!found) return "";
+    const about = found[2] ? subject(category) : "";
+    return found[1] + "." + (about ? ` Possibly ${found[2]} ${about}.` : "");
+  }
+  function phrase(form, category) {
+    const [name, join] = R.contents.forms[form], about = subject(category);
+    return about ? `${name} ${join} ${about}` : name;
+  }
+
   // pii.likelihood and listings._likely: how likely each category of record is
   // to be there, from each matched rule's score and its number of files.
   // Returns [category, likelihood 0-100, files, rules], likeliest first.
@@ -1275,11 +1297,22 @@ window.JEB_WORKER = function jebWorker() {
 
   function cells({ folder }) {
     if (L.cells.has(folder)) return L.cells.get(folder);
-    const found = new Map(), perRule = new Map();
+    const found = new Map(), perRule = new Map(), forms = new Map();
     for (let at = L.start[folder]; at < L.start[L.end[folder] + 1]; at++) {
       const i = L.sorted[at];
       if (!L.on[L.folder.a[i]]) continue;
-      if (L.rule.a[i]) perRule.set(L.rule.a[i], (perRule.get(L.rule.a[i]) || 0) + 1);
+      if (L.rule.a[i]) {
+        perRule.set(L.rule.a[i], (perRule.get(L.rule.a[i]) || 0) + 1);
+        // What the matched files likely hold: [form, category, files, bytes, highest severity].
+        const category = ruleInfo(L.rule.a[i]).category, form = category && band(L.names.get(i), L.size.a[i]);
+        if (form) {
+          const key = form[0] + "\n" + category, both = forms.get(key) || [form[0], category, 0, 0, L.severity.a[i]];
+          both[2]++;
+          both[3] += L.size.a[i];
+          if (L.severity.a[i] > both[4]) both[4] = L.severity.a[i];
+          forms.set(key, both);
+        }
+      }
       const key = (L.year.a[i] * 8 + L.severity.a[i] + 1) * 65536 + L.rule.a[i];
       let row = found.get(key);
       if (!row) found.set(key, row = [L.year.a[i] ? String(L.year.a[i]) : "", L.severity.a[i], L.rule.a[i] ? ruleInfo(L.rule.a[i]).label : "", 0, 0, 0]);
@@ -1287,7 +1320,11 @@ window.JEB_WORKER = function jebWorker() {
       row[4] += L.size.a[i];
       if (L.evidence.a[i] === 2) row[5]++;
     }
-    const out = { cells: [...found.values()], likely: likely(perRule) };
+    // Most sensitive first, then the most files, then the order of the forms in backend/contents.py.
+    const place = Object.keys(R.contents.forms);
+    const order = (a, b) => b[4] - a[4] || b[2] - a[2] || place.indexOf(a[0]) - place.indexOf(b[0]) || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
+    const out = { cells: [...found.values()], likely: likely(perRule),
+      forms: [...forms.values()].sort(order).map(([form, category, files, bytes, severity]) => [form, R.contents.forms[form][0], category, phrase(form, category), files, bytes, severity]) };
     if (L.cells.size > 60) L.cells.clear();
     L.cells.set(folder, out);
     return out;
@@ -1310,7 +1347,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // Positions in L.sorted that pass the filters. Kept for paging.
   function matches(f) {
-    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc]);
+    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc]);
     if (L.cache && L.cache.key === key) return L.cache.found;
     const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
     const q = f.q.toLowerCase();
@@ -1323,6 +1360,7 @@ window.JEB_WORKER = function jebWorker() {
       if (f.severity !== "" && L.severity.a[i] !== Number(f.severity)) continue;
       if (f.rule && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).label === f.rule)) continue;
       if (f.category && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).category === f.category)) continue;
+      if (f.form && (band(L.names.get(i), L.size.a[i]) || [""])[0] !== f.form) continue;
       if (f.year === "none" ? L.year.a[i] >= 1980 && L.year.a[i] <= last : f.year && L.year.a[i] !== Number(f.year)) continue;
       if (f.evidence === "name" && L.evidence.a[i] !== 1 && L.evidence.a[i] !== 3) continue;
       if (f.evidence === "folder" && L.evidence.a[i] !== 2) continue;
@@ -1351,6 +1389,7 @@ window.JEB_WORKER = function jebWorker() {
     const info = c.rule ? ruleInfo(c.rule) : null;
     return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i), status: R.statuses[L.status.a[i]],
       severity: c.severity, rule: info ? info.label : "", category: info ? info.category : "",
+      contents: guess(name, L.size.a[i], info ? info.category : ""),
       evidence: EVIDENCE[c.evidence], term: c.term, also: c.also };
   }
 

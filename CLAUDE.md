@@ -194,12 +194,19 @@ Frontend (`frontend/src/`):
   `<!--` (the build stops if one does), and results must only go in as base64.
 - The file browser's "File type" filter uses the groups in `pii.FILE_KINDS`.
   The labels are repeated in `web/explorer.js`.
-- A file's "Likely contents" line is `Visuals.contents` in `web/visuals.js`: a
-  guess from the extension, the size and the rule's category. It is display
-  only, so matching, levels and the offline copy's format do not know about it.
-  The size bands are in the `INSIDE` table and each built-in category, of a
-  rule or a detector, needs plain words in `SUBJECTS` (tested in `tests/test_contents.py`, which runs the
-  function with Node and is skipped where Node is missing).
+- "Likely contents" is a guess from a file's extension, its size and its rule's
+  category, in `backend/contents.py`: `BANDS` holds the size bands, `FORMS` the
+  kinds of contents, and each built-in category, of a rule or a detector, needs
+  plain words in `SUBJECTS` (tested in `tests/test_contents.py`). It is worked
+  out when asked for and never stored, so there is no column, no migration and
+  nothing in an offline copy's lines; matching and levels do not know about it.
+  `listings.files` adds it to each file as `contents`, `listings.cells` adds a
+  folder's roll-up as `forms` (matched, ticked files only, most sensitive
+  first) and `_file_filter` takes a `form`. The build puts the same tables in
+  `docs/patterns.js` as `contents`, and `band`, `guess`, `cells` and `matches`
+  in `docs/worker.js` mirror the Python, so change both. A roll-up row must
+  list exactly the files it counted. `contents.form_sql` is the size bands as
+  SQL and is tested against `contents.band`.
 - A folder path in a list is a `pathLine` in `web/explorer.js`: the whole path on
   up to two lines, with folders taken out of the middle only when it does not
   fit. `fitPaths` works it out from the width, so call it after adding rows.

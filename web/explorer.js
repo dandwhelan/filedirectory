@@ -15,7 +15,7 @@ window.Explorer = (() => {
   const DECISIONS = { personal_data: "Personal data likely", no_personal_data: "No personal data expected", needs_content_check: "Needs a content check" };
   const MATCHED = { name: "file name", folder: "folder name only", both: "file and folder name" };
   const PAGE = 200, BRANCH = 250;
-  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", year: "", evidence: "", filetype: "", direct: false };
+  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", form: "", year: "", evidence: "", filetype: "", direct: false };
   // The five labels, in the words of the written guide.
   const LABELS = [
     [3, "The name matches a rule for the most sensitive records, such as payroll, health, identity documents or passwords."],
@@ -24,6 +24,8 @@ window.Explorer = (() => {
     [0, "A document, spreadsheet or similar file with nothing in its name, or its folders, that points to personal data. It could still hold some."],
     [-1, "A program or system file. These do not hold personal records."],
   ];
+  // The kinds of contents are contents.FORMS: the server and the worker hold the size bands.
+  const FORM_KINDS = [["picture", "Photos and scans"], ["scanned", "Documents with scans or pictures"], ["text", "Text documents"], ["rows", "Large sheets"], ["sheet", "Small sheets"], ["slides", "Slides"], ["email", "Single emails"], ["mailbox", "Mailboxes"], ["bundle", "Zip bundles"], ["database", "Databases and backups"], ["sound", "Sound recordings"], ["video", "Videos"], ["contacts", "Contact lists"], ["icon", "Icons and thumbnails"]];
   // The groups are pii.FILE_KINDS: the server and the worker hold the extensions.
   const FILE_KINDS = [["documents", "Documents and slides"], ["spreadsheets", "Spreadsheets"], ["email", "Email and contacts"],
     ["images", "Pictures and scans"], ["archives", "Zip and archives"], ["databases", "Databases and backups"],
@@ -508,9 +510,10 @@ window.Explorer = (() => {
 
     // Files from this folder and below, with filters.
     async function results(mine) {
-      const now = at(), f = now.filters, { cells, likely = [] } = await source.cells({ folder: now.folder });
+      const now = at(), f = now.filters, { cells, likely = [], forms = [] } = await source.cells({ folder: now.folder });
       if (mine !== turn) return;
       const groups = [...new Set([...likely.map((c) => c[0]), f.category].filter(Boolean))].sort();
+      const formName = (FORM_KINDS.find(([k]) => k === f.form) || ["", ""])[1];
       const change = (o) => go({ ...now, filters: { ...f, ...o } }, true);
       const pick = (label, name, list) => {
         const s = el("select", { name, onchange: () => { lastPicked = name; change({ [name]: name === "severity" && s.value !== "" ? Number(s.value) : s.value }); } }, el("option", { value: "" }, "Any"), ...list.map(([v, t]) => el("option", { value: v }, t)));
@@ -521,15 +524,16 @@ window.Explorer = (() => {
       const place = el("tbody"), where = here.folder.path ? here.folder.name : "all files", total = el("span", { role: "status" });
       // A group's files are counted with its likelihood. The cells do not carry the group.
       const known = f.q || f.evidence || f.filetype || f.direct ? null
+        : f.form ? (f.category && f.severity === "" && !f.rule && !f.year ? (forms.find((c) => c[0] === f.form && c[2] === f.category) || [0, 0, 0, 0, 0])[4] : null)
         : f.category ? (f.severity === "" && !f.rule && !f.year ? (likely.find((c) => c[0] === f.category) || [0, 0, 0])[2] : null)
         : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
-      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
+      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
       main.replaceChildren(
         el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
         el("p", { className: "small" }, f.direct ? "Directly in " : "In ", el("b", {}, where), f.direct ? ". " : " and everything below. ",
           now.folder ? el("button", { type: "button", className: "link", onclick: () => go({ ...now, folder: 0, filters: { ...f, direct: false } }) }, "Look in all files") : ""),
         el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Group", "category", groups.map((x) => [x, x])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
-          pick("File type", "filetype", FILE_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]])),
+          pick("File type", "filetype", FILE_KINDS), pick("Likely contents", "form", FORM_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]])),
         el("table", { className: "files found" }, el("thead", {}, el("tr", {}, ...headings())), place));
       main.querySelector(`select[name="${lastPicked}"]`)?.focus();
       lastPicked = "";
@@ -784,7 +788,7 @@ window.Explorer = (() => {
     function fileDetails(f) {
       const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [];
       details.replaceChildren(el("div", { className: "big-art" }, V.fileArt(f.name, f.severity)), el("h2", {}, f.name), pill(f.severity),
-        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)), ...line("Likely contents", V.contents(f.name, f.size, f.category)),
+        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)), ...line("Likely contents", f.contents),
           ...line("Last changed", day(f.modified)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
         at().place === "find" ? el("button", { type: "button", onclick: () => openFolder(f.folder_seq) }, "Go to its folder") : "",
         el("p", { className: "small" }, "Judged from the names, type and size only. The file has not been opened."));
@@ -805,7 +809,7 @@ window.Explorer = (() => {
         source.review ? reviewForm(f) : f.review ? decided(f.review) : "");
       if (f.state === "off" || !total) return;
       guard(async () => {
-        const { cells, likely = [] } = await source.cells({ folder: f.seq });
+        const { cells, likely = [], forms = [] } = await source.cells({ folder: f.seq });
         const found = new Map();
         for (const c of cells) if (c[2] && c[1] > 0) { const t = found.get(c[2] + c[1]) || { rule: c[2], severity: c[1], files: 0 }; t.files += c[3]; found.set(c[2] + c[1], t); }
         const top = [...found.values()].sort((a, b) => b.severity - a.severity || b.files - a.files).slice(0, 6), most = Math.max(...top.map((t) => t.files));
@@ -815,15 +819,24 @@ window.Explorer = (() => {
           fill.style.width = Math.max(1, t.files / most * 100) + "%";
           return el("li", {}, el("button", { type: "button", onclick: () => pick({ rule: t.rule, severity: t.severity }) }, el("span", {}, t.rule), el("b", {}, num(t.files)), el("span", { className: "track" }, fill)));
         })));
-        if (!likely.length) return;
         // [category, likelihood, files, rules]: an estimate, so it is worded as one.
-        types.append(el("h3", {}, "How likely each type is here"), el("ul", { className: "top-types likely" }, ...likely.slice(0, 6).map(([category, percent, files, rules]) => {
+        if (likely.length) types.append(el("h3", {}, "How likely each type is here"), el("ul", { className: "top-types likely" }, ...likely.slice(0, 6).map(([category, percent, files, rules]) => {
           const fill = el("i", { className: "fill" });
           fill.style.width = Math.max(1, percent) + "%";
           const row = el("button", { type: "button", onclick: () => pick({ category }) }, el("span", {}, category), el("b", {}, percent + "%"), el("span", { className: "track" }, fill));
           V.tip(row, category, percent + "% likely", plural(files, "file") + " matched by " + plural(rules, "rule"), "Click to see " + (files === 1 ? "it" : "them"));
           return el("li", {}, row);
         })), el("p", { className: "small" }, "An estimate from names. Each file counts once, under its main type. More files and more rules raise it. Click a row to see its files."));
+        if (!forms.length) return;
+        // [form, its name, category, the two in words, files, bytes, highest severity]: a guess from type and size.
+        const shown = forms.slice(0, 6), mostFiles = Math.max(...shown.map((c) => c[4]));
+        types.append(el("h3", {}, "What is likely inside"), el("ul", { className: "top-types inside" }, ...shown.map(([form, , category, words, files, bytes, severity]) => {
+          const fill = el("i", { className: "fill " + V.colour(severity) });
+          fill.style.width = Math.max(1, files / mostFiles * 100) + "%";
+          const row = el("button", { type: "button", onclick: () => pick({ form, category }) }, el("span", {}, words), el("b", {}, num(files)), el("span", { className: "track" }, fill));
+          V.tip(row, words, plural(files, "file") + ", " + size(bytes), "Click to see " + (files === 1 ? "it" : "them"));
+          return el("li", {}, row);
+        })), el("p", { className: "small" }, "A guess from the type and size of each file whose name matched. No file has been opened." + (forms.length > shown.length ? " The first " + shown.length + " groups are shown, most sensitive first." : "") + " Click a row to see its files."));
       })();
     }
     // An offline copy shows the decision that was made. It cannot be changed there.
