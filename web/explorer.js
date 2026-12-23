@@ -15,7 +15,18 @@ window.Explorer = (() => {
   const DECISIONS = { personal_data: "Personal data likely", no_personal_data: "No personal data expected", needs_content_check: "Needs a content check" };
   const MATCHED = { name: "file name", folder: "folder name only", both: "file and folder name" };
   const PAGE = 200, BRANCH = 250;
-  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", form: "", year: "", evidence: "", filetype: "", opened: "", direct: false };
+  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", form: "", year: "", evidence: "", filetype: "", opened: "", level: "", direct: false };
+  // How sure a match is: 0 to 6 points, as backend/confidence.py adds them up.
+  const MOST = 6, STRONG_FROM = 5, FAIR_FROM = 3, SURE = { 3: "Strong", 2: "Fair", 1: "Weak" };
+  const sureLevel = (points) => points >= STRONG_FROM ? 3 : points >= FAIR_FROM ? 2 : 1;
+  // The five answers behind the points, in words, by how many points each gave.
+  const WHY = [
+    ["The word is in a folder further up, not in the file\u2019s own name", "The word is in the name of the folder the file is in", "The word is in the file\u2019s own name"],
+    ["One short word, which can mean other things", "One word, or a person\u2019s name", "A phrase, a code such as P45, or a number plate", "An ID number or an email address"],
+    ["Not a type of file that records are usually kept in", "A document, spreadsheet, email or picture"],
+    ["Nothing else about the name agrees", "Something else agrees: a second rule, or the name and a folder"],
+    ["There are other words in the name too", "The name is nothing but that word"],
+  ];
   // How much an Investigate finding matters: artefacts.RULES gives each rule a weight.
   const WEIGHTS = { 3: "Look at first", 2: "Worth a look", 1: "Collect" };
   // The five labels, in the words of the written guide.
@@ -75,6 +86,41 @@ window.Explorer = (() => {
     }
     const options = el("div", { className: "options" });
     const banner = el("p", { className: "left-out", hidden: true }, el("span", {}, "Some folders are left out."), el("button", { type: "button", onclick: guard(async () => { await source.tickAll(true); await ticksChanged(); }) }, "Put them back"));
+    // The confidence bar: the fewest points a match needs to be counted. The
+    // columns are the ticked matches at each number of points, and the slider
+    // under them is the bar. A match under it counts as no match everywhere.
+    let sure = null;
+    const barRange = el("input", { type: "range", min: 0, max: MOST, step: 1, value: 0, ariaLabel: "Fewest points a match needs to be counted" });
+    const barCols = el("span", { className: "bar-cols", ariaHidden: "true" }), barSays = el("span", { className: "bar-says", role: "status" });
+    const barRest = el("button", { type: "button", className: "link", title: "List the matches the bar leaves out", onclick: () => find({ level: "under" }, 0) });
+    const barBox = el("div", { className: "bar-box", role: "group", ariaLabel: "Confidence bar", hidden: true },
+      el("b", {}, "Confidence"), el("span", { className: "bar-slide" }, barCols, barRange), barSays, barRest);
+    // ``to`` is where the slider is being dragged to, before it is let go.
+    function paintBar(to = sure.bar) {
+      const all = sum(sure.points), kept = sum(sure.points.slice(to)), most = Math.max(1, ...sure.points);
+      barBox.hidden = false;
+      barBox.classList.toggle("not-ready", !sure.ready);
+      barRange.disabled = !sure.ready;
+      barRange.value = to;
+      barCols.replaceChildren(...sure.points.map((n, points) => {
+        const col = el("i", { className: "s" + sureLevel(points) + (points < to ? " out" : "") });
+        col.style.height = (n ? Math.max(14, Math.sqrt(n / most) * 100) : 5) + "%";
+        return V.tip(col, `${points} of ${MOST} points`, SURE[sureLevel(points)] + " confidence", num(n) + (n === 1 ? " match" : " matches"), points < to ? "Left out" : "Counted");
+      }));
+      // The link keeps its room when it is not there, so the row does not jump as the bar moves.
+      barRest.classList.toggle("gone", !sure.ready || !sure.bar || to !== sure.bar || kept === all);
+      barRest.disabled = barRest.classList.contains("gone");
+      barRest.textContent = `${num(all - kept)} left out`;
+      barSays.textContent = !sure.ready ? sure.why : !to ? "Every match counts" : `${to}+ points \u00b7 ${num(kept)} of ${num(all)} count`;
+      barRange.ariaValueText = !sure.ready ? sure.why : !to ? "Every match counts" : `${num(kept)} of ${num(all)} matches count: those with ${to} of ${MOST} points or more`;
+      barRange.title = "Drag to the right to leave out the weakest matches";
+    }
+    const readBar = async () => { if (source.bar) { sure = await source.bar(); paintBar(); } };
+    barRange.oninput = () => paintBar(Number(barRange.value));
+    barRange.onchange = guard(async () => {
+      try { sure = await source.bar(Number(barRange.value)); } finally { paintBar(); }
+      await ticksChanged(true);
+    });
     const quick = el("ul", { className: "quick" });
     const tree = el("ul", { className: "tree" });
     const treeTools = el("div", { className: "tree-tools" },
@@ -123,7 +169,7 @@ window.Explorer = (() => {
     const app = el("div", { className: "explorer" },
       el("header", { className: "titlebar" }, ...left, modes, el("span", { className: "gap" }), help, ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
-      el("div", { className: "commands" }, views, options, banner),
+      el("div", { className: "commands" }, views, options, barBox, banner),
       el("div", { className: "panes" }, side, edge, main, details), status);
     root.replaceChildren(app);
     paintPanes();
@@ -317,7 +363,9 @@ window.Explorer = (() => {
       const box = n.row.getBoundingClientRect(), pane = side.getBoundingClientRect();
       if (box.top < pane.top + 40 || box.bottom > pane.bottom - 20) side.scrollTop += box.top - pane.top - pane.height / 3;
     }
-    async function ticksChanged() {
+    // Read the totals of every folder on show again: the ticks have changed, or
+    // the confidence bar has moved. The ticks change what the bar counts too.
+    async function ticksChanged(barMoved) {
       const mine = ++ticking, seqs = [...nodes.keys()];
       for (let i = 0; i < seqs.length; i += 500) {
         const { folders } = await source.folders({ show: seqs.slice(i, i + 500) });
@@ -325,6 +373,7 @@ window.Explorer = (() => {
         for (const f of folders) { const n = nodes.get(f.seq); if (n) { n.f = f; paintNode(n); } }
       }
       for (const n of nodes.values()) if (n.all) n.all = n.all.map((f) => nodes.get(f.seq)?.f || f);
+      if (!barMoved) await readBar();
       await show();
     }
 
@@ -437,6 +486,10 @@ window.Explorer = (() => {
       return el("label", { className: "inline" }, "Sort ", pick);
     }
     const pill = (s) => el("span", { className: "pill" }, el("i", { className: "dot " + V.colour(s) }), NAMES[s]);
+    // Three small bars, like a signal: how sure a match is. Nothing for a file with no confidence.
+    const hasPoints = (points) => points !== null && points !== undefined;
+    const meter = (points) => !hasPoints(points) ? "" : el("i", { className: "sure s" + sureLevel(points), role: "img", ariaLabel: SURE[sureLevel(points)] + " confidence",
+      title: `${SURE[sureLevel(points)]} confidence, ${points} of ${MOST} points` }, el("i"), el("i"), el("i"));
     const verdict = (r) => r ? el("span", { className: "verdict" }, icon("tick"), DECISIONS[r.decision]) : "";
     // A folder's whole path, on up to two lines. If it is longer than that, folders
     // come out of the middle: the first one and those nearest the file stay, and
@@ -511,7 +564,8 @@ window.Explorer = (() => {
       return selectable(el("tr", { className: "is-file" + (!withFolder && here.folder.state === "off" ? " off" : "") },
         el("td", {}, el("div", { className: "cell" }, V.fileArt(f.name, f.severity), el("span", {}, el("button", { type: "button", className: "name" }, f.name),
           sign ? el("small", { className: "sign" }, icon("pulse"), sign.rule.title) : "", withFolder ? pathLine(f.folder) : ""))),
-        el("td", {}, pill(f.severity), el("small", {}, f.rule || "")), el("td", { className: "n" }, size(f.size)), el("td", { className: "late" }, day(at().opened ? f.accessed : f.modified).split(" ")[0])), { file: f });
+        el("td", {}, pill(f.severity), f.below ? el("small", { className: "below-bar" }, meter(f.confidence), "Left out: " + f.below.rule) : el("small", {}, f.rule ? meter(f.confidence) : "", f.rule || "")),
+        el("td", { className: "n" }, size(f.size)), el("td", { className: "late" }, day(at().opened ? f.accessed : f.modified).split(" ")[0])), { file: f });
     }
     function folderTile(f) {
       const b = el("button", { type: "button", className: "tile" + (f.state === "off" ? " off" : ""), onclick: enterFolder(f) }, V.folderArt(f.counts), el("span", { className: "tile-name" }, f.name),
@@ -540,19 +594,22 @@ window.Explorer = (() => {
       const place = el("tbody"), where = here.folder.path ? here.folder.name : "all files", total = el("span", { role: "status" });
       // A group's files are counted with its likelihood. The cells do not carry the group.
       const span = f.opened.split("..").map((d) => V.sayTime(V.timeOf(d), false)), opened = f.opened && "last opened " + (span[0] === span[1] ? "on " + span[0] : span.join(" to "));
-      const known = f.q || f.evidence || f.filetype || f.direct || f.opened ? null
+      const known = f.q || f.evidence || f.filetype || f.direct || f.opened || f.level ? null
         : f.form ? (f.category && !f.rule && !f.year ? sum(forms.filter((c) => c[0] === f.form && c[2] === f.category && (f.severity === "" || c[6] === f.severity)).map((c) => c[4])) : null)
         : f.category ? (f.severity === "" && !f.rule && !f.year ? (likely.find((c) => c[0] === f.category) || [0, 0, 0])[2] : null)
         : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
-      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), opened, f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
+      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), opened,
+        f.level && (f.level === "under" ? "left out by the confidence bar" : SURE[f.level].toLowerCase() + " confidence"), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
       main.replaceChildren(
         el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
         el("p", { className: "small" }, f.direct ? "Directly in " : "In ", el("b", {}, where), f.direct ? ". " : " and everything below. ",
           now.folder ? el("button", { type: "button", className: "link", onclick: () => go({ ...now, folder: 0, filters: { ...f, direct: false } }) }, "Look in all files") : ""),
         el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Group", "category", groups.map((x) => [x, x])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
           pick("File type", "filetype", FILE_KINDS), pick("Likely contents", "form", FORM_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]]),
+          sure?.ready ? pick("Confidence", "level", [["3", "Strong"], ["2", "Fair"], ["1", "Weak"], ...(sure.bar || f.level === "under" ? [["under", "Left out by the bar"]] : [])]) : "",
           f.opened ? el("button", { type: "button", className: "chip", title: "Stop filtering by when files were last opened", onclick: () => change({ opened: "" }) }, opened[0].toUpperCase() + opened.slice(1), icon("close")) : ""),
         f.opened ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date. Virus scans and backups move it too.") : "",
+        f.level === "under" ? el("p", { className: "small" }, "These names matched a rule, but with fewer points than the confidence bar asks for, so they count as no match. Move the bar down to count them again.") : "",
         el("table", { className: "files found" }, el("thead", {}, el("tr", {}, ...headings())), place));
       main.querySelector(`select[name="${lastPicked}"]`)?.focus();
       lastPicked = "";
@@ -596,6 +653,7 @@ window.Explorer = (() => {
         ["Click anything that counts files.", "A colour in a bar, a type, a likelihood row or a label in the bottom bar opens the list of files behind it."],
         ["Narrow the list.", "Search by name, then filter by sensitivity, group, type of data, date and file type."],
         ["Leave out what does not matter.", "Untick a folder and it drops out of the totals, the charts and the downloads."],
+        source.bar ? ["Raise the bar on weak matches.", "Confidence, above the list, is how sure a match has to be before it counts. Slide it to the right and the weakest matches count as no match in every total, chart and download. The columns show how many matches there are at each number of points, and the link beside them lists what has been left out."] : null,
         source.review ? ["Record a decision.", "Pick a folder and use Your decision in the Details panel. Decisions are kept as a log and are never overwritten."] : null,
         ["Take it with you.", "Download saves the files on show, or a summary of every folder, as a spreadsheet."],
         source.findings ? ["Look for signs of an intrusion.", "Investigate, at the top, reads the same listing for the files an investigator asks about: tools that ran, remote access, things set to start by themselves, saved passwords and more. It puts them on a time line and gives a checklist to work through. A $MFT gives the most, because it has created and last opened times and deleted records."] : null];
@@ -610,7 +668,17 @@ window.Explorer = (() => {
         el("ol", {}, ...steps.filter(Boolean).map(([lead, rest]) => el("li", {}, el("b", {}, lead), " " + rest))),
         el("h3", {}, "How a file gets its label"),
         el("p", {}, "Each rule is a list of words for one type of record. A file takes the most sensitive rule that matches a whole word in its own name or in a folder above it, and the details pane says which word that was."),
-        el("p", {}, "The likelihood figures are for a folder. They go up with the number of files and the number of different rules that point to the same group of records, such as Government ID.")));
+        el("p", {}, "The likelihood figures are for a folder. They go up with the number of files and the number of different rules that point to the same group of records, such as Government ID."),
+        el("h3", {}, "How sure a match is"),
+        el("p", {}, `A match says a word points to a kind of record. Its confidence says how good that evidence is, from 0 to ${MOST} points. ${STRONG_FROM} and ${MOST} are called Strong, ${FAIR_FROM} and ${FAIR_FROM + 1} Fair, and less than that Weak. The three small bars beside a file\u2019s type show which, and the Details panel lists where the points came from.`),
+        el("dl", { className: "points" },
+          el("dt", {}, "Where the word is"), el("dd", {}, "2 points in the file\u2019s own name, 1 in the name of the folder the file is in, none in a folder further up."),
+          el("dt", {}, "What the word is"), el("dd", {}, "3 points for an ID number or an email address. 2 for a phrase, a code such as P45, or a number plate. 1 for one word of six letters or more, or a person\u2019s name. None for one short word such as \u201Cbank\u201D, which can mean other things."),
+          el("dt", {}, "The type of file"), el("dd", {}, "1 point for a document, spreadsheet, email or picture."),
+          el("dt", {}, "Agreement"), el("dd", {}, "1 point when a second rule matched too, or when the name and a folder say the same thing."),
+          el("dt", {}, "Nothing else in the name"), el("dd", {}, "1 point when the name is nothing but the word: a folder called HR, not \u201CHR lunch menu\u201D.")),
+        el("p", {}, `A match never has more than ${MOST} points.`),
+        el("p", {}, "Sensitivity and confidence are separate. \u201CBank\u201D in a folder five levels up is still a Medium match, but a weak one.")));
     }
 
     // ------------------------------------------------------------ investigate
@@ -853,6 +921,7 @@ window.Explorer = (() => {
         { part: () => tree, side: true, title: "Folders", text: "Click a folder\u2019s name to open it. The red number is how many highly sensitive files are inside. Untick a folder to leave it out of the totals, charts and downloads." },
         { part: () => main, list: true, title: "What is in this folder", text: "Folders and files, most sensitive first. Click a row to see it in the Details panel. Click Open to go inside." },
         { part: () => views, list: true, title: "Other ways to look", text: "The same folder as tiles or charts. Bubbles and Blocks show where the files are, Years shows when they were last changed, and Types lists what the names suggest." },
+        { part: () => barBox, list: true, title: "Confidence", text: "How sure a match has to be before it counts. Slide it to the right to leave the weakest matches out of every total, chart and download. The columns show how many matches there are at each strength." },
         { part: () => details, list: true, title: "Details", text: "The folder or file you picked. Click a colour in the bar, a type, or a row under \u201CHow likely each type is here\u201D to list the files behind it." },
         { part: () => searchBox, title: "Search", text: "Type part of a name and press Enter. The results can be narrowed by sensitivity, group, type of data, date and file type." },
         { part: () => status.querySelector(".legend"), title: "What the colours mean", text: "High, Medium and Low mean a rule matched the name. No match means nothing in the name points to personal data, though the file could still hold some. Click a label to list its files." },
@@ -952,9 +1021,14 @@ window.Explorer = (() => {
       folderDetails(chosen?.folder || here.folder, !!chosen);
     }
     function fileDetails(f) {
-      const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [], sign = signOf(f);
+      const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [], sign = signOf(f), b = f.below;
+      // How sure the match is, and the four answers the points came from.
+      const how = hasPoints(f.confidence) && f.why ? el("div", { className: "why" }, el("span", {}, meter(f.confidence), `${SURE[sureLevel(f.confidence)]}, ${f.confidence} of ${MOST} points`),
+        el("ul", {}, ...f.why.map((points, k) => el("li", { className: points ? "" : "nil" }, el("i", {}, "+" + points), WHY[k][points])))) : "";
       details.replaceChildren(el("div", { className: "big-art" }, V.fileArt(f.name, f.severity)), el("h2", {}, f.name), pill(f.severity),
-        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)), ...line("Likely contents", f.contents),
+        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also),
+          ...line("Left out", b && `Matched ${b.rule}: \u201C${b.term}\u201D in the ${MATCHED[b.evidence] || "name"}. That is fewer points than the confidence bar asks for, so the file counts as no match.`),
+          ...line("Confidence", how), ...line("Size", size(f.size)), ...line("Likely contents", f.contents),
           ...line("Last changed", day(f.modified)), ...line("Last opened", day(f.accessed)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
         sign ? el("div", { className: "sign-box" }, el("h3", {}, icon("pulse"), "Worth investigating"), el("p", {}, el("b", {}, sign.rule.title)), el("p", { className: "small" }, sign.rule.shows),
           el("button", { type: "button", className: "link", onclick: () => { inv.picked = sign.index; go({ place: "investigate", folder: 0 }); } }, "See it in Investigate")) : "",
@@ -1055,6 +1129,7 @@ window.Explorer = (() => {
     // Start at the first folder that has more than one thing in it.
     guard(async () => {
       let n = await plant();
+      await readBar();
       while (!n.f.direct && n.all?.length === 1) n = nodes.get(n.all[0].seq);
       await openFolder(n.f.seq);
       // The demo of a break-in opens on Investigate.
@@ -1064,7 +1139,7 @@ window.Explorer = (() => {
     })();
     return {
       // The numbers have changed, such as the status filter: read them again and stay here.
-      refresh: () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await show(true); noteSigns(); })(),
+      refresh: () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await readBar(); await show(true); noteSigns(); })(),
       // The files on show, for the download.
       filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
       close: () => { if (endTour) endTour(); removeEventListener("popstate", onPop); root.replaceChildren(); },

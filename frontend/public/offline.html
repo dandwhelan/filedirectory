@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-q08bMwhXmLhZu6iI9NY5dBXvT7TaDW6GnSp9dg/OxiQ=' 'sha256-8SNtdFyPHzMO1S+F3dUAvxt6RV/yoQnfedCbJc2YnEc=' 'sha256-08ik+CewCWDGT3VXKyDxOUWhSVWslecF9W69fBxMbrU=' 'sha256-3jicgtcuDZLZE64wN+J8ZuOa5Jt+E50Ih8M/2yvlDkc=' 'sha256-Sj/qn42ZcL2AlOT2kNFn5mjzUMGAJbJVpVbXWTv9hjM='; style-src 'sha256-wEVzJW23KowJQo37BvK4NqDboNLRij8KLmmiXVZTzi8='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-q08bMwhXmLhZu6iI9NY5dBXvT7TaDW6GnSp9dg/OxiQ=' 'sha256-f26VrmdlweCqX2sQ0q5cl7XigOFY7qEnOYLr1NFlMjU=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-dOH1VgaC1JiGipKNydFQUVN5XdkU6PgyKR0pjD3Ey7M=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-Ro4voaXrH/lh36gDnhgo/BGyIHx0KpXAFNGWthr6dQ4='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -70,6 +70,26 @@ svg .v3, svg .v2, svg .v1, svg .v0, svg .vx { fill:var(--c); }
 .views .rule { width:1px; background:var(--line); margin:6px 6px; }
 .options { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; } .options:empty { display:none; } .inline select { padding:5px 8px; }
 .choice { display:inline-flex; border:1px solid var(--line); border-radius:9px; background:var(--side); padding:2px; } .choice button { padding:4px 12px; border-radius:7px; font-size:15px; } .choice [aria-pressed=true] { background:var(--accent); color:var(--on-accent); font-weight:600; }
+/* The confidence bar: columns of matches by their points, with the slider under them. */
+.bar-box { display:flex; align-items:center; gap:4px 12px; font-size:15px; white-space:nowrap; } .bar-box > b { font-weight:650; }
+.bar-slide { display:grid; width:154px; } .bar-cols { display:flex; justify-content:space-between; align-items:flex-end; height:20px; }
+.bar-cols i { width:16px; min-height:2px; border-radius:3px 3px 0 0; background:var(--c); } .bar-cols .s3 { --c:var(--h5); } .bar-cols .s2 { --c:var(--h4); } .bar-cols .s1 { --c:var(--h3); } .bar-cols .out { --c:var(--line); }
+.bar-slide input[type=range] { appearance:none; -webkit-appearance:none; width:100%; height:16px; margin:0; padding:0; border:0; background:none; cursor:pointer; }
+.bar-slide input::-webkit-slider-runnable-track { height:4px; border-radius:2px; background:var(--line); } .bar-slide input::-moz-range-track { height:4px; border-radius:2px; background:var(--line); }
+.bar-slide input::-webkit-slider-thumb { -webkit-appearance:none; width:16px; height:16px; margin-top:-6px; border-radius:50%; border:2px solid var(--panel); background:var(--accent); box-shadow:0 1px 3px rgb(0 0 0 / .3); }
+.bar-slide input::-moz-range-thumb { width:12px; height:12px; border-radius:50%; border:2px solid var(--panel); background:var(--accent); box-shadow:0 1px 3px rgb(0 0 0 / .3); }
+.bar-slide input:disabled { cursor:default; opacity:.45; } .bar-says { color:var(--soft); font-size:14px; min-width:15.5em; } .bar-box .link { font-size:14px; min-width:6.5em; } .bar-box .gone { visibility:hidden; }
+.bar-box.not-ready { white-space:normal; } .not-ready .bar-slide, .not-ready .link { display:none; }
+@media (max-width:760px) { .bar-box { flex-wrap:wrap; white-space:normal; } .bar-says { min-width:0; } }
+.investigating .bar-box { display:none; }
+/* Three small bars beside a file's type: how sure the match is. */
+.sure { display:inline-flex; align-items:flex-end; gap:1.5px; height:11px; margin-right:6px; vertical-align:-1px; } .sure i { width:3px; border-radius:1px; background:var(--line); }
+.sure i:nth-child(1) { height:5px; } .sure i:nth-child(2) { height:8px; } .sure i:nth-child(3) { height:11px; }
+.sure.s1 i:nth-child(1), .sure.s2 i:nth-child(-n+2), .sure.s3 i { background:var(--h4); }
+.files td small.below-bar { color:var(--soft); font-style:italic; } .below-bar .sure i { background:var(--line) !important; }
+.why > span { display:flex; align-items:center; font-weight:600; } .why ul { margin:6px 0 0; display:grid; gap:4px; font-size:14px; color:var(--soft); }
+.why li { display:grid; grid-template-columns:24px 1fr; gap:4px; } .why li i { font-style:normal; font-weight:650; color:var(--ink); font-variant-numeric:tabular-nums; } .why .nil i { color:var(--soft); font-weight:400; }
+.guide dl.points { display:grid; grid-template-columns:max-content 1fr; gap:6px 16px; } .guide dl.points dt { font-weight:600; }
 .left-out { display:flex; gap:12px; align-items:center; margin-left:auto; padding:5px 6px 5px 14px; border-radius:9px; background:var(--pick); font-size:15px; } .left-out button { font-weight:650; background:var(--panel); border-radius:7px; padding:3px 12px; }
 .panes { display:grid; position:relative; grid-template-columns:var(--side-width,360px) minmax(0,1fr) var(--details-width,310px); min-height:0; gap:0; margin:0 16px; border:1px solid var(--line); border-radius:14px; overflow:hidden; background:var(--panel); box-shadow:var(--shadow); }
 .side { grid-area:1/1; container:folders / inline-size; background:var(--side); border-right:1px solid var(--line); overflow:auto; padding:12px 8px 30px; }
@@ -1290,7 +1310,18 @@ window.Explorer = (() => {
   const DECISIONS = { personal_data: "Personal data likely", no_personal_data: "No personal data expected", needs_content_check: "Needs a content check" };
   const MATCHED = { name: "file name", folder: "folder name only", both: "file and folder name" };
   const PAGE = 200, BRANCH = 250;
-  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", form: "", year: "", evidence: "", filetype: "", opened: "", direct: false };
+  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", form: "", year: "", evidence: "", filetype: "", opened: "", level: "", direct: false };
+  // How sure a match is: 0 to 6 points, as backend/confidence.py adds them up.
+  const MOST = 6, STRONG_FROM = 5, FAIR_FROM = 3, SURE = { 3: "Strong", 2: "Fair", 1: "Weak" };
+  const sureLevel = (points) => points >= STRONG_FROM ? 3 : points >= FAIR_FROM ? 2 : 1;
+  // The five answers behind the points, in words, by how many points each gave.
+  const WHY = [
+    ["The word is in a folder further up, not in the file\u2019s own name", "The word is in the name of the folder the file is in", "The word is in the file\u2019s own name"],
+    ["One short word, which can mean other things", "One word, or a person\u2019s name", "A phrase, a code such as P45, or a number plate", "An ID number or an email address"],
+    ["Not a type of file that records are usually kept in", "A document, spreadsheet, email or picture"],
+    ["Nothing else about the name agrees", "Something else agrees: a second rule, or the name and a folder"],
+    ["There are other words in the name too", "The name is nothing but that word"],
+  ];
   // How much an Investigate finding matters: artefacts.RULES gives each rule a weight.
   const WEIGHTS = { 3: "Look at first", 2: "Worth a look", 1: "Collect" };
   // The five labels, in the words of the written guide.
@@ -1350,6 +1381,41 @@ window.Explorer = (() => {
     }
     const options = el("div", { className: "options" });
     const banner = el("p", { className: "left-out", hidden: true }, el("span", {}, "Some folders are left out."), el("button", { type: "button", onclick: guard(async () => { await source.tickAll(true); await ticksChanged(); }) }, "Put them back"));
+    // The confidence bar: the fewest points a match needs to be counted. The
+    // columns are the ticked matches at each number of points, and the slider
+    // under them is the bar. A match under it counts as no match everywhere.
+    let sure = null;
+    const barRange = el("input", { type: "range", min: 0, max: MOST, step: 1, value: 0, ariaLabel: "Fewest points a match needs to be counted" });
+    const barCols = el("span", { className: "bar-cols", ariaHidden: "true" }), barSays = el("span", { className: "bar-says", role: "status" });
+    const barRest = el("button", { type: "button", className: "link", title: "List the matches the bar leaves out", onclick: () => find({ level: "under" }, 0) });
+    const barBox = el("div", { className: "bar-box", role: "group", ariaLabel: "Confidence bar", hidden: true },
+      el("b", {}, "Confidence"), el("span", { className: "bar-slide" }, barCols, barRange), barSays, barRest);
+    // ``to`` is where the slider is being dragged to, before it is let go.
+    function paintBar(to = sure.bar) {
+      const all = sum(sure.points), kept = sum(sure.points.slice(to)), most = Math.max(1, ...sure.points);
+      barBox.hidden = false;
+      barBox.classList.toggle("not-ready", !sure.ready);
+      barRange.disabled = !sure.ready;
+      barRange.value = to;
+      barCols.replaceChildren(...sure.points.map((n, points) => {
+        const col = el("i", { className: "s" + sureLevel(points) + (points < to ? " out" : "") });
+        col.style.height = (n ? Math.max(14, Math.sqrt(n / most) * 100) : 5) + "%";
+        return V.tip(col, `${points} of ${MOST} points`, SURE[sureLevel(points)] + " confidence", num(n) + (n === 1 ? " match" : " matches"), points < to ? "Left out" : "Counted");
+      }));
+      // The link keeps its room when it is not there, so the row does not jump as the bar moves.
+      barRest.classList.toggle("gone", !sure.ready || !sure.bar || to !== sure.bar || kept === all);
+      barRest.disabled = barRest.classList.contains("gone");
+      barRest.textContent = `${num(all - kept)} left out`;
+      barSays.textContent = !sure.ready ? sure.why : !to ? "Every match counts" : `${to}+ points \u00b7 ${num(kept)} of ${num(all)} count`;
+      barRange.ariaValueText = !sure.ready ? sure.why : !to ? "Every match counts" : `${num(kept)} of ${num(all)} matches count: those with ${to} of ${MOST} points or more`;
+      barRange.title = "Drag to the right to leave out the weakest matches";
+    }
+    const readBar = async () => { if (source.bar) { sure = await source.bar(); paintBar(); } };
+    barRange.oninput = () => paintBar(Number(barRange.value));
+    barRange.onchange = guard(async () => {
+      try { sure = await source.bar(Number(barRange.value)); } finally { paintBar(); }
+      await ticksChanged(true);
+    });
     const quick = el("ul", { className: "quick" });
     const tree = el("ul", { className: "tree" });
     const treeTools = el("div", { className: "tree-tools" },
@@ -1398,7 +1464,7 @@ window.Explorer = (() => {
     const app = el("div", { className: "explorer" },
       el("header", { className: "titlebar" }, ...left, modes, el("span", { className: "gap" }), help, ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
-      el("div", { className: "commands" }, views, options, banner),
+      el("div", { className: "commands" }, views, options, barBox, banner),
       el("div", { className: "panes" }, side, edge, main, details), status);
     root.replaceChildren(app);
     paintPanes();
@@ -1592,7 +1658,9 @@ window.Explorer = (() => {
       const box = n.row.getBoundingClientRect(), pane = side.getBoundingClientRect();
       if (box.top < pane.top + 40 || box.bottom > pane.bottom - 20) side.scrollTop += box.top - pane.top - pane.height / 3;
     }
-    async function ticksChanged() {
+    // Read the totals of every folder on show again: the ticks have changed, or
+    // the confidence bar has moved. The ticks change what the bar counts too.
+    async function ticksChanged(barMoved) {
       const mine = ++ticking, seqs = [...nodes.keys()];
       for (let i = 0; i < seqs.length; i += 500) {
         const { folders } = await source.folders({ show: seqs.slice(i, i + 500) });
@@ -1600,6 +1668,7 @@ window.Explorer = (() => {
         for (const f of folders) { const n = nodes.get(f.seq); if (n) { n.f = f; paintNode(n); } }
       }
       for (const n of nodes.values()) if (n.all) n.all = n.all.map((f) => nodes.get(f.seq)?.f || f);
+      if (!barMoved) await readBar();
       await show();
     }
 
@@ -1712,6 +1781,10 @@ window.Explorer = (() => {
       return el("label", { className: "inline" }, "Sort ", pick);
     }
     const pill = (s) => el("span", { className: "pill" }, el("i", { className: "dot " + V.colour(s) }), NAMES[s]);
+    // Three small bars, like a signal: how sure a match is. Nothing for a file with no confidence.
+    const hasPoints = (points) => points !== null && points !== undefined;
+    const meter = (points) => !hasPoints(points) ? "" : el("i", { className: "sure s" + sureLevel(points), role: "img", ariaLabel: SURE[sureLevel(points)] + " confidence",
+      title: `${SURE[sureLevel(points)]} confidence, ${points} of ${MOST} points` }, el("i"), el("i"), el("i"));
     const verdict = (r) => r ? el("span", { className: "verdict" }, icon("tick"), DECISIONS[r.decision]) : "";
     // A folder's whole path, on up to two lines. If it is longer than that, folders
     // come out of the middle: the first one and those nearest the file stay, and
@@ -1786,7 +1859,8 @@ window.Explorer = (() => {
       return selectable(el("tr", { className: "is-file" + (!withFolder && here.folder.state === "off" ? " off" : "") },
         el("td", {}, el("div", { className: "cell" }, V.fileArt(f.name, f.severity), el("span", {}, el("button", { type: "button", className: "name" }, f.name),
           sign ? el("small", { className: "sign" }, icon("pulse"), sign.rule.title) : "", withFolder ? pathLine(f.folder) : ""))),
-        el("td", {}, pill(f.severity), el("small", {}, f.rule || "")), el("td", { className: "n" }, size(f.size)), el("td", { className: "late" }, day(at().opened ? f.accessed : f.modified).split(" ")[0])), { file: f });
+        el("td", {}, pill(f.severity), f.below ? el("small", { className: "below-bar" }, meter(f.confidence), "Left out: " + f.below.rule) : el("small", {}, f.rule ? meter(f.confidence) : "", f.rule || "")),
+        el("td", { className: "n" }, size(f.size)), el("td", { className: "late" }, day(at().opened ? f.accessed : f.modified).split(" ")[0])), { file: f });
     }
     function folderTile(f) {
       const b = el("button", { type: "button", className: "tile" + (f.state === "off" ? " off" : ""), onclick: enterFolder(f) }, V.folderArt(f.counts), el("span", { className: "tile-name" }, f.name),
@@ -1815,19 +1889,22 @@ window.Explorer = (() => {
       const place = el("tbody"), where = here.folder.path ? here.folder.name : "all files", total = el("span", { role: "status" });
       // A group's files are counted with its likelihood. The cells do not carry the group.
       const span = f.opened.split("..").map((d) => V.sayTime(V.timeOf(d), false)), opened = f.opened && "last opened " + (span[0] === span[1] ? "on " + span[0] : span.join(" to "));
-      const known = f.q || f.evidence || f.filetype || f.direct || f.opened ? null
+      const known = f.q || f.evidence || f.filetype || f.direct || f.opened || f.level ? null
         : f.form ? (f.category && !f.rule && !f.year ? sum(forms.filter((c) => c[0] === f.form && c[2] === f.category && (f.severity === "" || c[6] === f.severity)).map((c) => c[4])) : null)
         : f.category ? (f.severity === "" && !f.rule && !f.year ? (likely.find((c) => c[0] === f.category) || [0, 0, 0])[2] : null)
         : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
-      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), opened, f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
+      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), opened,
+        f.level && (f.level === "under" ? "left out by the confidence bar" : SURE[f.level].toLowerCase() + " confidence"), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
       main.replaceChildren(
         el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
         el("p", { className: "small" }, f.direct ? "Directly in " : "In ", el("b", {}, where), f.direct ? ". " : " and everything below. ",
           now.folder ? el("button", { type: "button", className: "link", onclick: () => go({ ...now, folder: 0, filters: { ...f, direct: false } }) }, "Look in all files") : ""),
         el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Group", "category", groups.map((x) => [x, x])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
           pick("File type", "filetype", FILE_KINDS), pick("Likely contents", "form", FORM_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]]),
+          sure?.ready ? pick("Confidence", "level", [["3", "Strong"], ["2", "Fair"], ["1", "Weak"], ...(sure.bar || f.level === "under" ? [["under", "Left out by the bar"]] : [])]) : "",
           f.opened ? el("button", { type: "button", className: "chip", title: "Stop filtering by when files were last opened", onclick: () => change({ opened: "" }) }, opened[0].toUpperCase() + opened.slice(1), icon("close")) : ""),
         f.opened ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date. Virus scans and backups move it too.") : "",
+        f.level === "under" ? el("p", { className: "small" }, "These names matched a rule, but with fewer points than the confidence bar asks for, so they count as no match. Move the bar down to count them again.") : "",
         el("table", { className: "files found" }, el("thead", {}, el("tr", {}, ...headings())), place));
       main.querySelector(`select[name="${lastPicked}"]`)?.focus();
       lastPicked = "";
@@ -1871,6 +1948,7 @@ window.Explorer = (() => {
         ["Click anything that counts files.", "A colour in a bar, a type, a likelihood row or a label in the bottom bar opens the list of files behind it."],
         ["Narrow the list.", "Search by name, then filter by sensitivity, group, type of data, date and file type."],
         ["Leave out what does not matter.", "Untick a folder and it drops out of the totals, the charts and the downloads."],
+        source.bar ? ["Raise the bar on weak matches.", "Confidence, above the list, is how sure a match has to be before it counts. Slide it to the right and the weakest matches count as no match in every total, chart and download. The columns show how many matches there are at each number of points, and the link beside them lists what has been left out."] : null,
         source.review ? ["Record a decision.", "Pick a folder and use Your decision in the Details panel. Decisions are kept as a log and are never overwritten."] : null,
         ["Take it with you.", "Download saves the files on show, or a summary of every folder, as a spreadsheet."],
         source.findings ? ["Look for signs of an intrusion.", "Investigate, at the top, reads the same listing for the files an investigator asks about: tools that ran, remote access, things set to start by themselves, saved passwords and more. It puts them on a time line and gives a checklist to work through. A $MFT gives the most, because it has created and last opened times and deleted records."] : null];
@@ -1885,7 +1963,17 @@ window.Explorer = (() => {
         el("ol", {}, ...steps.filter(Boolean).map(([lead, rest]) => el("li", {}, el("b", {}, lead), " " + rest))),
         el("h3", {}, "How a file gets its label"),
         el("p", {}, "Each rule is a list of words for one type of record. A file takes the most sensitive rule that matches a whole word in its own name or in a folder above it, and the details pane says which word that was."),
-        el("p", {}, "The likelihood figures are for a folder. They go up with the number of files and the number of different rules that point to the same group of records, such as Government ID.")));
+        el("p", {}, "The likelihood figures are for a folder. They go up with the number of files and the number of different rules that point to the same group of records, such as Government ID."),
+        el("h3", {}, "How sure a match is"),
+        el("p", {}, `A match says a word points to a kind of record. Its confidence says how good that evidence is, from 0 to ${MOST} points. ${STRONG_FROM} and ${MOST} are called Strong, ${FAIR_FROM} and ${FAIR_FROM + 1} Fair, and less than that Weak. The three small bars beside a file\u2019s type show which, and the Details panel lists where the points came from.`),
+        el("dl", { className: "points" },
+          el("dt", {}, "Where the word is"), el("dd", {}, "2 points in the file\u2019s own name, 1 in the name of the folder the file is in, none in a folder further up."),
+          el("dt", {}, "What the word is"), el("dd", {}, "3 points for an ID number or an email address. 2 for a phrase, a code such as P45, or a number plate. 1 for one word of six letters or more, or a person\u2019s name. None for one short word such as \u201Cbank\u201D, which can mean other things."),
+          el("dt", {}, "The type of file"), el("dd", {}, "1 point for a document, spreadsheet, email or picture."),
+          el("dt", {}, "Agreement"), el("dd", {}, "1 point when a second rule matched too, or when the name and a folder say the same thing."),
+          el("dt", {}, "Nothing else in the name"), el("dd", {}, "1 point when the name is nothing but the word: a folder called HR, not \u201CHR lunch menu\u201D.")),
+        el("p", {}, `A match never has more than ${MOST} points.`),
+        el("p", {}, "Sensitivity and confidence are separate. \u201CBank\u201D in a folder five levels up is still a Medium match, but a weak one.")));
     }
 
     // ------------------------------------------------------------ investigate
@@ -2128,6 +2216,7 @@ window.Explorer = (() => {
         { part: () => tree, side: true, title: "Folders", text: "Click a folder\u2019s name to open it. The red number is how many highly sensitive files are inside. Untick a folder to leave it out of the totals, charts and downloads." },
         { part: () => main, list: true, title: "What is in this folder", text: "Folders and files, most sensitive first. Click a row to see it in the Details panel. Click Open to go inside." },
         { part: () => views, list: true, title: "Other ways to look", text: "The same folder as tiles or charts. Bubbles and Blocks show where the files are, Years shows when they were last changed, and Types lists what the names suggest." },
+        { part: () => barBox, list: true, title: "Confidence", text: "How sure a match has to be before it counts. Slide it to the right to leave the weakest matches out of every total, chart and download. The columns show how many matches there are at each strength." },
         { part: () => details, list: true, title: "Details", text: "The folder or file you picked. Click a colour in the bar, a type, or a row under \u201CHow likely each type is here\u201D to list the files behind it." },
         { part: () => searchBox, title: "Search", text: "Type part of a name and press Enter. The results can be narrowed by sensitivity, group, type of data, date and file type." },
         { part: () => status.querySelector(".legend"), title: "What the colours mean", text: "High, Medium and Low mean a rule matched the name. No match means nothing in the name points to personal data, though the file could still hold some. Click a label to list its files." },
@@ -2227,9 +2316,14 @@ window.Explorer = (() => {
       folderDetails(chosen?.folder || here.folder, !!chosen);
     }
     function fileDetails(f) {
-      const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [], sign = signOf(f);
+      const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [], sign = signOf(f), b = f.below;
+      // How sure the match is, and the four answers the points came from.
+      const how = hasPoints(f.confidence) && f.why ? el("div", { className: "why" }, el("span", {}, meter(f.confidence), `${SURE[sureLevel(f.confidence)]}, ${f.confidence} of ${MOST} points`),
+        el("ul", {}, ...f.why.map((points, k) => el("li", { className: points ? "" : "nil" }, el("i", {}, "+" + points), WHY[k][points])))) : "";
       details.replaceChildren(el("div", { className: "big-art" }, V.fileArt(f.name, f.severity)), el("h2", {}, f.name), pill(f.severity),
-        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)), ...line("Likely contents", f.contents),
+        el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also),
+          ...line("Left out", b && `Matched ${b.rule}: \u201C${b.term}\u201D in the ${MATCHED[b.evidence] || "name"}. That is fewer points than the confidence bar asks for, so the file counts as no match.`),
+          ...line("Confidence", how), ...line("Size", size(f.size)), ...line("Likely contents", f.contents),
           ...line("Last changed", day(f.modified)), ...line("Last opened", day(f.accessed)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
         sign ? el("div", { className: "sign-box" }, el("h3", {}, icon("pulse"), "Worth investigating"), el("p", {}, el("b", {}, sign.rule.title)), el("p", { className: "small" }, sign.rule.shows),
           el("button", { type: "button", className: "link", onclick: () => { inv.picked = sign.index; go({ place: "investigate", folder: 0 }); } }, "See it in Investigate")) : "",
@@ -2330,6 +2424,7 @@ window.Explorer = (() => {
     // Start at the first folder that has more than one thing in it.
     guard(async () => {
       let n = await plant();
+      await readBar();
       while (!n.f.direct && n.all?.length === 1) n = nodes.get(n.all[0].seq);
       await openFolder(n.f.seq);
       // The demo of a break-in opens on Investigate.
@@ -2339,7 +2434,7 @@ window.Explorer = (() => {
     })();
     return {
       // The numbers have changed, such as the status filter: read them again and stay here.
-      refresh: () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await show(true); noteSigns(); })(),
+      refresh: () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await readBar(); await show(true); noteSigns(); })(),
       // The files on show, for the download.
       filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
       close: () => { if (endTour) endTour(); removeEventListener("popstate", onPop); root.replaceChildren(); },
@@ -2367,6 +2462,7 @@ window.JEB_RULES = {
 "regex": {"apostrophe": ["['\\u2019]", "gu"], "lettersThenDigit": ["([\\p{L}\\p{Nl}\\p{No}]{3,})(?=\\p{Nd})", "gu"], "digitThenLetters": ["(\\p{Nd})(?=[\\p{L}\\p{Nl}\\p{No}]{3,})", "gu"], "codeThenYear": ["(?<![\\p{L}\\p{N}])([A-Za-z]{2})(?=(?:19|20)\\p{Nd}\\p{Nd}(?!\\p{Nd}))", "gu"], "camel": ["([a-z])(?=[A-Z])", "gu"], "word": ["[\\p{L}\\p{N}]+", "gu"], "nameWord": ["[\\p{L}\\p{Nl}\\p{No}](?:[\\p{L}\\p{Nl}\\p{No}]|['\\u2019-](?=[\\p{L}\\p{Nl}\\p{No}]))*", "gu"], "vrm": ["(?<![A-Za-z0-9])[A-HJ-PR-Y][A-HJ-PR-Y][0-9]{2} ?(?!YTD|VAT|INV|REC|PAY|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-HJ-PR-Z]{3}(?![A-Za-z0-9])", "u"], "nino": ["(?<![A-Za-z0-9])[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z] ?\\p{Nd}{2} ?\\p{Nd}{2} ?\\p{Nd}{2} ?[A-D](?![A-Za-z0-9])", "iu"], "email": ["[\\p{L}\\p{N}_.+\\-]+@[\\p{L}\\p{N}_\\-]+\\.[\\p{L}\\p{N}_.]+", "u"], "ssn": ["(?<![A-Za-z0-9-])(?!000|666|9[0-9][0-9])[0-9]{3}-(?!00)[0-9]{2}-(?!0000)[0-9]{4}(?![A-Za-z0-9-])", "u"], "pan": ["(?<![A-Za-z0-9])[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z](?![A-Za-z0-9])", "u"], "cpf": ["(?<![A-Za-z0-9.])[0-9]{3}[.][0-9]{3}[.][0-9]{3}-[0-9]{2}(?![A-Za-z0-9])", "u"], "nie": ["(?<![A-Za-z0-9])[XYZ][0-9]{7}[A-HJ-NP-TV-Z](?![A-Za-z0-9])", "iu"], "codiceFiscale": ["(?<![A-Za-z0-9])[A-Z]{6}[0-9]{2}[A-EHLMPRST][0-9]{2}[A-Z][0-9]{3}[A-Z](?![A-Za-z0-9])", "iu"], "svNummer": ["(?<![A-Za-z0-9])[0-9]{2}(?:0[1-9]|[12][0-9]|3[01])(?:0[1-9]|1[0-2])[0-9]{2}[A-Z][0-9]{3}(?![A-Za-z0-9])", "u"], "dirHeader": ["^\\s*(?:Directory of|Verzeichnis von|R\\u00e9pertoire de)\\s+(.+?)\\s*$", "u"], "dirRow": ["^(\\p{Nd}{1,4}[/.\\-]\\p{Nd}{1,2}[/.\\-]\\p{Nd}{1,4})\\s+(\\p{Nd}{1,2}:\\p{Nd}{2}(?:\\s?[AaPp][Mm])?)\\s+(<[A-Z]+>|\\p{Nd}[\\p{Nd},.\\u00a0\\u202f]*)\\s+(.+?)\\s*$", "u"]},
 "fileKinds": {"documents": ["doc", "docm", "docx", "dot", "dotx", "htm", "html", "key", "mht", "odp", "odt", "one", "pages", "pdf", "ppt", "pptx", "prn", "pub", "rtf", "txt", "vsd", "vsdx", "wpd", "xps"], "spreadsheets": ["csv", "numbers", "ods", "tsv", "xls", "xlsb", "xlsm", "xlsx", "xlt", "xltx"], "email": ["eml", "ics", "mbox", "msg", "oft", "ost", "pst", "vcf"], "images": ["bmp", "gif", "heic", "ico", "jpeg", "jpg", "png", "raw", "svg", "tif", "tiff", "webp"], "archives": ["7z", "bz2", "gz", "rar", "tar", "zip"], "databases": ["accdb", "bak", "db", "dbf", "dta", "mdb", "mdf", "qbw", "sql", "sqlite"], "media": ["aac", "amr", "avi", "flv", "m4a", "mkv", "mov", "mp3", "mp4", "wav", "wma", "wmv"]},
 "contents": {"forms": {"picture": ["Photos and scans", "showing"], "scanned": ["Documents with scans or pictures", "showing"], "text": ["Text documents", "about"], "rows": ["Large sheets", "about"], "sheet": ["Small sheets", "about"], "slides": ["Slides", "about"], "email": ["Single emails", "about"], "mailbox": ["Mailboxes", "holding"], "bundle": ["Zip bundles", "holding"], "database": ["Databases and backups", "holding"], "sound": ["Sound recordings", "about"], "video": ["Videos", "showing"], "contacts": ["Contact lists", "matched as"], "icon": ["Icons and thumbnails", "matched as"]}, "bands": [[["jpg", "jpeg", "png", "heic", "tif", "tiff", "bmp", "gif", "webp", "raw"], [[30000, "icon", "A small picture such as an icon, logo or thumbnail. Too small for a readable scan", ""], [300000, "picture", "A picture, screenshot or small scan", "showing"], [null, "picture", "A photo or scan", "showing"]]], [["pdf"], [[150000, "text", "A few pages of text", "about"], [1000000, "text", "Several pages of text, or one or two scanned pages", "about"], [20000000, "scanned", "Scanned pages, or a document with pictures", "showing"], [null, "scanned", "A long scanned document, or one with many pictures", "showing"]]], [["docx", "docm", "dotx", "odt", "pages"], [[100000, "text", "Text with no pictures, or only very small ones", "about"], [1000000, "text", "Text with a few small pictures, such as a logo", "about"], [null, "scanned", "A document with pictures or scans pasted in", "showing"]]], [["doc", "dot", "rtf", "wpd"], [[500000, "text", "Text with no pictures, or only small ones", "about"], [3000000, "text", "Text, perhaps with a few pictures", "about"], [null, "scanned", "A document with pictures or scans pasted in", "showing"]]], [["txt"], [[1000000, "text", "Plain text", "about"], [null, "text", "A lot of plain text, such as a log or an export", "about"]]], [["xlsx", "xlsm", "xlsb", "ods", "numbers"], [[50000, "sheet", "A small sheet: a few hundred rows at most, or a template", "about"], [1000000, "rows", "Thousands of rows", "about"], [10000000, "rows", "Tens of thousands of rows, or pictures pasted in", "about"], [null, "rows", "A very large sheet: hundreds of thousands of rows, or many pictures pasted in", "about"]]], [["xls", "xlt"], [[150000, "sheet", "A small sheet: a few hundred rows at most, or a template", "about"], [3000000, "rows", "Thousands of rows", "about"], [30000000, "rows", "Tens of thousands of rows, or pictures pasted in", "about"], [null, "rows", "A very large sheet: hundreds of thousands of rows, or many pictures pasted in", "about"]]], [["csv", "tsv"], [[20000, "sheet", "Up to a few hundred rows", "about"], [2000000, "rows", "Thousands of rows", "about"], [100000000, "rows", "Tens or hundreds of thousands of rows", "about"], [null, "rows", "Millions of rows", "about"]]], [["ppt", "pptx", "pps", "ppsx", "odp", "key"], [[20000000, "slides", "Slides, usually with pictures", "about"], [null, "slides", "Slides with many pictures or video", "about"]]], [["msg", "eml"], [[150000, "email", "One email, with no attachment or a small one", "about"], [null, "email", "One email with attachments", "about"]]], [["pst", "ost", "mbox"], [[1000000000, "mailbox", "A mailbox: many emails and their attachments", "holding"], [null, "mailbox", "A large mailbox: likely thousands of emails and their attachments", "holding"]]], [["vcf"], [[3000, "contacts", "One contact", ""], [null, "contacts", "A list of contacts", ""]]], [["zip", "rar", "7z", "tar", "gz", "bz2"], [[null, "bundle", "A bundle of other files. What is inside it is not in this listing", "holding"]]], [["mdb", "accdb", "db", "sqlite", "dbf", "mdf", "bak", "sql", "dta", "qbw"], [[1000000, "database", "A small database or backup", "holding"], [100000000, "database", "A database or backup with many records", "holding"], [null, "database", "A large database or backup, likely many thousands of records", "holding"]]], [["mp3", "m4a", "aac", "wma", "wav", "amr"], [[1000000, "sound", "A short sound clip", "about"], [null, "sound", "A sound recording, such as a call, a meeting or a voice note", "about"]]], [["mp4", "avi", "mov", "wmv", "flv", "mkv"], [[10000000, "video", "A short video clip", "showing"], [null, "video", "A video recording", "showing"]]]], "subjects": {"Government ID": "ID documents", "Personal identifiers": "personal details", "Contact information": "contact details", "Tax & payroll": "pay or tax details", "Financial accounts": "bank or card details", "Health data": "health details", "Employment records": "staff records", "Sensitive personnel": "sensitive staff matters", "Education records": "education records", "Customer records": "customer details", "Credentials & secrets": "passwords or keys", "IT security": "IT security details", "Legal agreements": "agreements", "Business records": "business records", "Named people": "a named person\u2019s details", "Vehicle records": "vehicle details"}, "rules": {"Invoice / billing records": "invoices", "Expense / reimbursement": "expenses", "Equity / stock grants": "share awards", "Accounting system data": "accounts data", "Terms of service / policy": "terms and policies", "Debt recovery and court": "debts and court matters", "Vehicle keeper records": "vehicle keeper details", "Motability scheme": "the Motability scheme", "Recordings and CCTV": "CCTV and call recordings"}},
+"confidence": {"most": 6, "strongFrom": 5, "fairFrom": 3, "detectors": {"Person's name in file name": 1, "Folder named after a person": 1, "Vehicle registration in file name": 2, "Folder named after a vehicle": 2}, "id": 3, "fits": ["bmp", "csv", "doc", "docm", "docx", "dot", "dotx", "eml", "gif", "heic", "htm", "html", "ico", "ics", "jpeg", "jpg", "key", "mbox", "mht", "msg", "numbers", "odp", "ods", "odt", "oft", "one", "ost", "pages", "pdf", "png", "ppt", "pptx", "prn", "pst", "pub", "raw", "rtf", "svg", "tif", "tiff", "tsv", "txt", "vcf", "vsd", "vsdx", "webp", "wpd", "xls", "xlsb", "xlsm", "xlsx", "xlt", "xltx", "xps"]},
 "severities": {"3": "High", "2": "Medium", "1": "Low", "0": "No match", "-1": "System or program file"},
 "statuses": {"0": "Not identified as copied", "1": "Copied", "2": "Probably copied", "3": "Not reached"},
 "statusWords": {"": 0, "none": 0, "unknown": 0, "notidentifiedascopied": 0, "copied": 1, "taken": 1, "exfiltrated": 1, "probablycopied": 2, "probablytaken": 2, "likelycopied": 2, "likelytaken": 2, "notreached": 3, "nottaken": 3, "notcopied": 3},
@@ -2447,7 +2543,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // ---------------------------------------------------------------- rules
 
-  let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, bandsOf, maxWords = 1;
+  let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, bandsOf, fitting, maxWords = 1;
   let A = null; // the Investigate rules, indexed as artefacts.Spotter does
 
   function setRules(rules) {
@@ -2462,6 +2558,9 @@ window.JEB_WORKER = function jebWorker() {
     for (const [kind, list] of Object.entries(R.fileKinds)) for (const ext of list) kindOf.set(ext, kind);
     bandsOf = new Map();
     for (const [list, bands] of R.contents.bands) for (const ext of list) bandsOf.set(ext, bands);
+    fitting = new Set(R.confidence ? R.confidence.fits : []);
+    weights.clear();
+    lengths.clear();
     A = null;
     if (R.artefacts) {
       const rules = R.artefacts.rules.map((r) => ({ ...r, nameSet: new Set(r.names), skipSet: new Set(r.skip),
@@ -2487,7 +2586,7 @@ window.JEB_WORKER = function jebWorker() {
           if ((last.length >= 4 && alpha && !last.endsWith("s")) || (!alpha && !/^\p{Nd}+$/u.test(last))) forms.push(forms[0] + "s");
           for (const form of forms) {
             if (!index.has(form)) index.set(form, []);
-            index.get(form).push([i, keyword, keyword.startsWith("-")]);
+            index.get(form).push([i, keyword, keyword.startsWith("-"), weightOf(keyword)]);
           }
         }
       }
@@ -2521,7 +2620,27 @@ window.JEB_WORKER = function jebWorker() {
       .toLowerCase().match(RX.word) || [];
   }
 
+  // pii.keyword_weight: how specific a search term is. 2 a phrase or a code with
+  // a digit in it, 1 one word of six letters or more, 0 one short word.
+  const weights = new Map(), lengths = new Map();
+  // Classifier.alone: whether a name is nothing but the term that matched in it.
+  function alone(name, term) {
+    let n = lengths.get(term);
+    if (n === undefined) lengths.set(term, n = splitWords(term).length);
+    return splitWords(name).length === n;
+  }
+  function weightOf(keyword) {
+    let w = weights.get(keyword);
+    if (w === undefined) {
+      const words = splitWords(keyword);
+      w = words.length > 1 || /[0-9]/.test(keyword) ? 2 : words.length && [...words[0]].length >= 6 ? 1 : 0;
+      weights.set(keyword, w);
+    }
+    return w;
+  }
+
   // A keyword starting with "-" is an exception: it stops its rule matching.
+  // When a rule matches on more than one keyword, the most specific is kept.
   function scanWords(words, out) {
     for (let start = 0; start < words.length; start++) {
       let phrase = "";
@@ -2529,11 +2648,11 @@ window.JEB_WORKER = function jebWorker() {
         phrase = phrase ? phrase + " " + words[n] : words[n];
         const found = index.get(phrase);
         if (!found) continue;
-        for (const [i, kw, exception] of found) {
+        for (const [i, kw, exception, weight] of found) {
           if (exception) (out.blocked || (out.blocked = new Set())).add(i);
           else {
-            if (!out.hits) out.hits = new Map();
-            if (!out.hits.has(i)) out.hits.set(i, kw);
+            if (!out.hits) { out.hits = new Map(); out.weights = new Map(); }
+            if (!out.hits.has(i) || weight > out.weights.get(i)) { out.hits.set(i, kw); out.weights.set(i, weight); }
           }
         }
       }
@@ -2588,6 +2707,9 @@ window.JEB_WORKER = function jebWorker() {
   };
 
   // What a folder passes down: matches, excepted rules and detector matches.
+  // near and nearNamed are the rules and detectors its own name matched, which
+  // count for more with the files directly inside it. whole is the rules whose
+  // term is the whole name of the folder it was found in, passed down too.
   function folderInfo(above, name) {
     const own = scan(name);
     let named = null;
@@ -2595,7 +2717,7 @@ window.JEB_WORKER = function jebWorker() {
       const term = detect(det.kind, det.term, name);
       if (term) (named || (named = new Map())).set(d, term);
     });
-    if (!own.hits && !own.blocked && !named) return above;
+    if (!own.hits && !own.blocked && !named) return above.near || above.nearNamed ? { hits: above.hits, blocked: above.blocked, named: above.named, near: null, nearNamed: null, whole: above.whole } : above;
     let { hits, blocked } = above;
     if (own.blocked) blocked = new Set([...(blocked || []), ...own.blocked]);
     if (own.hits || own.blocked) {
@@ -2603,14 +2725,28 @@ window.JEB_WORKER = function jebWorker() {
       if (blocked) for (const i of blocked) hits.delete(i);
       if (!hits.size) hits = null;
     }
-    return { hits, blocked, named: named ? new Map([...(above.named || []), ...named]) : above.named };
+    let whole = above.whole;
+    if (own.hits) {
+      whole = new Set([...(whole || [])].filter((i) => !own.hits.has(i)));
+      for (const [i, term] of own.hits) if (alone(name, term)) whole.add(i);
+      if (!whole.size) whole = null;
+    }
+    return { hits, blocked, named: named ? new Map([...(above.named || []), ...named]) : above.named,
+      near: own.hits ? new Set(own.hits.keys()) : null, nearNamed: named ? new Set(named.keys()) : null, whole };
   }
   const EVIDENCE = ["", "name", "folder", "both"];
   const better = (a, b) => b.severity - a.severity || b.score - a.score || b.inName - a.inName ||
     (a.label < b.label ? 1 : a.label > b.label ? -1 : 0);
 
+  // backend/confidence.py: the five answers packed into one number, and the points they add up to.
+  const answers = (why) => [why & 3, why >> 2 & 3, why >> 4 & 1, why >> 5 & 1, why >> 6 & 1];
+  const pointsOf = (why) => Math.min(R.confidence.most, answers(why).reduce((a, b) => a + b));
+  const levelOf = (points) => points >= R.confidence.strongFrom ? 3 : points >= R.confidence.fairFrom ? 2 : 1;
+  const sureWords = (points) => ["", "Weak", "Fair", "Strong"][levelOf(points)] + ", " + points + " of " + R.confidence.most;
+  const detectorPoints = (label) => Object.hasOwn(R.confidence.detectors, label) ? R.confidence.detectors[label] : R.confidence.id;
+
   function classify(above, name, full) {
-    const out = { severity: -1, rule: 0, evidence: 0, term: "", also: "" };
+    const out = { severity: -1, rule: 0, evidence: 0, term: "", also: "", why: 0 };
     const [stem, ext] = splitExt(name);
     if (name.startsWith("~$") || (ext && !extensions.has(ext))) return out;
     out.severity = 0;
@@ -2620,37 +2756,43 @@ window.JEB_WORKER = function jebWorker() {
     if (inName && above.blocked) inName = new Map([...inName].filter(([i]) => !above.blocked.has(i)));
     if (inFolder && own.blocked) inFolder = new Map([...inFolder].filter(([i]) => !own.blocked.has(i)));
     let found = null;
-    const add = (n, severity, score, inNm, label, evidence, term) => {
-      (found = found || []).push({ n, severity, score, inName: inNm, label, evidence, term });
+    // where: 2 the file's own name, 1 the folder it is in, 0 a folder further up. what: how specific
+    // the term is. only: the name it was found in is nothing but the term.
+    const add = (n, severity, score, inNm, label, evidence, term, where, what, only) => {
+      (found = found || []).push({ n, severity, score, inName: inNm, label, evidence, term, where, what, only });
     };
     if (inName) {
       for (const [i, term] of inName) {
         const p = R.patterns[i];
-        add(i + 1, p.severity, p.score, 1, p.label, inFolder && inFolder.has(i) ? 3 : 1, term);
+        add(i + 1, p.severity, p.score, 1, p.label, inFolder && inFolder.has(i) ? 3 : 1, term, 2, weightOf(term), alone(stem, term));
       }
     }
     if (inFolder) {
       for (const [i, term] of inFolder) {
         if (inName && inName.has(i)) continue;
         const p = R.patterns[i];
-        add(i + 1, p.severity, p.score, 0, p.label, 2, term);
+        add(i + 1, p.severity, p.score, 0, p.label, 2, term, above.near && above.near.has(i) ? 1 : 0, weightOf(term), !!above.whole && above.whole.has(i));
       }
     }
     for (let d = 0; d < R.detectors.length; d++) {
       const det = R.detectors[d];
       const term = detect(det.kind, det.term, stem);
-      if (term) add(R.patterns.length + d + 1, det.severity, det.score, 1, det.label, 1, term);
+      if (term) add(R.patterns.length + d + 1, det.severity, det.score, 1, det.label, 1, term, 2, detectorPoints(det.label));
     }
     if (above.named) {
       for (const [d, term] of above.named) {
         const det = R.folderDetectors[d];
-        add(R.patterns.length + R.detectors.length + d + 1, det.severity, det.score, 0, det.label, 2, term);
+        add(R.patterns.length + R.detectors.length + d + 1, det.severity, det.score, 0, det.label, 2, term,
+          above.nearNamed && above.nearNamed.has(d) ? 1 : 0, detectorPoints(det.label));
       }
     }
     if (!found) return out;
     found.sort(better);
     const top = found[0];
     out.severity = top.severity; out.rule = top.n; out.evidence = top.evidence; out.term = top.term;
+    // Two countries can share a term: the same word twice is not a second opinion.
+    const agrees = top.evidence === 3 || found.some((f, at) => at && f.term.toLowerCase() !== top.term.toLowerCase());
+    out.why = top.where | top.what << 2 | (fitting.has(ext) ? 16 : 0) | (agrees ? 32 : 0) | (top.only ? 64 : 0);
     if (full && found.length > 1) out.also = found.slice(1).map((f) => f.label).join("; ");
     return out;
   }
@@ -2679,6 +2821,9 @@ window.JEB_WORKER = function jebWorker() {
       folder: new Numbers(Int32Array), size: new Numbers(Float64Array),
       severity: new Numbers(Int8Array), rule: new Numbers(Uint16Array), year: new Numbers(Uint16Array),
       evidence: new Numbers(Uint8Array), status: new Numbers(Uint8Array),
+      // How sure each match is: the four answers of backend/confidence.py in one number.
+      // sure is false for an offline copy from before there was one. bar is the fewest points that count.
+      why: new Numbers(Uint8Array), sure: true, bar: 0, real: null,
       lastPath: "", lastFolder: 0, badStatus: 0, hasStatus: false, warnings: [],
       // Investigate: last opened as Unix seconds, and what the artefact rules found.
       accessed: new Numbers(Uint32Array), spots: new Map(), spotTotals: new Map(), hereOf: [], examined: 0, goneSeen: 0,
@@ -2787,6 +2932,7 @@ window.JEB_WORKER = function jebWorker() {
     L.severity.push(c.severity);
     L.rule.push(c.rule);
     L.evidence.push(c.evidence);
+    L.why.push(c.why);
     L.status.push(number);
     L.accessed.push(more ? secondsOf(more.accessed) : 0);
     if (A) spot(f, folder, name, size, modified, more || NO_MORE);
@@ -2797,9 +2943,12 @@ window.JEB_WORKER = function jebWorker() {
   // An offline copy holds results that are already decided: nothing in it is
   // classified again. Line 1 is the header. Then each folder is a line holding
   // its path as a JSON string, followed by a line per file:
-  //   [name, size, modified, status, severity, rule, evidence, term, also]
+  //   [name, size, modified, status, severity, rule, evidence, term, also, why]
   // with empty values left off the end. "rule" counts from 1 into the header's
-  // rules. listings.package_lines writes the same lines.
+  // rules, and "why" is the answers behind the match's confidence. Every match
+  // is written as it was found: the header's "bar" is where the confidence bar
+  // stood, and a copy without one was made before there was a bar.
+  // listings.package_lines writes the same lines.
   const PACK_START = '{"trawl":';
   const DAMAGED = "This offline copy is damaged.";
 
@@ -2821,11 +2970,13 @@ window.JEB_WORKER = function jebWorker() {
             reviews: new Map(Object.entries(row.reviews || {}).filter(([, r]) => r && typeof r.decision === "string")) };
           L.term = new Strings();
           L.also = new Strings();
+          L.sure = Number.isInteger(row.bar);
+          L.pack.bar = L.sure ? Math.min(Math.max(row.bar, 0), R.confidence.most) : 0;
           L.spots = null; // a copy holds triage results only
         } else if (typeof row === "string") {
           folder = row;
         } else if (Array.isArray(row) && typeof row[0] === "string") {
-          const [name, size = 0, modified = "", status = 0, severity = 0, rule = 0, evidence = 0, term = "", also = ""] = row;
+          const [name, size = 0, modified = "", status = 0, severity = 0, rule = 0, evidence = 0, term = "", also = "", why = 0] = row;
           if (!(size >= 0) || typeof modified !== "string" || typeof term !== "string" || typeof also !== "string") throw new ListingError(DAMAGED);
           L.folder.push(folderIndex(folder));
           L.names.push(name);
@@ -2836,6 +2987,7 @@ window.JEB_WORKER = function jebWorker() {
           L.severity.push(whole(severity, -1, 3));
           L.rule.push(whole(rule, 0, R.patterns.length));
           L.evidence.push(whole(evidence, 0, 3));
+          L.why.push(whole(why, 0, 127));
           L.term.push(term);
           L.also.push(also);
           if (status) L.hasStatus = true;
@@ -2853,7 +3005,7 @@ window.JEB_WORKER = function jebWorker() {
   // The ticked folders as an offline copy: gzipped, then base64 so it can sit
   // inside an HTML file.
   async function pack({ name, countries }) {
-    const place = new Map(), rules = [];
+    const place = new Map(), rules = [], S = L.real || L; // as found, whatever the bar hides
     const lines = [], parts = [];
     let files = 0;
     for (let seq = 0; seq < L.paths.length; seq++) {
@@ -2862,13 +3014,13 @@ window.JEB_WORKER = function jebWorker() {
       lines.push(oneLine(L.paths[seq]));
       for (let at = from; at < to; at++) {
         const i = L.sorted[at], file = L.names.get(i);
-        const c = L.term ? { rule: L.rule.a[i], term: L.term.get(i), also: L.also.get(i) } : classify(L.info[seq], file, true);
+        const c = L.term ? { rule: S.rule.a[i], term: L.term.get(i), also: L.also.get(i) } : classify(L.info[seq], file, true);
         if (c.rule && !place.has(c.rule)) {
           const r = ruleInfo(c.rule);
           rules.push([r.label, r.category, r.severity, r.score]);
           place.set(c.rule, rules.length);
         }
-        const row = [file, L.size.a[i], L.modified.get(i), L.status.a[i], L.severity.a[i], c.rule ? place.get(c.rule) : 0, L.evidence.a[i], c.term, c.also];
+        const row = [file, L.size.a[i], L.modified.get(i), L.status.a[i], S.severity.a[i], c.rule ? place.get(c.rule) : 0, S.evidence.a[i], c.term, c.also, L.why.a[i]];
         while (row.length > 1 && !row[row.length - 1]) row.pop();
         lines.push(oneLine(row));
         files++;
@@ -2879,7 +3031,7 @@ window.JEB_WORKER = function jebWorker() {
     parts.push(new Blob([lines.join("")]));
     const reviews = L.pack ? Object.fromEntries(L.pack.reviews) : {};
     const header = oneLine({ trawl: 1, name: String(name || ""), made: new Date().toISOString().slice(0, 19) + "Z",
-      source: L.pack ? L.pack.source : String(name || ""), countries: countries || [], rules, reviews });
+      source: L.pack ? L.pack.source : String(name || ""), countries: countries || [], rules, reviews, ...(L.sure ? { bar: L.bar } : {}) });
     const zipped = await new Response(new Blob([header, ...parts]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
     const bytes = new Uint8Array(zipped), text = [];
     for (let at = 0; at < bytes.length; at += 24570) text.push(btoa(String.fromCharCode.apply(null, bytes.subarray(at, at + 24570)))); // a multiple of 3
@@ -3638,18 +3790,10 @@ window.JEB_WORKER = function jebWorker() {
     const sorted = new Int32Array(total), place = count.slice(0, n);
     for (let i = 0; i < files; i++) if (!removed[i]) sorted[place[L.folder.a[i]]++] = i;
 
-    // Files directly in each folder: ten numbers, files then bytes, each in the
-    // order High, Medium, Low, No match, System.
-    const own = new Float64Array(n * 10);
-    for (let i = 0; i < total; i++) {
-      const f = sorted[i], at = L.folder.a[f] * 10 + 3 - L.severity.a[f];
-      own[at]++;
-      own[at + 5] += L.size.a[f];
-    }
-
-    Object.assign(L, { format, paths, info, parent, end, sorted, start: count, own, all: rollUp(own, parent), byPath: null, parents: null,
+    Object.assign(L, { format, paths, info, parent, end, sorted, start: count, byPath: null, parents: null,
       cache: null, cells: new Map(), ticks: new Map(), version: 0, on: new Uint8Array(n), has: new Uint8Array(n) });
-    applyTicks();
+    // An offline copy opens with the confidence bar where it stood when the copy was made.
+    setBar(L.pack ? L.pack.bar : 0);
     // As readers.PARTIAL.
     if (format === "chainsaw") L.warnings.push("This lists only the records Chainsaw flagged, not every file on the drive.");
     if (L.badStatus) L.warnings.push(L.badStatus.toLocaleString("en-GB") + " values in the Status column were not recognised and were ignored.");
@@ -3658,6 +3802,53 @@ window.JEB_WORKER = function jebWorker() {
     const from = L.pack ? { name: L.pack.name, made: L.pack.made, source: L.pack.source, countries: L.pack.countries,
       reviews: [...L.pack.reviews].map(([path, r]) => ({ path, decision: r.decision, note: r.note || "", reviewer: r.reviewer || "", reviewed_at: r.reviewed_at || "" })) } : null;
     self.postMessage({ type: "done", summary: { format: names[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from } });
+  }
+
+  // ---------------------------------------------------------------- the confidence bar
+  // A match with fewer points than the bar is counted as no match everywhere.
+  // L.real keeps what was found, and L.severity, L.rule and L.evidence are
+  // what counts. With the bar at 0 they are the same arrays.
+
+  function setBar(bar) {
+    const most = R.confidence.most;
+    bar = L.sure && Number.isInteger(bar) && bar > 0 ? Math.min(bar, most) : 0;
+    if (!L.real) L.real = { severity: L.severity, rule: L.rule, evidence: L.evidence };
+    const real = L.real, files = L.names.length;
+    if (!bar) Object.assign(L, real);
+    else {
+      const severity = new Int8Array(files), rule = new Uint16Array(files), evidence = new Uint8Array(files);
+      for (let i = 0; i < files; i++) {
+        if (real.severity.a[i] > 0 && pointsOf(L.why.a[i]) < bar) continue; // left at no match
+        severity[i] = real.severity.a[i]; rule[i] = real.rule.a[i]; evidence[i] = real.evidence.a[i];
+      }
+      Object.assign(L, { severity: { a: severity }, rule: { a: rule }, evidence: { a: evidence } });
+    }
+    L.bar = bar;
+    // Files directly in each folder: ten numbers, files then bytes, each in the
+    // order High, Medium, Low, No match, System.
+    const own = new Float64Array(L.paths.length * 10);
+    for (let at = 0; at < L.sorted.length; at++) {
+      const f = L.sorted[at], to = L.folder.a[f] * 10 + 3 - L.severity.a[f];
+      own[to]++;
+      own[to + 5] += L.size.a[f];
+    }
+    L.own = own;
+    L.all = rollUp(own, L.parent);
+    applyTicks();
+  }
+
+  // As listings.confidence_of: ticked matches by their points, and where the bar is.
+  function sureness() {
+    const points = new Array(R.confidence.most + 1).fill(0), real = L.real.severity.a;
+    if (L.sure) for (let at = 0; at < L.sorted.length; at++) {
+      const i = L.sorted[at];
+      if (real[i] > 0 && L.on[L.folder.a[i]]) points[pointsOf(L.why.a[i])]++;
+    }
+    return { ready: L.sure, bar: L.bar, points, why: L.sure ? "" : "This offline copy was made before matches had a confidence." };
+  }
+  function bar({ level }) {
+    if (level !== undefined && level !== L.bar) setBar(level);
+    return sureness();
   }
 
   // ---------------------------------------------------------------- ticks
@@ -3866,7 +4057,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // Positions in L.sorted that pass the filters. Kept for paging.
   function matches(f) {
-    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc, f.opened]);
+    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc, f.opened, f.level]);
     if (L.cache && L.cache.key === key) return L.cache.found;
     const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
     const q = f.q.toLowerCase();
@@ -3879,10 +4070,14 @@ window.JEB_WORKER = function jebWorker() {
       if (!/^\d{4}-\d\d-\d\d$/.test(a) || !/^\d{4}-\d\d-\d\d$/.test(b)) throw new ListingError("Give the days as 2024-03-13..2024-03-14.");
       openFrom = secondsOf(a); openTo = secondsOf(b) + 86400;
     }
+    // How sure the match is: Strong, Fair or Weak whether or not the bar counts it, or "under" for all it leaves out.
+    if (f.level && !["1", "2", "3", "under"].includes(String(f.level))) throw new ListingError("Unknown confidence.");
+    const real = L.real.severity.a, level = f.level ? String(f.level) : "";
     let n = 0;
     for (let at = from; at < to; at++) {
       const i = L.sorted[at];
       if (!f.direct && !L.on[L.folder.a[i]]) continue; // an unticked folder can still be looked at
+      if (level && !(L.sure && real[i] > 0 && (level === "under" ? pointsOf(L.why.a[i]) < L.bar : levelOf(pointsOf(L.why.a[i])) === Number(level)))) continue;
       if (f.severity !== "" && L.severity.a[i] !== Number(f.severity)) continue;
       if (f.rule && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).label === f.rule)) continue;
       if (f.category && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).category === f.category)) continue;
@@ -3911,14 +4106,20 @@ window.JEB_WORKER = function jebWorker() {
   function fileRow(i) {
     const seq = L.folder.a[i], name = L.names.get(i);
     // An offline copy carries what was decided when it was made.
-    const c = L.term ? { severity: L.severity.a[i], rule: L.rule.a[i], evidence: L.evidence.a[i], term: L.term.get(i), also: L.also.get(i) }
+    const S = L.real;
+    let c = L.term ? { severity: S.severity.a[i], rule: S.rule.a[i], evidence: S.evidence.a[i], term: L.term.get(i), also: L.also.get(i) }
       : classify(L.info[seq], name, true);
-    const info = c.rule ? ruleInfo(c.rule) : null;
+    let info = c.rule ? ruleInfo(c.rule) : null;
+    // As listings._settle: the points, the answers behind them, and what a match under the bar was.
+    const matched = L.sure && c.severity > 0, points = matched ? pointsOf(L.why.a[i]) : null;
+    const below = matched && points < L.bar ? { severity: c.severity, rule: info.label, category: info.category, evidence: EVIDENCE[c.evidence], term: c.term } : null;
+    if (below) { c = { severity: 0, rule: 0, evidence: 0, term: "", also: "" }; info = null; }
     return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i),
       accessed: stampOf(L.accessed.a[i] || 0), status: R.statuses[L.status.a[i]],
       severity: c.severity, rule: info ? info.label : "", category: info ? info.category : "",
       contents: guess(name, L.size.a[i], info ? info.category : "", info ? info.label : ""),
-      evidence: EVIDENCE[c.evidence], term: c.term, also: c.also };
+      evidence: EVIDENCE[c.evidence], term: c.term, also: c.also,
+      confidence: points, why: matched ? answers(L.why.a[i]) : null, below };
   }
 
   function files({ filters, offset, limit }) {
@@ -3952,7 +4153,7 @@ window.JEB_WORKER = function jebWorker() {
       for (let at = 0; at < L.sorted.length; at++) {
         const i = L.sorted[at], day = L.modified.get(i).slice(0, 10);
         if (/^\d{4}-\d\d-\d\d$/.test(day)) days.set(day, (days.get(day) || 0) + 1);
-        if (L.severity.a[i] >= 2 && L.accessed.a[i]) {
+        if (L.real.severity.a[i] >= 2 && L.accessed.a[i]) { // whatever the confidence bar hides
           const when = stampOf(L.accessed.a[i]).slice(0, 10);
           opened.set(when, (opened.get(when) || 0) + 1);
         }
@@ -3991,11 +4192,13 @@ window.JEB_WORKER = function jebWorker() {
       if (lines.length === 5000) { parts.push(new Blob([lines.join("")])); lines = []; }
     };
     if (kind === "files") {
+      // A match under the bar is written as no match, and its confidence says it was left out.
       write(["Folder", "File", "Size (bytes)", "Modified", "Status", "Sensitivity", "Likely data type",
-        "Category", "Matched on", "Matched term", "Also matched"]);
+        "Category", "Matched on", "Matched term", "Also matched", "Confidence"]);
       for (const i of matches(filters)) {
         const r = fileRow(i);
-        write([r.folder, r.name, r.size, r.modified, r.status, R.severities[r.severity], r.rule, r.category, r.evidence, r.term, r.also]);
+        write([r.folder, r.name, r.size, r.modified, r.status, R.severities[r.severity], r.rule, r.category, r.evidence, r.term, r.also,
+          r.confidence === null ? "" : sureWords(r.confidence) + (r.below ? " (not counted)" : "")]);
       }
     } else {
       write(["Folder", "Files", "Size (bytes)", "High", "Medium", "Low", "No match", "System files", "Likely data types"]);
@@ -4018,7 +4221,7 @@ window.JEB_WORKER = function jebWorker() {
     return new Blob(parts, { type: "text/csv;charset=utf-8" });
   }
 
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, bar };
 
   self.onmessage = async ({ data }) => {
     try {
@@ -4132,6 +4335,8 @@ window.JEB_WORKER = function jebWorker() {
       // Unticking here changes this view only. The file itself never changes.
       tick: (f, on) => tick(f.seq, on),
       tickAll: (on) => tick(0, on),
+      // The confidence bar. Moving it here changes this view only.
+      bar: (level) => ask("bar", { level }),
       index: () => {
         const { rows, countries } = window.JEB_RULES.index;
         return { rows, countries, on: countries.filter(([, name]) => from.countries.includes(name)).map(([code]) => code),

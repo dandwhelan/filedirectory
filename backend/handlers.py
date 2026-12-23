@@ -254,6 +254,7 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
         "cells": listings_mod.cells,
         "files": listings_mod.files,
         "findings": listings_mod.findings,
+        "confidence": listings_mod.confidence_of,
     }
 
     def _handle_listing_get(self, path: str, query: dict):

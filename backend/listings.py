@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
-from . import artefacts, config, contents, pii, regions
+from . import artefacts, confidence, config, contents, pii, regions
 from .names import DETECTORS, FOLDER_DETECTORS, NOTES, for_regions
 from .readers import FORMATS, PARTIAL, ListingError, clean_path, read_listing
 
@@ -68,18 +68,28 @@ class Classifier:
         self.folder_detectors = for_regions(FOLDER_DETECTORS, regions)
         self.matcher = pii.Matcher(patterns)
         self.rank = [(_SEVERITY_NUMBER.get(p["severity"], 1), p["score"]) for p in patterns]
+        self._what: dict[str, int] = {}  # search term -> how specific it is
+        self._length: dict[str, int] = {}  # search term -> how many words it is
         # path -> (matches, excepted rules, detector matches), each including
-        # whatever was inherited from the folders above.
-        self._folders: dict[str, tuple[dict[int, str], set[int], dict[int, str]]] = {"": ({}, set(), {})}
+        # whatever was inherited from the folders above, then the rules and the
+        # detectors that this folder's own name matched, then the rules whose
+        # term is the whole name of the folder it was found in (inherited too).
+        self._folders: dict[str, tuple] = {"": ({}, set(), {}, frozenset(), frozenset(), frozenset())}
 
-    def folder_info(self, path: str) -> tuple[dict[int, str], set[int], dict[int, str]]:
+    def alone(self, name: str, term: str) -> bool:
+        """Whether ``name`` is nothing but the term that matched in it: HR, Payslips, not "HR lunch"."""
+        if term not in self._length:
+            self._length[term] = len(pii.split_words(term))
+        return len(pii.split_words(name)) == self._length[term]
+
+    def folder_info(self, path: str) -> tuple[dict[int, str], set[int], dict[int, str], frozenset[int], frozenset[int], frozenset[int]]:
         todo = []
         while path not in self._folders:
             todo.append(path)
             path = path.rpartition("\\")[0]
         info = self._folders[path]
         for path in reversed(todo):
-            hits, blocked, named = info
+            hits, blocked, named, whole = *info[:3], info[5]
             name = path.rpartition("\\")[2]
             own_hits, own_blocked = self.matcher.scan(name)
             own_named = {i: t for i, d in enumerate(self.folder_detectors) if (t := d[4](name))}
@@ -87,37 +97,59 @@ class Classifier:
                 blocked = blocked | own_blocked
             if own_hits or own_blocked:
                 hits = {i: t for i, t in {**hits, **own_hits}.items() if i not in blocked}
-            info = hits, blocked, {**named, **own_named} if own_named else named
+            if own_hits:
+                whole = (whole - own_hits.keys()) | {i for i, t in own_hits.items() if self.alone(name, t)}
+            info = (hits, blocked, {**named, **own_named} if own_named else named,
+                    frozenset(own_hits), frozenset(own_named), whole)
             self._folders[path] = info
         return info
 
-    def classify(self, folder: str, name: str) -> tuple[int, str, str, str, str, str]:
-        """Return (severity, rule, category, evidence, term, other rules)."""
+    def what(self, term: str) -> int:
+        """How specific a search term is, as confidence.specific."""
+        if term not in self._what:
+            self._what[term] = confidence.specific(term)
+        return self._what[term]
+
+    def classify(self, folder: str, name: str) -> tuple[int, str, str, str, str, str, int, int]:
+        """Return (severity, rule, category, evidence, term, other rules, confidence, why).
+
+        The last two are from backend/confidence.py: the match's points plus
+        one, and the five answers behind them. Both are 0 when nothing matched.
+        """
         if name.startswith("~$") or not pii.is_pii_relevant({"name": name}):
-            return -1, "", "", "", "", ""
-        stem = pii.split_ext(name)[0]
-        in_folder, blocked, named = self.folder_info(folder)
+            return -1, "", "", "", "", "", 0, 0
+        stem, ext = pii.split_ext(name)
+        in_folder, blocked, named, near, near_named, whole = self.folder_info(folder)
         in_name, blocked_here = self.matcher.scan(stem)
         in_name = {i: t for i, t in in_name.items() if i not in blocked}
         in_folder = {i: t for i, t in in_folder.items() if i not in blocked_here}
+        # Each ends with where it was found (2 the name, 1 this folder, 0 further up), how
+        # specific it is, and whether the name it was found in is nothing but the term.
         found = [
             (*self.rank[i], i in in_name, self.patterns[i]["label"], self.patterns[i]["category"],
              "both" if i in in_name and i in in_folder else "name" if i in in_name else "folder",
-             in_name.get(i) or in_folder[i])
+             in_name.get(i) or in_folder[i], 2 if i in in_name else 1 if i in near else 0,
+             self.what(in_name.get(i) or in_folder[i]),
+             self.alone(stem, in_name[i]) if i in in_name else i in whole)
             for i in in_name.keys() | in_folder.keys()
         ]
         for label, category, severity, score, detect, _ in self.detectors:
             term = detect(stem)
             if term:
-                found.append((severity, score, True, label, category, "name", term))
+                found.append((severity, score, True, label, category, "name", term, 2,
+                              confidence.DETECTOR_POINTS.get(label, confidence.ID_POINTS), False))
         for i, term in named.items():
             label, category, severity, score, _, _ = self.folder_detectors[i]
-            found.append((severity, score, False, label, category, "folder", term))
+            found.append((severity, score, False, label, category, "folder", term, 1 if i in near_named else 0,
+                          confidence.DETECTOR_POINTS.get(label, confidence.ID_POINTS), False))
         if not found:
-            return 0, "", "", "", "", ""
+            return 0, "", "", "", "", "", 0, 0
         found.sort(key=lambda x: (x[0], x[1], x[2], x[3]), reverse=True)
-        severity, _, _, rule, category, evidence, term = found[0]
-        return severity, rule, category, evidence, term, "; ".join(f[3] for f in found[1:])
+        severity, _, _, rule, category, evidence, term, where, what, alone = found[0]
+        # Two countries can share a term: the same word twice is not a second opinion.
+        agrees = evidence == "both" or any(f[6].lower() != term.lower() for f in found[1:])
+        why = confidence.pack(where, what, ext in confidence.FITTING, agrees, alone)
+        return severity, rule, category, evidence, term, "; ".join(f[3] for f in found[1:]), confidence.points(why) + 1, why
 
 
 def label_index(patterns: list[dict]) -> list[dict]:
@@ -288,8 +320,8 @@ def import_listing(
         progress("Sorting files by likely data type")
         conn.executemany(
             """INSERT INTO listing_files (listing_id, folder_seq, name, ext, size, modified, accessed, status,
-                                          severity, rule, category, evidence, term, also)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", file_rows())
+                                          severity, rule, category, evidence, term, also, confidence, why)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", file_rows())
         _count(conn, listing_id)
         _apply_ticks(conn, listing_id, name)
         _store_findings(conn, listing_id, kind, spotter, by_folder, opened)
@@ -306,9 +338,9 @@ def import_listing(
 def _count(conn: sqlite3.Connection, listing_id: int) -> None:
     conn.execute("DELETE FROM listing_cells WHERE listing_id = ?", (listing_id,))
     conn.execute(
-        """INSERT INTO listing_cells
-           SELECT listing_id, folder_seq, status, severity, rule, evidence, category, COUNT(*), SUM(size)
-           FROM listing_files WHERE listing_id = ? GROUP BY 2, 3, 4, 5, 6""", (listing_id,))
+        """INSERT INTO listing_cells (listing_id, folder_seq, status, severity, rule, evidence, category, files, bytes, confidence)
+           SELECT listing_id, folder_seq, status, severity, rule, evidence, category, COUNT(*), SUM(size), confidence
+           FROM listing_files WHERE listing_id = ? GROUP BY 2, 3, 4, 5, 6, 10""", (listing_id,))
 
 
 def rescan_listing(conn: sqlite3.Connection, listing_id: int) -> dict:
@@ -320,7 +352,7 @@ def rescan_listing(conn: sqlite3.Connection, listing_id: int) -> dict:
         "SELECT id, folder_seq, name FROM listing_files WHERE listing_id = ?", (listing_id,)).fetchall()
     try:
         conn.executemany(
-            """UPDATE listing_files SET severity=?, rule=?, category=?, evidence=?, term=?, also=?
+            """UPDATE listing_files SET severity=?, rule=?, category=?, evidence=?, term=?, also=?, confidence=?, why=?
                WHERE id=?""",
             ((*classifier.classify(paths[seq], name), fid) for fid, seq, name in rows))
         _count(conn, listing_id)
@@ -374,11 +406,72 @@ def _status_sql(params: dict) -> tuple[str, list]:
     return f" AND status IN ({','.join('?' * len(values))})", values
 
 
+# The confidence bar. ``confidence=3`` in the query string counts the matches
+# with three points or more (backend/confidence.py): a match under the bar is
+# counted as no match in every total, list and download. The two tables below
+# are the stored ones with that applied, so the queries read the same either
+# way. The stored confidence is the points plus one, and a match with none (a
+# listing from before there was one) is never under the bar.
+
+def _bar(params: dict) -> int:
+    return confidence.bar(params.get("confidence"))
+
+
+def _under(bar: int) -> str:
+    return f"severity > 0 AND confidence BETWEEN 1 AND {bar}"
+
+
+def _cells_from(bar: int) -> str:
+    if not bar:
+        return "listing_cells"
+    under = _under(bar)
+    return f"""(SELECT listing_id, folder_seq, status, CASE WHEN {under} THEN 0 ELSE severity END AS severity,
+                       CASE WHEN {under} THEN '' ELSE rule END AS rule,
+                       CASE WHEN {under} THEN '' ELSE evidence END AS evidence,
+                       CASE WHEN {under} THEN '' ELSE category END AS category, files, bytes
+                FROM listing_cells)"""
+
+
+def _files_from(bar: int) -> str:
+    """``under`` marks a match below the bar, and ``was_`` is what it matched."""
+    if not bar:
+        return "listing_files"
+    under = _under(bar)
+    return f"""(SELECT id, listing_id, folder_seq, name, ext, size, modified, accessed, status, confidence, why,
+                       CASE WHEN {under} THEN 0 ELSE severity END AS severity,
+                       CASE WHEN {under} THEN '' ELSE rule END AS rule,
+                       CASE WHEN {under} THEN '' ELSE category END AS category,
+                       CASE WHEN {under} THEN '' ELSE evidence END AS evidence,
+                       CASE WHEN {under} THEN '' ELSE term END AS term,
+                       CASE WHEN {under} THEN '' ELSE also END AS also, ({under}) AS under,
+                       severity AS was_severity, rule AS was_rule, category AS was_category,
+                       evidence AS was_evidence, term AS was_term
+                FROM listing_files)"""
+
+
+def confidence_of(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
+    """Ticked matches by their points, 0 to 6, and where the bar is.
+
+    ``ready`` is false for a listing whose matches have none yet: its search
+    terms need applying again.
+    """
+    get_listing(conn, listing_id)
+    where, args = _status_sql(params)
+    found = dict(conn.execute(
+        f"""SELECT c.confidence, SUM(c.files) FROM listing_cells c JOIN listing_folders d
+              ON d.listing_id = c.listing_id AND d.seq = c.folder_seq AND d.ticked = 1
+            WHERE c.listing_id = ? AND c.severity > 0{where} GROUP BY 1""", [listing_id, *args]).fetchall())
+    ready = 0 not in found
+    return {"ready": ready, "bar": _bar(params) if ready else 0,
+            "points": [found.get(n + 1, 0) for n in range(confidence.MOST + 1)],
+            "why": "" if ready else "Not worked out for this listing yet. Use Re-apply search terms in the More menu."}
+
+
 def summary(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     listing = get_listing(conn, listing_id)
     where, args = _status_sql(params)
     # Counts and the folder ticks are both keyed by (listing_id, folder).
-    base = f"""FROM listing_cells c JOIN listing_folders d
+    base = f"""FROM {_cells_from(_bar(params))} c JOIN listing_folders d
                  ON d.listing_id = c.listing_id AND d.seq = c.folder_seq AND d.ticked = 1
                WHERE c.listing_id = ?{where}"""
     args = [listing_id, *args]
@@ -448,7 +541,7 @@ class _Tree:
     numbers: files, then bytes, both in SEVERITIES order.
     """
 
-    def __init__(self, conn: sqlite3.Connection, listing_id: int, where: str, args: list):
+    def __init__(self, conn: sqlite3.Connection, listing_id: int, where: str, args: list, bar: int = 1):
         self.rows = {r[0]: r[1:] for r in conn.execute(
             "SELECT seq, parent_seq, name, path, ticked FROM listing_folders WHERE listing_id = ? ORDER BY seq", (listing_id,))}
         self.on: dict[int, list[int]] = {}
@@ -456,7 +549,7 @@ class _Tree:
         self.own: dict[int, list[int]] = {}
         for seq, ticked, severity, count, size in conn.execute(
             f"""SELECT c.folder_seq, d.ticked, c.severity, SUM(c.files), SUM(c.bytes)
-                FROM listing_cells c JOIN listing_folders d ON d.listing_id = c.listing_id AND d.seq = c.folder_seq
+                FROM {_cells_from(bar)} c JOIN listing_folders d ON d.listing_id = c.listing_id AND d.seq = c.folder_seq
                 WHERE c.listing_id = ?{where} GROUP BY 1, 3""", [listing_id, *args]):
             for into in (self.own, self.on if ticked else self.off):
                 cell = into.setdefault(seq, [0] * 10)
@@ -498,10 +591,11 @@ def _version(conn: sqlite3.Connection, listing: dict) -> tuple:
 
 
 def _tree(conn: sqlite3.Connection, listing: dict, params: dict) -> _Tree:
-    """The tree for this listing, status filter and set of ticks. The last two are kept."""
+    """The tree for this listing, status filter, confidence bar and set of ticks. The last two are kept."""
     where, args = _status_sql(params)
-    key = (_version(conn, listing), where, tuple(args))
-    tree = _trees.get(key) or _Tree(conn, listing["id"], where, args)
+    bar = _bar(params)
+    key = (_version(conn, listing), where, tuple(args), bar)
+    tree = _trees.get(key) or _Tree(conn, listing["id"], where, args, bar)
     _trees.pop(key, None)
     _trees[key] = tree
     for old in list(_trees)[:-2]:
@@ -620,17 +714,18 @@ def hot_folders(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict
     inside, more = _folder_range(conn, listing_id, params, "f.folder_seq")
     where, args = where + inside, [*args, *more]
     reviews = _latest_reviews(conn, listing["name"])
+    bar = _bar(params)
     rows = conn.execute(
         f"""SELECT f.folder_seq AS seq, d.path, COUNT(*) AS files, SUM(f.size) AS bytes,
                    SUM(f.evidence != 'folder') AS by_name
-            FROM listing_files f JOIN listing_folders d
+            FROM {_files_from(bar)} f JOIN listing_folders d
               ON d.listing_id = f.listing_id AND d.seq = f.folder_seq AND d.ticked = 1
             WHERE f.listing_id = ? AND f.severity = ?{where}
             GROUP BY f.folder_seq ORDER BY files DESC, seq LIMIT 200""", [listing_id, severity, *args]).fetchall()
     rules = defaultdict(list)  # most files first
     status, values = _status_sql(params)
     for seq, label in conn.execute(
-        f"""SELECT folder_seq, rule FROM listing_cells
+        f"""SELECT folder_seq, rule FROM {_cells_from(bar)}
             WHERE listing_id = ? AND severity = ? AND rule != ''{status}
               AND folder_seq IN ({','.join('?' * len(rows))})
             GROUP BY 1, 2 ORDER BY SUM(files) DESC, rule""", [listing_id, severity, *values, *(r["seq"] for r in rows)]):
@@ -681,7 +776,7 @@ def folder_map(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     where, args = _status_sql(params)
     types = [list(r) for r in conn.execute(
         f"""SELECT c.rule, c.severity, SUM(c.files), SUM(c.bytes)
-            FROM listing_cells c JOIN listing_folders d
+            FROM {_cells_from(_bar(params))} c JOIN listing_folders d
               ON d.listing_id = c.listing_id AND d.seq = c.folder_seq AND d.ticked = 1
             WHERE c.listing_id = ? AND c.folder_seq = ?{where} GROUP BY 1, 2 ORDER BY 3 DESC""",
         [listing_id, focus, *args])]
@@ -738,13 +833,14 @@ def cells(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     where, args = _status_sql(params)
     inside, more = _folder_range(conn, listing_id, params, "f.folder_seq")
     where, args = where + inside, [*args, *more]
-    key = (_version(conn, listing), where, tuple(args))
+    bar = _bar(params)
+    key = (_version(conn, listing), where, tuple(args), bar)
     if key not in _cells_cache:
         rows = conn.execute(
             f"""SELECT {_YEAR},
                        f.severity, f.rule, COUNT(*), SUM(f.size), SUM(f.evidence = 'folder'), MAX(f.category),
                        CASE WHEN f.rule = '' THEN '' ELSE {contents.form_sql()} END
-                FROM listing_files f JOIN listing_folders d
+                FROM {_files_from(bar)} f JOIN listing_folders d
                   ON d.listing_id = f.listing_id AND d.seq = f.folder_seq AND d.ticked = 1
                 WHERE f.listing_id = ?{where} GROUP BY 1, 2, 3, 8""", [listing_id, *args]).fetchall()
         # One pass over the files gives both answers: the form only splits the rows further.
@@ -821,6 +917,16 @@ def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tup
             raise ListingError("Give the days as 2024-03-13..2024-03-14.")
         where += " AND f.accessed >= ? AND f.accessed < ?"
         args += [first, (last or first) + "~"]
+    level = params.get("level")
+    if level == "under":  # every match the bar leaves out
+        where += " AND f.under" if _bar(params) else " AND 0"
+    elif level:  # Strong, Fair or Weak, whether or not the bar counts it
+        if level not in ("1", "2", "3"):
+            raise ListingError("Unknown confidence.")
+        first = {"3": confidence.STRONG_FROM, "2": confidence.FAIR_FROM, "1": 0}[level]
+        last = {"3": confidence.MOST, "2": confidence.STRONG_FROM - 1, "1": confidence.FAIR_FROM - 1}[level]
+        where += " AND f.confidence BETWEEN ? AND ?"
+        args += [first + 1, last + 1]
     if params.get("evidence") == "name":
         where += " AND f.evidence IN ('name', 'both')"
     elif params.get("evidence") == "folder":
@@ -833,14 +939,31 @@ def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tup
 
 
 _SORTS = {"severity": "f.severity", "name": "f.name COLLATE NOCASE", "size": "f.size", "modified": None}
-_FILE_SQL = """SELECT f.id, f.folder_seq, d.path AS folder, f.name, f.ext, f.size, f.modified, f.accessed, f.status, f.severity,
-                      f.rule, f.category, f.evidence, f.term, f.also
-               FROM listing_files f JOIN listing_folders d
+_WAS = ("severity", "rule", "category", "evidence", "term")
+
+
+def _file_sql(bar: int) -> str:
+    return f"""SELECT f.id, f.folder_seq, d.path AS folder, f.name, f.ext, f.size, f.modified, f.accessed, f.status, f.severity,
+                      f.rule, f.category, f.evidence, f.term, f.also, f.confidence, f.why
+                      {''.join(f', f.was_{k}' for k in _WAS) if bar else ''}
+               FROM {_files_from(bar)} f JOIN listing_folders d
                  ON d.listing_id = f.listing_id AND d.seq = f.folder_seq WHERE """
+
+
+def _settle(row: dict, bar: int) -> dict:
+    """A file as it is sent: ``confidence`` as its points, or None with no match,
+    ``why`` as the four answers behind them, and ``below`` saying what a match
+    under the bar was, or None."""
+    was = {k: row.pop("was_" + k) for k in _WAS} if bar else None
+    row["below"] = was if was and was["severity"] != row["severity"] else None
+    row["why"] = list(confidence.unpack(row["why"])) if row["confidence"] else None
+    row["confidence"] = row["confidence"] - 1 if row["confidence"] else None
+    return row
 
 
 def files(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     get_listing(conn, listing_id)
+    bar = _bar(params)
     where, args = _file_filter(conn, listing_id, params)
     limit = min(500, max(1, int(params.get("limit") or 100)))
     offset = max(0, int(params.get("offset") or 0))
@@ -848,8 +971,8 @@ def files(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     if params.get("sort") in _SORTS:
         down = "DESC" if params.get("desc") == "1" else "ASC"
         order = f"{_SORTS[params['sort']] or f'{_YEAR} {down}, f.modified'} {down}, f.id"
-    rows = [dict(r) for r in conn.execute(
-        f"{_FILE_SQL}{where} ORDER BY {order} LIMIT ? OFFSET ?", [*args, limit + 1, offset])]
+    rows = [_settle(dict(r), bar) for r in conn.execute(
+        f"{_file_sql(bar)}{where} ORDER BY {order} LIMIT ? OFFSET ?", [*args, limit + 1, offset])]
     for r in rows:
         r["contents"] = contents.guess(r["ext"], r["size"], r["category"], r["rule"])
     return {"files": rows[:limit], "has_more": len(rows) > limit, "offset": offset}
@@ -969,31 +1092,35 @@ def export_csv(conn: sqlite3.Connection, listing_id: int, params: dict) -> Itera
     listing = get_listing(conn, listing_id)
     reviews = _latest_reviews(conn, listing["name"])
     kind = params.get("kind") or "folders"
+    bar = _bar(params)
 
     def decision(path: str) -> tuple[str, str, str]:
         r = _review_for(reviews, path)
         return (r["decision"].replace("_", " "), r["reviewer"], r["note"]) if r else ("", "", "")
 
     if kind == "files":
+        # A match under the bar is written as no match, and its confidence says it was left out.
         header = ["Folder", "File", "Size (bytes)", "Modified", "Status", "Sensitivity", "Likely data type",
-                  "Category", "Matched on", "Matched term", "Also matched", "Review", "Reviewer", "Note"]
+                  "Category", "Matched on", "Matched term", "Also matched", "Confidence", "Review", "Reviewer", "Note"]
         where, args = _file_filter(conn, listing_id, params)
         rows = ([r["folder"], r["name"], r["size"], r["modified"], STATUSES[r["status"]],
                  SEVERITIES[r["severity"]], r["rule"], r["category"], r["evidence"], r["term"], r["also"],
+                 (confidence.words(r["confidence"] - 1) if r["confidence"] else "")
+                 + (" (not counted)" if bar and r["was_severity"] != r["severity"] else ""),
                  *decision(r["folder"])]
-                for r in conn.execute(f"{_FILE_SQL}{where} ORDER BY f.id", args))
+                for r in conn.execute(f"{_file_sql(bar)}{where} ORDER BY f.id", args))
     elif kind == "folders":
         header = ["Folder", "Files", "Size (bytes)", "High", "Medium", "Low", "No match", "System files",
                   "Likely data types", "Review", "Reviewer", "Note"]
         where, args = _status_sql(params)
         rules: dict[int, list[str]] = defaultdict(list)
         for seq, rule, n in conn.execute(
-            f"""SELECT folder_seq, rule, SUM(files) FROM listing_cells
+            f"""SELECT folder_seq, rule, SUM(files) FROM {_cells_from(bar)}
                 WHERE listing_id = ? AND rule != ''{where} GROUP BY 1, 2 ORDER BY 1, 3 DESC""",
             [listing_id, *args]):
             rules[seq].append(f"{rule} ({n:,})")
         direct = _fold(conn.execute(
-            f"""SELECT folder_seq, severity, SUM(files), SUM(bytes) FROM listing_cells
+            f"""SELECT folder_seq, severity, SUM(files), SUM(bytes) FROM {_cells_from(bar)}
                 WHERE listing_id = ?{where} GROUP BY 1, 2""", [listing_id, *args]))
         rows = ([r["path"], c["files"], c["bytes"], *(c["severity"][s] for s in (3, 2, 1, 0, -1)),
                  "; ".join(rules[r["seq"]]), *decision(r["path"])]
@@ -1045,8 +1172,11 @@ def package_lines(conn: sqlite3.Connection, listing_id: int, params: dict) -> It
 
     Line 1 is the header. Each folder is then its path as a JSON string,
     followed by a line per file: [name, size, modified, status, severity,
-    rule, evidence, term, also], with empty values left off the end. ``rule``
-    counts from 1 into the header's rules.
+    rule, evidence, term, also, why], with empty values left off the end.
+    ``rule`` counts from 1 into the header's rules, and ``why`` is the points
+    from backend/confidence.py. Every match is written as it was found: the
+    header's ``bar`` is where the confidence bar stood, and the copy opens there.
+    It is only in the header when every match has a confidence.
     """
     listing = get_listing(conn, listing_id)
     where, args = _status_sql(params)
@@ -1068,19 +1198,20 @@ def package_lines(conn: sqlite3.Connection, listing_id: int, params: dict) -> It
     reviews = {path: {k: r[k] for k in ("decision", "note", "reviewer", "reviewed_at")}
                for path, r in _latest_reviews(conn, listing["name"]).items() if path in kept}
     names = {code: name for code, name, _ in regions.REGIONS}
+    sure = confidence_of(conn, listing_id, params)
     yield _one_line({
         "trawl": 1, "name": listing["name"], "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "source": listing["source_file"], "countries": [names[c] for c in pii.get_regions(conn) if c in names],
-        "rules": rules, "reviews": reviews})
+        "rules": rules, "reviews": reviews, **({"bar": sure["bar"]} if sure["ready"] else {})})
 
     folder = None
-    for path, name, size, modified, status, severity, rule, evidence, term, also in conn.execute(
-            f"""SELECT d.path, f.name, f.size, f.modified, f.status, f.severity, f.rule, f.evidence, f.term, f.also
+    for path, name, size, modified, status, severity, rule, evidence, term, also, why in conn.execute(
+            f"""SELECT d.path, f.name, f.size, f.modified, f.status, f.severity, f.rule, f.evidence, f.term, f.also, f.why
                 {source} ORDER BY d.seq, f.id""", [listing_id, *args]):
         if path != folder:
             folder = path
             yield _one_line(path)
-        row = [name, size, modified, status, severity, place.get(rule, 0), _EVIDENCE_NUMBER.get(evidence, 0), term, also]
+        row = [name, size, modified, status, severity, place.get(rule, 0), _EVIDENCE_NUMBER.get(evidence, 0), term, also, why]
         while len(row) > 1 and not row[-1]:
             row.pop()
         yield _one_line(row)

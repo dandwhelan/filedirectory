@@ -700,12 +700,25 @@ def split_words(text: str) -> list[str]:
     return _WORD.findall(text.lower())
 
 
+def keyword_weight(keyword: str) -> int:
+    """How specific a search term is: 2 a phrase or a code with a digit in it
+    (P45), 1 one word of six letters or more, 0 one short word (bank, cv).
+
+    Used to pick the keyword to report when a rule matches more than once, and
+    as part of the confidence in a match (backend/confidence.py).
+    """
+    words = split_words(keyword)
+    if len(words) > 1 or any(ch in "0123456789" for ch in keyword):
+        return 2
+    return 1 if words and len(words[0]) >= 6 else 0
+
+
 class Matcher:
     """Looks up whole words and phrases, so cost does not grow with the rules."""
 
     def __init__(self, patterns: list[dict]):
-        # phrase -> [(pattern index, keyword, is an exception)]
-        self._index: dict[str, list[tuple[int, str, bool]]] = {}
+        # phrase -> [(pattern index, keyword, is an exception, keyword_weight)]
+        self._index: dict[str, list[tuple[int, str, bool, int]]] = {}
         self._max_words = 1
         for i, pat in enumerate(patterns):
             for kw in pat["keywords"]:
@@ -721,18 +734,24 @@ class Matcher:
                         not last.isalpha() and not last.isdigit()
                     ):
                         forms.append(forms[0] + "s")  # invoice -> invoices, P60 -> P60s
+                    weight = keyword_weight(kw)
                     for form in forms:
-                        self._index.setdefault(form, []).append((i, kw, kw.startswith("-")))
+                        self._index.setdefault(form, []).append((i, kw, kw.startswith("-"), weight))
 
     def scan(self, text: str) -> tuple[dict[int, str], set[int]]:
-        """Return ({pattern index: keyword that matched}, {excepted patterns})."""
+        """Return ({pattern index: keyword that matched}, {excepted patterns}).
+
+        When a rule matches on more than one keyword, the most specific is
+        kept ("bank statement", not "bank"), and of two alike the first.
+        """
         hits: dict[int, str] = {}
         blocked: set[int] = set()
+        weights: dict[int, int] = {}
         text = VRM.sub(" ", text)
-        self._scan(split_words(text), hits, blocked)
+        self._scan(split_words(text), hits, blocked, weights)
         camel = _CAMEL.sub(r"\1 ", text)
         if camel != text:
-            self._scan(split_words(camel), hits, blocked)
+            self._scan(split_words(camel), hits, blocked, weights)
         for i in blocked:
             hits.pop(i, None)
         return hits, blocked
@@ -740,17 +759,18 @@ class Matcher:
     def find(self, text: str) -> dict[int, str]:
         return self.scan(text)[0]
 
-    def _scan(self, words: list[str], hits: dict[int, str], blocked: set[int]) -> None:
+    def _scan(self, words: list[str], hits: dict[int, str], blocked: set[int], weights: dict[int, int]) -> None:
         index = self._index
         for start in range(len(words)):
             phrase = ""
             for word in words[start:start + self._max_words]:
                 phrase = f"{phrase} {word}" if phrase else word
-                for i, kw, exception in index.get(phrase, ()):
+                for i, kw, exception, weight in index.get(phrase, ()):
                     if exception:
                         blocked.add(i)
-                    else:
-                        hits.setdefault(i, kw)
+                    elif weight > weights.get(i, -1):
+                        hits[i] = kw
+                        weights[i] = weight
 
 
 def _one_per_country_term(hits: dict[int, str], patterns: list[dict]) -> list[int]:

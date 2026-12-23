@@ -63,7 +63,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // ---------------------------------------------------------------- rules
 
-  let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, bandsOf, maxWords = 1;
+  let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, bandsOf, fitting, maxWords = 1;
   let A = null; // the Investigate rules, indexed as artefacts.Spotter does
 
   function setRules(rules) {
@@ -78,6 +78,9 @@ window.JEB_WORKER = function jebWorker() {
     for (const [kind, list] of Object.entries(R.fileKinds)) for (const ext of list) kindOf.set(ext, kind);
     bandsOf = new Map();
     for (const [list, bands] of R.contents.bands) for (const ext of list) bandsOf.set(ext, bands);
+    fitting = new Set(R.confidence ? R.confidence.fits : []);
+    weights.clear();
+    lengths.clear();
     A = null;
     if (R.artefacts) {
       const rules = R.artefacts.rules.map((r) => ({ ...r, nameSet: new Set(r.names), skipSet: new Set(r.skip),
@@ -103,7 +106,7 @@ window.JEB_WORKER = function jebWorker() {
           if ((last.length >= 4 && alpha && !last.endsWith("s")) || (!alpha && !/^\p{Nd}+$/u.test(last))) forms.push(forms[0] + "s");
           for (const form of forms) {
             if (!index.has(form)) index.set(form, []);
-            index.get(form).push([i, keyword, keyword.startsWith("-")]);
+            index.get(form).push([i, keyword, keyword.startsWith("-"), weightOf(keyword)]);
           }
         }
       }
@@ -137,7 +140,27 @@ window.JEB_WORKER = function jebWorker() {
       .toLowerCase().match(RX.word) || [];
   }
 
+  // pii.keyword_weight: how specific a search term is. 2 a phrase or a code with
+  // a digit in it, 1 one word of six letters or more, 0 one short word.
+  const weights = new Map(), lengths = new Map();
+  // Classifier.alone: whether a name is nothing but the term that matched in it.
+  function alone(name, term) {
+    let n = lengths.get(term);
+    if (n === undefined) lengths.set(term, n = splitWords(term).length);
+    return splitWords(name).length === n;
+  }
+  function weightOf(keyword) {
+    let w = weights.get(keyword);
+    if (w === undefined) {
+      const words = splitWords(keyword);
+      w = words.length > 1 || /[0-9]/.test(keyword) ? 2 : words.length && [...words[0]].length >= 6 ? 1 : 0;
+      weights.set(keyword, w);
+    }
+    return w;
+  }
+
   // A keyword starting with "-" is an exception: it stops its rule matching.
+  // When a rule matches on more than one keyword, the most specific is kept.
   function scanWords(words, out) {
     for (let start = 0; start < words.length; start++) {
       let phrase = "";
@@ -145,11 +168,11 @@ window.JEB_WORKER = function jebWorker() {
         phrase = phrase ? phrase + " " + words[n] : words[n];
         const found = index.get(phrase);
         if (!found) continue;
-        for (const [i, kw, exception] of found) {
+        for (const [i, kw, exception, weight] of found) {
           if (exception) (out.blocked || (out.blocked = new Set())).add(i);
           else {
-            if (!out.hits) out.hits = new Map();
-            if (!out.hits.has(i)) out.hits.set(i, kw);
+            if (!out.hits) { out.hits = new Map(); out.weights = new Map(); }
+            if (!out.hits.has(i) || weight > out.weights.get(i)) { out.hits.set(i, kw); out.weights.set(i, weight); }
           }
         }
       }
@@ -204,6 +227,9 @@ window.JEB_WORKER = function jebWorker() {
   };
 
   // What a folder passes down: matches, excepted rules and detector matches.
+  // near and nearNamed are the rules and detectors its own name matched, which
+  // count for more with the files directly inside it. whole is the rules whose
+  // term is the whole name of the folder it was found in, passed down too.
   function folderInfo(above, name) {
     const own = scan(name);
     let named = null;
@@ -211,7 +237,7 @@ window.JEB_WORKER = function jebWorker() {
       const term = detect(det.kind, det.term, name);
       if (term) (named || (named = new Map())).set(d, term);
     });
-    if (!own.hits && !own.blocked && !named) return above;
+    if (!own.hits && !own.blocked && !named) return above.near || above.nearNamed ? { hits: above.hits, blocked: above.blocked, named: above.named, near: null, nearNamed: null, whole: above.whole } : above;
     let { hits, blocked } = above;
     if (own.blocked) blocked = new Set([...(blocked || []), ...own.blocked]);
     if (own.hits || own.blocked) {
@@ -219,14 +245,28 @@ window.JEB_WORKER = function jebWorker() {
       if (blocked) for (const i of blocked) hits.delete(i);
       if (!hits.size) hits = null;
     }
-    return { hits, blocked, named: named ? new Map([...(above.named || []), ...named]) : above.named };
+    let whole = above.whole;
+    if (own.hits) {
+      whole = new Set([...(whole || [])].filter((i) => !own.hits.has(i)));
+      for (const [i, term] of own.hits) if (alone(name, term)) whole.add(i);
+      if (!whole.size) whole = null;
+    }
+    return { hits, blocked, named: named ? new Map([...(above.named || []), ...named]) : above.named,
+      near: own.hits ? new Set(own.hits.keys()) : null, nearNamed: named ? new Set(named.keys()) : null, whole };
   }
   const EVIDENCE = ["", "name", "folder", "both"];
   const better = (a, b) => b.severity - a.severity || b.score - a.score || b.inName - a.inName ||
     (a.label < b.label ? 1 : a.label > b.label ? -1 : 0);
 
+  // backend/confidence.py: the five answers packed into one number, and the points they add up to.
+  const answers = (why) => [why & 3, why >> 2 & 3, why >> 4 & 1, why >> 5 & 1, why >> 6 & 1];
+  const pointsOf = (why) => Math.min(R.confidence.most, answers(why).reduce((a, b) => a + b));
+  const levelOf = (points) => points >= R.confidence.strongFrom ? 3 : points >= R.confidence.fairFrom ? 2 : 1;
+  const sureWords = (points) => ["", "Weak", "Fair", "Strong"][levelOf(points)] + ", " + points + " of " + R.confidence.most;
+  const detectorPoints = (label) => Object.hasOwn(R.confidence.detectors, label) ? R.confidence.detectors[label] : R.confidence.id;
+
   function classify(above, name, full) {
-    const out = { severity: -1, rule: 0, evidence: 0, term: "", also: "" };
+    const out = { severity: -1, rule: 0, evidence: 0, term: "", also: "", why: 0 };
     const [stem, ext] = splitExt(name);
     if (name.startsWith("~$") || (ext && !extensions.has(ext))) return out;
     out.severity = 0;
@@ -236,37 +276,43 @@ window.JEB_WORKER = function jebWorker() {
     if (inName && above.blocked) inName = new Map([...inName].filter(([i]) => !above.blocked.has(i)));
     if (inFolder && own.blocked) inFolder = new Map([...inFolder].filter(([i]) => !own.blocked.has(i)));
     let found = null;
-    const add = (n, severity, score, inNm, label, evidence, term) => {
-      (found = found || []).push({ n, severity, score, inName: inNm, label, evidence, term });
+    // where: 2 the file's own name, 1 the folder it is in, 0 a folder further up. what: how specific
+    // the term is. only: the name it was found in is nothing but the term.
+    const add = (n, severity, score, inNm, label, evidence, term, where, what, only) => {
+      (found = found || []).push({ n, severity, score, inName: inNm, label, evidence, term, where, what, only });
     };
     if (inName) {
       for (const [i, term] of inName) {
         const p = R.patterns[i];
-        add(i + 1, p.severity, p.score, 1, p.label, inFolder && inFolder.has(i) ? 3 : 1, term);
+        add(i + 1, p.severity, p.score, 1, p.label, inFolder && inFolder.has(i) ? 3 : 1, term, 2, weightOf(term), alone(stem, term));
       }
     }
     if (inFolder) {
       for (const [i, term] of inFolder) {
         if (inName && inName.has(i)) continue;
         const p = R.patterns[i];
-        add(i + 1, p.severity, p.score, 0, p.label, 2, term);
+        add(i + 1, p.severity, p.score, 0, p.label, 2, term, above.near && above.near.has(i) ? 1 : 0, weightOf(term), !!above.whole && above.whole.has(i));
       }
     }
     for (let d = 0; d < R.detectors.length; d++) {
       const det = R.detectors[d];
       const term = detect(det.kind, det.term, stem);
-      if (term) add(R.patterns.length + d + 1, det.severity, det.score, 1, det.label, 1, term);
+      if (term) add(R.patterns.length + d + 1, det.severity, det.score, 1, det.label, 1, term, 2, detectorPoints(det.label));
     }
     if (above.named) {
       for (const [d, term] of above.named) {
         const det = R.folderDetectors[d];
-        add(R.patterns.length + R.detectors.length + d + 1, det.severity, det.score, 0, det.label, 2, term);
+        add(R.patterns.length + R.detectors.length + d + 1, det.severity, det.score, 0, det.label, 2, term,
+          above.nearNamed && above.nearNamed.has(d) ? 1 : 0, detectorPoints(det.label));
       }
     }
     if (!found) return out;
     found.sort(better);
     const top = found[0];
     out.severity = top.severity; out.rule = top.n; out.evidence = top.evidence; out.term = top.term;
+    // Two countries can share a term: the same word twice is not a second opinion.
+    const agrees = top.evidence === 3 || found.some((f, at) => at && f.term.toLowerCase() !== top.term.toLowerCase());
+    out.why = top.where | top.what << 2 | (fitting.has(ext) ? 16 : 0) | (agrees ? 32 : 0) | (top.only ? 64 : 0);
     if (full && found.length > 1) out.also = found.slice(1).map((f) => f.label).join("; ");
     return out;
   }
@@ -295,6 +341,9 @@ window.JEB_WORKER = function jebWorker() {
       folder: new Numbers(Int32Array), size: new Numbers(Float64Array),
       severity: new Numbers(Int8Array), rule: new Numbers(Uint16Array), year: new Numbers(Uint16Array),
       evidence: new Numbers(Uint8Array), status: new Numbers(Uint8Array),
+      // How sure each match is: the four answers of backend/confidence.py in one number.
+      // sure is false for an offline copy from before there was one. bar is the fewest points that count.
+      why: new Numbers(Uint8Array), sure: true, bar: 0, real: null,
       lastPath: "", lastFolder: 0, badStatus: 0, hasStatus: false, warnings: [],
       // Investigate: last opened as Unix seconds, and what the artefact rules found.
       accessed: new Numbers(Uint32Array), spots: new Map(), spotTotals: new Map(), hereOf: [], examined: 0, goneSeen: 0,
@@ -403,6 +452,7 @@ window.JEB_WORKER = function jebWorker() {
     L.severity.push(c.severity);
     L.rule.push(c.rule);
     L.evidence.push(c.evidence);
+    L.why.push(c.why);
     L.status.push(number);
     L.accessed.push(more ? secondsOf(more.accessed) : 0);
     if (A) spot(f, folder, name, size, modified, more || NO_MORE);
@@ -413,9 +463,12 @@ window.JEB_WORKER = function jebWorker() {
   // An offline copy holds results that are already decided: nothing in it is
   // classified again. Line 1 is the header. Then each folder is a line holding
   // its path as a JSON string, followed by a line per file:
-  //   [name, size, modified, status, severity, rule, evidence, term, also]
+  //   [name, size, modified, status, severity, rule, evidence, term, also, why]
   // with empty values left off the end. "rule" counts from 1 into the header's
-  // rules. listings.package_lines writes the same lines.
+  // rules, and "why" is the answers behind the match's confidence. Every match
+  // is written as it was found: the header's "bar" is where the confidence bar
+  // stood, and a copy without one was made before there was a bar.
+  // listings.package_lines writes the same lines.
   const PACK_START = '{"trawl":';
   const DAMAGED = "This offline copy is damaged.";
 
@@ -437,11 +490,13 @@ window.JEB_WORKER = function jebWorker() {
             reviews: new Map(Object.entries(row.reviews || {}).filter(([, r]) => r && typeof r.decision === "string")) };
           L.term = new Strings();
           L.also = new Strings();
+          L.sure = Number.isInteger(row.bar);
+          L.pack.bar = L.sure ? Math.min(Math.max(row.bar, 0), R.confidence.most) : 0;
           L.spots = null; // a copy holds triage results only
         } else if (typeof row === "string") {
           folder = row;
         } else if (Array.isArray(row) && typeof row[0] === "string") {
-          const [name, size = 0, modified = "", status = 0, severity = 0, rule = 0, evidence = 0, term = "", also = ""] = row;
+          const [name, size = 0, modified = "", status = 0, severity = 0, rule = 0, evidence = 0, term = "", also = "", why = 0] = row;
           if (!(size >= 0) || typeof modified !== "string" || typeof term !== "string" || typeof also !== "string") throw new ListingError(DAMAGED);
           L.folder.push(folderIndex(folder));
           L.names.push(name);
@@ -452,6 +507,7 @@ window.JEB_WORKER = function jebWorker() {
           L.severity.push(whole(severity, -1, 3));
           L.rule.push(whole(rule, 0, R.patterns.length));
           L.evidence.push(whole(evidence, 0, 3));
+          L.why.push(whole(why, 0, 127));
           L.term.push(term);
           L.also.push(also);
           if (status) L.hasStatus = true;
@@ -469,7 +525,7 @@ window.JEB_WORKER = function jebWorker() {
   // The ticked folders as an offline copy: gzipped, then base64 so it can sit
   // inside an HTML file.
   async function pack({ name, countries }) {
-    const place = new Map(), rules = [];
+    const place = new Map(), rules = [], S = L.real || L; // as found, whatever the bar hides
     const lines = [], parts = [];
     let files = 0;
     for (let seq = 0; seq < L.paths.length; seq++) {
@@ -478,13 +534,13 @@ window.JEB_WORKER = function jebWorker() {
       lines.push(oneLine(L.paths[seq]));
       for (let at = from; at < to; at++) {
         const i = L.sorted[at], file = L.names.get(i);
-        const c = L.term ? { rule: L.rule.a[i], term: L.term.get(i), also: L.also.get(i) } : classify(L.info[seq], file, true);
+        const c = L.term ? { rule: S.rule.a[i], term: L.term.get(i), also: L.also.get(i) } : classify(L.info[seq], file, true);
         if (c.rule && !place.has(c.rule)) {
           const r = ruleInfo(c.rule);
           rules.push([r.label, r.category, r.severity, r.score]);
           place.set(c.rule, rules.length);
         }
-        const row = [file, L.size.a[i], L.modified.get(i), L.status.a[i], L.severity.a[i], c.rule ? place.get(c.rule) : 0, L.evidence.a[i], c.term, c.also];
+        const row = [file, L.size.a[i], L.modified.get(i), L.status.a[i], S.severity.a[i], c.rule ? place.get(c.rule) : 0, S.evidence.a[i], c.term, c.also, L.why.a[i]];
         while (row.length > 1 && !row[row.length - 1]) row.pop();
         lines.push(oneLine(row));
         files++;
@@ -495,7 +551,7 @@ window.JEB_WORKER = function jebWorker() {
     parts.push(new Blob([lines.join("")]));
     const reviews = L.pack ? Object.fromEntries(L.pack.reviews) : {};
     const header = oneLine({ trawl: 1, name: String(name || ""), made: new Date().toISOString().slice(0, 19) + "Z",
-      source: L.pack ? L.pack.source : String(name || ""), countries: countries || [], rules, reviews });
+      source: L.pack ? L.pack.source : String(name || ""), countries: countries || [], rules, reviews, ...(L.sure ? { bar: L.bar } : {}) });
     const zipped = await new Response(new Blob([header, ...parts]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
     const bytes = new Uint8Array(zipped), text = [];
     for (let at = 0; at < bytes.length; at += 24570) text.push(btoa(String.fromCharCode.apply(null, bytes.subarray(at, at + 24570)))); // a multiple of 3
@@ -1254,18 +1310,10 @@ window.JEB_WORKER = function jebWorker() {
     const sorted = new Int32Array(total), place = count.slice(0, n);
     for (let i = 0; i < files; i++) if (!removed[i]) sorted[place[L.folder.a[i]]++] = i;
 
-    // Files directly in each folder: ten numbers, files then bytes, each in the
-    // order High, Medium, Low, No match, System.
-    const own = new Float64Array(n * 10);
-    for (let i = 0; i < total; i++) {
-      const f = sorted[i], at = L.folder.a[f] * 10 + 3 - L.severity.a[f];
-      own[at]++;
-      own[at + 5] += L.size.a[f];
-    }
-
-    Object.assign(L, { format, paths, info, parent, end, sorted, start: count, own, all: rollUp(own, parent), byPath: null, parents: null,
+    Object.assign(L, { format, paths, info, parent, end, sorted, start: count, byPath: null, parents: null,
       cache: null, cells: new Map(), ticks: new Map(), version: 0, on: new Uint8Array(n), has: new Uint8Array(n) });
-    applyTicks();
+    // An offline copy opens with the confidence bar where it stood when the copy was made.
+    setBar(L.pack ? L.pack.bar : 0);
     // As readers.PARTIAL.
     if (format === "chainsaw") L.warnings.push("This lists only the records Chainsaw flagged, not every file on the drive.");
     if (L.badStatus) L.warnings.push(L.badStatus.toLocaleString("en-GB") + " values in the Status column were not recognised and were ignored.");
@@ -1274,6 +1322,53 @@ window.JEB_WORKER = function jebWorker() {
     const from = L.pack ? { name: L.pack.name, made: L.pack.made, source: L.pack.source, countries: L.pack.countries,
       reviews: [...L.pack.reviews].map(([path, r]) => ({ path, decision: r.decision, note: r.note || "", reviewer: r.reviewer || "", reviewed_at: r.reviewed_at || "" })) } : null;
     self.postMessage({ type: "done", summary: { format: names[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from } });
+  }
+
+  // ---------------------------------------------------------------- the confidence bar
+  // A match with fewer points than the bar is counted as no match everywhere.
+  // L.real keeps what was found, and L.severity, L.rule and L.evidence are
+  // what counts. With the bar at 0 they are the same arrays.
+
+  function setBar(bar) {
+    const most = R.confidence.most;
+    bar = L.sure && Number.isInteger(bar) && bar > 0 ? Math.min(bar, most) : 0;
+    if (!L.real) L.real = { severity: L.severity, rule: L.rule, evidence: L.evidence };
+    const real = L.real, files = L.names.length;
+    if (!bar) Object.assign(L, real);
+    else {
+      const severity = new Int8Array(files), rule = new Uint16Array(files), evidence = new Uint8Array(files);
+      for (let i = 0; i < files; i++) {
+        if (real.severity.a[i] > 0 && pointsOf(L.why.a[i]) < bar) continue; // left at no match
+        severity[i] = real.severity.a[i]; rule[i] = real.rule.a[i]; evidence[i] = real.evidence.a[i];
+      }
+      Object.assign(L, { severity: { a: severity }, rule: { a: rule }, evidence: { a: evidence } });
+    }
+    L.bar = bar;
+    // Files directly in each folder: ten numbers, files then bytes, each in the
+    // order High, Medium, Low, No match, System.
+    const own = new Float64Array(L.paths.length * 10);
+    for (let at = 0; at < L.sorted.length; at++) {
+      const f = L.sorted[at], to = L.folder.a[f] * 10 + 3 - L.severity.a[f];
+      own[to]++;
+      own[to + 5] += L.size.a[f];
+    }
+    L.own = own;
+    L.all = rollUp(own, L.parent);
+    applyTicks();
+  }
+
+  // As listings.confidence_of: ticked matches by their points, and where the bar is.
+  function sureness() {
+    const points = new Array(R.confidence.most + 1).fill(0), real = L.real.severity.a;
+    if (L.sure) for (let at = 0; at < L.sorted.length; at++) {
+      const i = L.sorted[at];
+      if (real[i] > 0 && L.on[L.folder.a[i]]) points[pointsOf(L.why.a[i])]++;
+    }
+    return { ready: L.sure, bar: L.bar, points, why: L.sure ? "" : "This offline copy was made before matches had a confidence." };
+  }
+  function bar({ level }) {
+    if (level !== undefined && level !== L.bar) setBar(level);
+    return sureness();
   }
 
   // ---------------------------------------------------------------- ticks
@@ -1482,7 +1577,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // Positions in L.sorted that pass the filters. Kept for paging.
   function matches(f) {
-    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc, f.opened]);
+    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc, f.opened, f.level]);
     if (L.cache && L.cache.key === key) return L.cache.found;
     const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
     const q = f.q.toLowerCase();
@@ -1495,10 +1590,14 @@ window.JEB_WORKER = function jebWorker() {
       if (!/^\d{4}-\d\d-\d\d$/.test(a) || !/^\d{4}-\d\d-\d\d$/.test(b)) throw new ListingError("Give the days as 2024-03-13..2024-03-14.");
       openFrom = secondsOf(a); openTo = secondsOf(b) + 86400;
     }
+    // How sure the match is: Strong, Fair or Weak whether or not the bar counts it, or "under" for all it leaves out.
+    if (f.level && !["1", "2", "3", "under"].includes(String(f.level))) throw new ListingError("Unknown confidence.");
+    const real = L.real.severity.a, level = f.level ? String(f.level) : "";
     let n = 0;
     for (let at = from; at < to; at++) {
       const i = L.sorted[at];
       if (!f.direct && !L.on[L.folder.a[i]]) continue; // an unticked folder can still be looked at
+      if (level && !(L.sure && real[i] > 0 && (level === "under" ? pointsOf(L.why.a[i]) < L.bar : levelOf(pointsOf(L.why.a[i])) === Number(level)))) continue;
       if (f.severity !== "" && L.severity.a[i] !== Number(f.severity)) continue;
       if (f.rule && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).label === f.rule)) continue;
       if (f.category && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).category === f.category)) continue;
@@ -1527,14 +1626,20 @@ window.JEB_WORKER = function jebWorker() {
   function fileRow(i) {
     const seq = L.folder.a[i], name = L.names.get(i);
     // An offline copy carries what was decided when it was made.
-    const c = L.term ? { severity: L.severity.a[i], rule: L.rule.a[i], evidence: L.evidence.a[i], term: L.term.get(i), also: L.also.get(i) }
+    const S = L.real;
+    let c = L.term ? { severity: S.severity.a[i], rule: S.rule.a[i], evidence: S.evidence.a[i], term: L.term.get(i), also: L.also.get(i) }
       : classify(L.info[seq], name, true);
-    const info = c.rule ? ruleInfo(c.rule) : null;
+    let info = c.rule ? ruleInfo(c.rule) : null;
+    // As listings._settle: the points, the answers behind them, and what a match under the bar was.
+    const matched = L.sure && c.severity > 0, points = matched ? pointsOf(L.why.a[i]) : null;
+    const below = matched && points < L.bar ? { severity: c.severity, rule: info.label, category: info.category, evidence: EVIDENCE[c.evidence], term: c.term } : null;
+    if (below) { c = { severity: 0, rule: 0, evidence: 0, term: "", also: "" }; info = null; }
     return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i),
       accessed: stampOf(L.accessed.a[i] || 0), status: R.statuses[L.status.a[i]],
       severity: c.severity, rule: info ? info.label : "", category: info ? info.category : "",
       contents: guess(name, L.size.a[i], info ? info.category : "", info ? info.label : ""),
-      evidence: EVIDENCE[c.evidence], term: c.term, also: c.also };
+      evidence: EVIDENCE[c.evidence], term: c.term, also: c.also,
+      confidence: points, why: matched ? answers(L.why.a[i]) : null, below };
   }
 
   function files({ filters, offset, limit }) {
@@ -1568,7 +1673,7 @@ window.JEB_WORKER = function jebWorker() {
       for (let at = 0; at < L.sorted.length; at++) {
         const i = L.sorted[at], day = L.modified.get(i).slice(0, 10);
         if (/^\d{4}-\d\d-\d\d$/.test(day)) days.set(day, (days.get(day) || 0) + 1);
-        if (L.severity.a[i] >= 2 && L.accessed.a[i]) {
+        if (L.real.severity.a[i] >= 2 && L.accessed.a[i]) { // whatever the confidence bar hides
           const when = stampOf(L.accessed.a[i]).slice(0, 10);
           opened.set(when, (opened.get(when) || 0) + 1);
         }
@@ -1607,11 +1712,13 @@ window.JEB_WORKER = function jebWorker() {
       if (lines.length === 5000) { parts.push(new Blob([lines.join("")])); lines = []; }
     };
     if (kind === "files") {
+      // A match under the bar is written as no match, and its confidence says it was left out.
       write(["Folder", "File", "Size (bytes)", "Modified", "Status", "Sensitivity", "Likely data type",
-        "Category", "Matched on", "Matched term", "Also matched"]);
+        "Category", "Matched on", "Matched term", "Also matched", "Confidence"]);
       for (const i of matches(filters)) {
         const r = fileRow(i);
-        write([r.folder, r.name, r.size, r.modified, r.status, R.severities[r.severity], r.rule, r.category, r.evidence, r.term, r.also]);
+        write([r.folder, r.name, r.size, r.modified, r.status, R.severities[r.severity], r.rule, r.category, r.evidence, r.term, r.also,
+          r.confidence === null ? "" : sureWords(r.confidence) + (r.below ? " (not counted)" : "")]);
       }
     } else {
       write(["Folder", "Files", "Size (bytes)", "High", "Medium", "Low", "No match", "System files", "Likely data types"]);
@@ -1634,7 +1741,7 @@ window.JEB_WORKER = function jebWorker() {
     return new Blob(parts, { type: "text/csv;charset=utf-8" });
   }
 
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, bar };
 
   self.onmessage = async ({ data }) => {
     try {

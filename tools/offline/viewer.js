@@ -92,6 +92,8 @@
       // Unticking here changes this view only. The file itself never changes.
       tick: (f, on) => tick(f.seq, on),
       tickAll: (on) => tick(0, on),
+      // The confidence bar. Moving it here changes this view only.
+      bar: (level) => ask("bar", { level }),
       index: () => {
         const { rows, countries } = window.JEB_RULES.index;
         return { rows, countries, on: countries.filter(([, name]) => from.countries.includes(name)).map(([code]) => code),

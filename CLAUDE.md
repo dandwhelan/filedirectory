@@ -55,6 +55,8 @@ Backend (split from the old `app.py` monolith):
 - `backend/listings.py` — whole-drive listings: `Classifier`, import, folder
   roll-ups, queries, reviews, CSV export. Folders are numbered depth first, so
   a subtree is the range `seq..end_seq`.
+- `backend/confidence.py` — how sure a match is: the points (0 to 6) behind the
+  confidence bar, and how they are packed into `listing_files.why`.
 - `backend/artefacts.py` — Investigate: `QUESTIONS`, `RULES` (one per kind of
   file an investigator asks about) and `Spotter`, which is shown every file of a
   listing and keeps the ones a rule is about.
@@ -137,6 +139,7 @@ Frontend (`frontend/src/`):
 | `GET`  | `/api/listings` | List whole-drive listings |
 | `POST` | `/api/listings?name=&file=` | Import a listing (raw file as the body) |
 | `GET`  | `/api/listing/<id>/{summary,folders,hot-folders,files,reviews,export.csv}` | Query a listing |
+| `GET`  | `/api/listing/<id>/confidence` | Matches by their points (0 to 6) and where the bar is. Every listing query takes `confidence=N` |
 | `GET`  | `/api/listing/<id>/findings` | What Investigate found, the catalogue and the ticked checks |
 | `POST` | `/api/listing/<id>/check` | Tick or untick one kind of file on the checklist (`{rule, on}`) |
 | `GET`  | `/api/listing/<id>/package.html` | Download the ticked folders as an offline copy |
@@ -193,7 +196,8 @@ Frontend (`frontend/src/`):
 - An offline copy's lines are written by `listings.package_lines` and by `pack`
   in `docs/worker.js`, and read by `packReader` there. Change all three
   together, and raise the `trawl` number in the header if an old copy could no
-  longer be read. It holds results, not rules, and is never classified again.
+  longer be read. A file's line ends with its `why`, and the header has `bar`
+  when every match has a confidence. It holds results, not rules, and is never classified again.
 - The offline page names each of its scripts by hash in its security policy.
   Whatever goes into it must not contain `</script`, `<script`, `</style` or
   `<!--` (the build stops if one does), and results must only go in as base64.
@@ -239,6 +243,21 @@ Frontend (`frontend/src/`):
   deleted records. "See a made-up break-in" loads it and opens on Investigate
   (`start: "investigate"` in `Explorer.open`). A new kind of rule is worth a
   file or two there. Keep it made up.
+- Confidence is worked out at import by `Classifier.classify` from five answers
+  (`backend/confidence.py` has the table) and stored as `listing_files.confidence`
+  (points plus one, 0 for no match or not worked out) and `.why` (the answers,
+  packed). `listing_cells` is grouped by it too. The bar is the query parameter
+  `confidence=N`: `_cells_from` and `_files_from` in `backend/listings.py` turn a
+  match with fewer points into no match, and every query reads through them, so
+  a new query must too. A match with confidence 0 is never under the bar, so a
+  listing from before is left alone until its terms are applied again. In
+  `docs/worker.js` `setBar` swaps the arrays the queries read (`L.real` keeps
+  what was found) and counts again. `tests/test_confidence.py` runs the worker
+  in Node and compares both sides at several bar positions; change both.
+  Investigate does not follow the bar. The file browser asks `source.bar(n)`.
+- When a rule matches a name on more than one keyword, the most specific is
+  reported (`pii.keyword_weight`: "bank statement", not "bank"), and of two alike
+  the first. `scanWords` in `docs/worker.js` does the same.
 - When a file was last opened is `listing_files.accessed`. `_file_filter` and
   `matches` in `docs/worker.js` both take `opened` as `2024-03-13..2024-03-14`.
   It is not in an offline copy's lines.
@@ -263,7 +282,9 @@ Frontend (`frontend/src/`):
   and by "Reset to defaults".
 - **Migrations are additive only.** The runner in `backend/db.py:_migrate`
   supports `ALTER TABLE ADD COLUMN` and new-table creation. Destructive
-  changes still require wiping `db/exports.db`.
+  changes still require wiping `db/exports.db`. The one exception is
+  `listing_cells`: it holds totals worked out from `listing_files`, so a
+  migration may drop it and fill it again (009 did, to group by confidence).
 - **`app.py` is kept** as a tiny shim so existing docs and `dev.py` keep
   working. New code should import from `backend.*`.
 - **The old name lives on in identifiers.** The `JEB_` environment variables,
@@ -294,7 +315,7 @@ tens of GB. Key facts for planning:
 ## Testing status
 
 - Backend: unit tests in `tests/` (PII scoring, CRUD validation, startup skip,
-  listing formats, sorting, reviews, access key, Investigate). Run with `python3 -m unittest discover tests`.
+  listing formats, sorting, reviews, access key, Investigate, confidence). Run with `python3 -m unittest discover tests`.
 - Frontend: `npx tsc -b` and `npm run lint`. No unit-test framework is set up;
   propose one before adding tests.
 

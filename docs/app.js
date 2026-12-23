@@ -137,6 +137,8 @@
     index: () => ({ rows: [...RULES.patterns, ...RULES.detectors, ...RULES.folderDetectors], countries: RULES.regions, on: countries }),
     findings: () => ask("findings", {}),
     check: (o) => ask("check", o),
+    // The confidence bar: with a number it is moved there. Either way, where it is and what it leaves out.
+    bar: (level) => ask("bar", { level }),
   };
 
   function browse(s) {
