@@ -12,12 +12,15 @@
   const { el, icon, num, size } = Visuals;
   let worker = null, explorer = null, custom = false, nextId = 0;
   const waiting = new Map();
-  let sayTimer = 0;
-  const say = (text) => {
+  let sayTimer = 0, held = false;
+  // What an import has to say is held, because the file browser clears this line at its first step.
+  const say = (text, hold) => {
+    if (!text && held) return;
     clearTimeout(sayTimer);
+    held = !!(text && hold);
     $("message").textContent = text || "";
     $("message").hidden = !text;
-    if (text) sayTimer = setTimeout(say, 12000);
+    if (text) sayTimer = setTimeout(() => { held = false; say(""); }, hold ? 30000 : 12000);
   };
 
   // A blob: worker takes on this page's security policy. See worker.js.
@@ -44,6 +47,7 @@
     explorer = null;
     $("file").value = "";
     screen("start");
+    held = false;
     say(message);
   }
 
@@ -145,7 +149,7 @@
           ["Offline copy", () => offline(name), "One HTML file with this view inside, to open without internet. It holds every file name."]]),
       ],
     });
-    say([`Read as ${s.format}.`, ...s.warnings].slice(s.warnings.length ? 0 : 1).join(" "));
+    say([`Read as ${s.format}.`, ...s.warnings].slice(s.warnings.length ? 0 : 1).join(" "), true);
   }
 
   function saveAs(blob, name) {

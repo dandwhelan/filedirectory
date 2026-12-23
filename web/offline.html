@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-coD2bV84Dw6hTWX6y/w9MIeq8KOmUGI914SnC8vsSfI=' 'sha256-l4iiPikM/3u8ccG6+hINrHbo2jgkC64uyYY0jokzsnI=' 'sha256-X+Gic7ZgJac+8NXqMG04vSuxaE1FId8C/1BkCTxDjTU=' 'sha256-ygRPDyYEezpApivMufvMeM9QqNvO3l0Jtb5R0O7+2YY=' 'sha256-Sj/qn42ZcL2AlOT2kNFn5mjzUMGAJbJVpVbXWTv9hjM='; style-src 'sha256-Wm596c4v7b47pn72uTMjYD7RmLBeQcaabVv3dMI7xQM='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-coD2bV84Dw6hTWX6y/w9MIeq8KOmUGI914SnC8vsSfI=' 'sha256-bEs61pmOOn7kCuyyyo0YDvHmyhgmxi+nY2+/CXzvoTc=' 'sha256-08ik+CewCWDGT3VXKyDxOUWhSVWslecF9W69fBxMbrU=' 'sha256-1POFC35uFbvLCxHzZkZUHYuRQpi+ttRiqVOWUulnbn4=' 'sha256-Sj/qn42ZcL2AlOT2kNFn5mjzUMGAJbJVpVbXWTv9hjM='; style-src 'sha256-VupnLSKdxUJ6KCYT0eiJKYhAMPXisRncpfVtf2XPfSk='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -130,7 +130,7 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 .details h2 { font-size:21px; } .details h3 { font-size:15px; margin:22px 0 6px; } .details .path { margin-top:4px; } .big-art { margin-bottom:12px; } .big-art .folder-art { width:112px; } .big-art .file-art { width:74px; } .details > .main-button { margin-top:14px; }
 .hero { margin:16px 0 12px; } .hero b { display:block; font-size:44px; line-height:1.05; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; } .hero span { display:block; text-wrap:balance; }
 .split-bar { display:flex; gap:2px; height:22px; margin-bottom:8px; } .split-bar button { min-width:3px; border-radius:3px; } .split-bar button:first-child { border-radius:8px 3px 3px 8px; } .split-bar button:last-child { border-radius:3px 8px 8px 3px; } .split-bar button:only-child { border-radius:8px; } .split-bar button:hover { filter:brightness(1.12); }
-.top-types button { display:grid; grid-template-columns:1fr auto; gap:3px 10px; width:100%; padding:6px 8px; margin:0 -8px; border-radius:8px; font-size:15px; width:calc(100% + 16px); } .top-types button:hover { background:var(--hover); } .top-types .track { grid-column:1/-1; height:8px; } .top-types b { font-variant-numeric:tabular-nums; } .likely .fill { background:var(--accent); }
+.top-types button { display:grid; grid-template-columns:1fr auto; gap:3px 10px; width:100%; padding:6px 8px; margin:0 -8px; border-radius:8px; font-size:15px; width:calc(100% + 16px); } .top-types button:hover { background:var(--hover); } .top-types .track { grid-column:1/-1; height:8px; } .top-types b { font-variant-numeric:tabular-nums; } .likely .fill { background:var(--accent); } .top-types + .link { font-size:14px; text-align:left; margin:2px 0 8px; }
 .switch { display:flex; gap:12px; align-items:center; margin-top:22px; font-weight:600; } .switch small { display:block; font-weight:400; } .switch input { appearance:none; width:44px; height:25px; border-radius:20px; background:var(--none); position:relative; margin:0; cursor:pointer; flex:none; } .switch input::after { content:""; position:absolute; width:19px; height:19px; left:3px; top:3px; border-radius:50%; background:#fff; transition:left .14s; } .switch input:checked { background:var(--accent); } .switch input:checked::after { left:22px; } .switch input:indeterminate { background:var(--h3); } .switch input:indeterminate::after { left:12px; }
 .details dt { font-size:14px; color:var(--soft); margin-top:12px; } .details > button:not(.main-button) { margin:18px 0; color:var(--accent); font-weight:650; }
 .review label { display:block; font-size:14px; color:var(--soft); margin-top:10px; } .review select, .review input, .review textarea { display:block; width:100%; color:var(--ink); } .review .main-button { margin:12px 0 6px; }
@@ -167,7 +167,8 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 /* ---- the start page ---- */
 .start { max-width:1240px; margin:0 auto; padding:18px 28px 70px; } .start > header { display:flex; align-items:center; gap:18px; padding:6px 0; } .start > header a:not(.brand) { font-size:15px; }
 .start section { margin-top:64px; } .start h2 { font-size:32px; margin-bottom:8px; } .start h2 + p { font-size:18px; max-width:68ch; }
-.landing { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.02fr); gap:28px 56px; align-items:center; margin-top:34px !important; } .landing h1 { font-size:clamp(34px,4.3vw,56px); line-height:1.06; letter-spacing:-.03em; } .landing .lead { font-size:20px; margin:18px 0 26px; max-width:46ch; }
+/* The dots change height with the grouping, so the words beside them start at the top and stay put. */
+.landing { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.02fr); gap:28px 56px; align-items:start; margin-top:34px !important; } .landing > :first-child { padding-top:60px; } .landing h1 { font-size:clamp(34px,4.3vw,56px); line-height:1.06; letter-spacing:-.03em; } .landing .lead { font-size:20px; margin:18px 0 26px; max-width:46ch; }
 .dropzone { display:flex; align-items:center; gap:22px; background:var(--panel); border:2px dashed var(--h3); border-radius:20px; padding:22px 26px; cursor:pointer; box-shadow:var(--shadow); transition:border-color .15s, transform .15s; } .dropzone:hover, .over .dropzone { border-color:var(--accent); border-style:solid; } .over .dropzone { transform:scale(1.02); } .dropzone .folder-art { width:92px; } .dropzone .sheet { transition:transform .25s; } .dropzone:hover .sheet, .over .sheet { transform:translateY(-7px); } .dropzone b { display:block; font-size:21px; line-height:1.3; } .dropzone:focus-within { outline:3px solid var(--accent); outline-offset:3px; }
 .countries { margin-top:16px; font-size:15px; } .countries summary { cursor:pointer; color:var(--soft); } .countries summary b { color:var(--ink); font-weight:600; } .countries p { margin:10px 0; color:var(--soft); max-width:60ch; } .countries > div { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px 22px; } .countries fieldset { border:0; padding:0; margin:0; display:grid; gap:6px; align-content:start; } .countries legend { font-size:13px; font-weight:650; color:var(--soft); text-transform:uppercase; letter-spacing:.04em; padding:0; margin-bottom:6px; }
 .under { display:flex; flex-wrap:wrap; align-items:center; gap:12px 22px; margin-top:18px; } .check { display:flex; gap:9px; align-items:center; font-size:15px; } .check input { width:18px; height:18px; accent-color:var(--accent); }
@@ -198,7 +199,7 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 @media (max-width:1560px) { .explorer { --side-width:300px; --details-width:260px; } }
 @media (max-width:1400px) { .explorer { --side-width:290px; font-size:15px; } .explorer small, .explorer .small { font-size:13px; } table.files { font-size:14.5px; } .files th, .views span:not(.rule) { font-size:13.5px; } .hero b { font-size:36px; } .details h2 { font-size:19px; } .big-art .folder-art { width:84px; } }
 @media (max-width:1120px) { .explorer { --side-width:260px; } .pane-toggle span { display:none; } }
-@media (max-width:1020px) { .panes { grid-template-columns:var(--side-width) minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; } .details { grid-area:2/1/auto/-1; border-left:0; border-top:1px solid var(--line); max-height:34vh; } .big-art { display:none; } .landing { grid-template-columns:minmax(0,1fr); } }
+@media (max-width:1020px) { .panes { grid-template-columns:var(--side-width) minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; } .details { grid-area:2/1/auto/-1; border-left:0; border-top:1px solid var(--line); max-height:34vh; } .big-art { display:none; } .landing { grid-template-columns:minmax(0,1fr); } .landing > :first-child { padding-top:0; } }
 @media (max-width:760px) {
   .level { grid-template-columns:minmax(0,1fr); padding-left:10px; } .sections summary > span { margin-left:26px; flex-basis:100%; }
   .titlebar { flex-wrap:wrap; } .toolbar { flex-wrap:wrap; } .address { order:5; flex-basis:100%; margin:0; } .search { flex:1; width:auto; }
@@ -1442,7 +1443,7 @@ window.Explorer = (() => {
       const place = el("tbody"), where = here.folder.path ? here.folder.name : "all files", total = el("span", { role: "status" });
       // A group's files are counted with its likelihood. The cells do not carry the group.
       const known = f.q || f.evidence || f.filetype || f.direct ? null
-        : f.form ? (f.category && f.severity === "" && !f.rule && !f.year ? (forms.find((c) => c[0] === f.form && c[2] === f.category) || [0, 0, 0, 0, 0])[4] : null)
+        : f.form ? (f.category && !f.rule && !f.year ? sum(forms.filter((c) => c[0] === f.form && c[2] === f.category && (f.severity === "" || c[6] === f.severity)).map((c) => c[4])) : null)
         : f.category ? (f.severity === "" && !f.rule && !f.year ? (likely.find((c) => c[0] === f.category) || [0, 0, 0])[2] : null)
         : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
       const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
@@ -1746,15 +1747,24 @@ window.Explorer = (() => {
           return el("li", {}, row);
         })), el("p", { className: "small" }, "An estimate from names. Each file counts once, under its main type. More files and more rules raise it. Click a row to see its files."));
         if (!forms.length) return;
-        // [form, its name, category, the two in words, files, bytes, highest severity]: a guess from type and size.
-        const shown = forms.slice(0, 6), mostFiles = Math.max(...shown.map((c) => c[4]));
-        types.append(el("h3", {}, "What is likely inside"), el("ul", { className: "top-types inside" }, ...shown.map(([form, , category, words, files, bytes, severity]) => {
-          const fill = el("i", { className: "fill " + V.colour(severity) });
-          fill.style.width = Math.max(1, files / mostFiles * 100) + "%";
-          const row = el("button", { type: "button", onclick: () => pick({ form, category }) }, el("span", {}, words), el("b", {}, num(files)), el("span", { className: "track" }, fill));
-          V.tip(row, words, plural(files, "file") + ", " + size(bytes), "Click to see " + (files === 1 ? "it" : "them"));
-          return el("li", {}, row);
-        })), el("p", { className: "small" }, "A guess from the type and size of each file whose name matched. No file has been opened." + (forms.length > shown.length ? " The first " + shown.length + " groups are shown, most sensitive first." : "") + " Click a row to see its files."));
+        // [form, its name, category, the two in words, files, bytes, severity]: a guess from type and size.
+        // One row for each level, so a row is never coloured for files it does not hold.
+        const mostFiles = Math.max(...forms.map((c) => c[4])), inside = el("ul", { className: "top-types inside" });
+        const rest = el("button", { type: "button", className: "link", onclick: () => { list(forms.length); inside.children[6]?.querySelector("button").focus(); } });
+        const list = (upTo) => {
+          inside.replaceChildren(...forms.slice(0, upTo).map(([form, , category, words, files, bytes, severity]) => {
+            const fill = el("i", { className: "fill " + V.colour(severity) });
+            fill.style.width = Math.max(1, files / mostFiles * 100) + "%";
+            const row = el("button", { type: "button", onclick: () => pick({ form, category, severity }) }, el("span", {}, words), el("b", {}, num(files)), el("span", { className: "track" }, fill));
+            V.tip(row, words, NAMES[severity] + " sensitivity", plural(files, "file") + ", " + size(bytes), "Click to see " + (files === 1 ? "it" : "them"));
+            return el("li", {}, row);
+          }));
+          rest.hidden = forms.length <= upTo;
+          rest.textContent = "Show " + plural(forms.length - upTo, "more row") + " (" + plural(sum(forms.slice(upTo).map((c) => c[4])), "file") + ")";
+        };
+        list(6);
+        types.append(el("h3", {}, "What is likely inside"), inside, rest,
+          el("p", { className: "small" }, "A guess from the type and size of each file whose name matched. No file has been opened. Most sensitive first. Click a row to see its files."));
       })();
     }
     // An offline copy shows the decision that was made. It cannot be changed there.
@@ -1827,7 +1837,7 @@ window.Explorer = (() => {
 window.JEB_RULES = {
 "regex": {"apostrophe": ["['\\u2019]", "gu"], "lettersThenDigit": ["([\\p{L}\\p{Nl}\\p{No}]{3,})(?=\\p{Nd})", "gu"], "digitThenLetters": ["(\\p{Nd})(?=[\\p{L}\\p{Nl}\\p{No}]{3,})", "gu"], "codeThenYear": ["(?<![\\p{L}\\p{N}])([A-Za-z]{2})(?=(?:19|20)\\p{Nd}\\p{Nd}(?!\\p{Nd}))", "gu"], "camel": ["([a-z])(?=[A-Z])", "gu"], "word": ["[\\p{L}\\p{N}]+", "gu"], "nameWord": ["[\\p{L}\\p{Nl}\\p{No}](?:[\\p{L}\\p{Nl}\\p{No}]|['\\u2019-](?=[\\p{L}\\p{Nl}\\p{No}]))*", "gu"], "vrm": ["(?<![A-Za-z0-9])[A-HJ-PR-Y][A-HJ-PR-Y][0-9]{2} ?(?!YTD|VAT|INV|REC|PAY|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-HJ-PR-Z]{3}(?![A-Za-z0-9])", "u"], "nino": ["(?<![A-Za-z0-9])[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z] ?\\p{Nd}{2} ?\\p{Nd}{2} ?\\p{Nd}{2} ?[A-D](?![A-Za-z0-9])", "iu"], "email": ["[\\p{L}\\p{N}_.+\\-]+@[\\p{L}\\p{N}_\\-]+\\.[\\p{L}\\p{N}_.]+", "u"], "ssn": ["(?<![A-Za-z0-9-])(?!000|666|9[0-9][0-9])[0-9]{3}-(?!00)[0-9]{2}-(?!0000)[0-9]{4}(?![A-Za-z0-9-])", "u"], "pan": ["(?<![A-Za-z0-9])[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z](?![A-Za-z0-9])", "u"], "cpf": ["(?<![A-Za-z0-9.])[0-9]{3}[.][0-9]{3}[.][0-9]{3}-[0-9]{2}(?![A-Za-z0-9])", "u"], "nie": ["(?<![A-Za-z0-9])[XYZ][0-9]{7}[A-HJ-NP-TV-Z](?![A-Za-z0-9])", "iu"], "codiceFiscale": ["(?<![A-Za-z0-9])[A-Z]{6}[0-9]{2}[A-EHLMPRST][0-9]{2}[A-Z][0-9]{3}[A-Z](?![A-Za-z0-9])", "iu"], "svNummer": ["(?<![A-Za-z0-9])[0-9]{2}(?:0[1-9]|[12][0-9]|3[01])(?:0[1-9]|1[0-2])[0-9]{2}[A-Z][0-9]{3}(?![A-Za-z0-9])", "u"], "dirHeader": ["^\\s*(?:Directory of|Verzeichnis von|R\\u00e9pertoire de)\\s+(.+?)\\s*$", "u"], "dirRow": ["^(\\p{Nd}{1,4}[/.\\-]\\p{Nd}{1,2}[/.\\-]\\p{Nd}{1,4})\\s+(\\p{Nd}{1,2}:\\p{Nd}{2}(?:\\s?[AaPp][Mm])?)\\s+(<[A-Z]+>|\\p{Nd}[\\p{Nd},.\\u00a0\\u202f]*)\\s+(.+?)\\s*$", "u"]},
 "fileKinds": {"documents": ["doc", "docm", "docx", "dot", "dotx", "htm", "html", "key", "mht", "odp", "odt", "one", "pages", "pdf", "ppt", "pptx", "prn", "pub", "rtf", "txt", "vsd", "vsdx", "wpd", "xps"], "spreadsheets": ["csv", "numbers", "ods", "tsv", "xls", "xlsb", "xlsm", "xlsx", "xlt", "xltx"], "email": ["eml", "ics", "mbox", "msg", "oft", "ost", "pst", "vcf"], "images": ["bmp", "gif", "heic", "ico", "jpeg", "jpg", "png", "raw", "svg", "tif", "tiff", "webp"], "archives": ["7z", "bz2", "gz", "rar", "tar", "zip"], "databases": ["accdb", "bak", "db", "dbf", "dta", "mdb", "mdf", "qbw", "sql", "sqlite"], "media": ["aac", "amr", "avi", "flv", "m4a", "mkv", "mov", "mp3", "mp4", "wav", "wma", "wmv"]},
-"contents": {"forms": {"picture": ["Photos and scans", "showing"], "scanned": ["Documents with scans or pictures", "showing"], "text": ["Text documents", "about"], "rows": ["Large sheets", "about"], "sheet": ["Small sheets", "about"], "slides": ["Slides", "about"], "email": ["Single emails", "about"], "mailbox": ["Mailboxes", "holding"], "bundle": ["Zip bundles", "holding"], "database": ["Databases and backups", "holding"], "sound": ["Sound recordings", "about"], "video": ["Videos", "showing"], "contacts": ["Contact lists", "matched as"], "icon": ["Icons and thumbnails", "matched as"]}, "bands": [[["jpg", "jpeg", "png", "heic", "tif", "tiff", "bmp", "gif", "webp", "raw"], [[30000, "icon", "A small picture such as an icon, logo or thumbnail. Too small for a readable scan", ""], [300000, "picture", "A picture, screenshot or small scan", "showing"], [null, "picture", "A photo or scan", "showing"]]], [["pdf"], [[150000, "text", "A few pages of text", "about"], [1000000, "text", "Several pages of text, or one or two scanned pages", "about"], [20000000, "scanned", "Scanned pages, or a document with pictures", "showing"], [null, "scanned", "A long scanned document, or one with many pictures", "showing"]]], [["docx", "docm", "dotx", "odt", "pages"], [[100000, "text", "Text with no pictures, or only very small ones", "about"], [1000000, "text", "Text with a few small pictures, such as a logo", "about"], [null, "scanned", "A document with pictures or scans pasted in", "showing"]]], [["doc", "dot", "rtf", "wpd"], [[500000, "text", "Text with no pictures, or only small ones", "about"], [3000000, "text", "Text, perhaps with a few pictures", "about"], [null, "scanned", "A document with pictures or scans pasted in", "showing"]]], [["txt"], [[1000000, "text", "Plain text", "about"], [null, "text", "A lot of plain text, such as a log or an export", "about"]]], [["xlsx", "xlsm", "xlsb", "ods", "numbers"], [[50000, "sheet", "A small sheet: a few hundred rows at most, or a template", "about"], [1000000, "rows", "Thousands of rows", "about"], [10000000, "rows", "Tens of thousands of rows, or pictures pasted in", "about"], [null, "rows", "A very large sheet: hundreds of thousands of rows, or many pictures pasted in", "about"]]], [["xls", "xlt"], [[150000, "sheet", "A small sheet: a few hundred rows at most, or a template", "about"], [3000000, "rows", "Thousands of rows", "about"], [30000000, "rows", "Tens of thousands of rows, or pictures pasted in", "about"], [null, "rows", "A very large sheet: hundreds of thousands of rows, or many pictures pasted in", "about"]]], [["csv", "tsv"], [[20000, "sheet", "Up to a few hundred rows", "about"], [2000000, "rows", "Thousands of rows", "about"], [100000000, "rows", "Tens or hundreds of thousands of rows", "about"], [null, "rows", "Millions of rows", "about"]]], [["ppt", "pptx", "pps", "ppsx", "odp", "key"], [[20000000, "slides", "Slides, usually with pictures", "about"], [null, "slides", "Slides with many pictures or video", "about"]]], [["msg", "eml"], [[150000, "email", "One email, with no attachment or a small one", "about"], [null, "email", "One email with attachments", "about"]]], [["pst", "ost", "mbox"], [[1000000000, "mailbox", "A mailbox: many emails and their attachments", "holding"], [null, "mailbox", "A large mailbox: likely thousands of emails and their attachments", "holding"]]], [["vcf"], [[3000, "contacts", "One contact", ""], [null, "contacts", "A list of contacts", ""]]], [["zip", "rar", "7z", "tar", "gz", "bz2"], [[null, "bundle", "A bundle of other files. What is inside it is not in this listing", "holding"]]], [["mdb", "accdb", "db", "sqlite", "dbf", "mdf", "bak", "sql", "dta", "qbw"], [[1000000, "database", "A small database or backup", "holding"], [100000000, "database", "A database or backup with many records", "holding"], [null, "database", "A large database or backup, likely many thousands of records", "holding"]]], [["mp3", "m4a", "aac", "wma", "wav", "amr"], [[1000000, "sound", "A short sound clip", "about"], [null, "sound", "A sound recording, such as a call, a meeting or a voice note", "about"]]], [["mp4", "avi", "mov", "wmv", "flv", "mkv"], [[10000000, "video", "A short video clip", "showing"], [null, "video", "A video recording", "showing"]]]], "subjects": {"Government ID": "ID documents", "Personal identifiers": "personal details", "Contact information": "contact details", "Tax & payroll": "pay or tax details", "Financial accounts": "bank or card details", "Health data": "health details", "Employment records": "staff records", "Sensitive personnel": "sensitive staff matters", "Education records": "education records", "Customer records": "customer details", "Credentials & secrets": "passwords or keys", "IT security": "IT security details", "Legal agreements": "agreements", "Business records": "business records", "Named people": "a named person\u2019s details", "Vehicle records": "vehicle details"}},
+"contents": {"forms": {"picture": ["Photos and scans", "showing"], "scanned": ["Documents with scans or pictures", "showing"], "text": ["Text documents", "about"], "rows": ["Large sheets", "about"], "sheet": ["Small sheets", "about"], "slides": ["Slides", "about"], "email": ["Single emails", "about"], "mailbox": ["Mailboxes", "holding"], "bundle": ["Zip bundles", "holding"], "database": ["Databases and backups", "holding"], "sound": ["Sound recordings", "about"], "video": ["Videos", "showing"], "contacts": ["Contact lists", "matched as"], "icon": ["Icons and thumbnails", "matched as"]}, "bands": [[["jpg", "jpeg", "png", "heic", "tif", "tiff", "bmp", "gif", "webp", "raw"], [[30000, "icon", "A small picture such as an icon, logo or thumbnail. Too small for a readable scan", ""], [300000, "picture", "A picture, screenshot or small scan", "showing"], [null, "picture", "A photo or scan", "showing"]]], [["pdf"], [[150000, "text", "A few pages of text", "about"], [1000000, "text", "Several pages of text, or one or two scanned pages", "about"], [20000000, "scanned", "Scanned pages, or a document with pictures", "showing"], [null, "scanned", "A long scanned document, or one with many pictures", "showing"]]], [["docx", "docm", "dotx", "odt", "pages"], [[100000, "text", "Text with no pictures, or only very small ones", "about"], [1000000, "text", "Text with a few small pictures, such as a logo", "about"], [null, "scanned", "A document with pictures or scans pasted in", "showing"]]], [["doc", "dot", "rtf", "wpd"], [[500000, "text", "Text with no pictures, or only small ones", "about"], [3000000, "text", "Text, perhaps with a few pictures", "about"], [null, "scanned", "A document with pictures or scans pasted in", "showing"]]], [["txt"], [[1000000, "text", "Plain text", "about"], [null, "text", "A lot of plain text, such as a log or an export", "about"]]], [["xlsx", "xlsm", "xlsb", "ods", "numbers"], [[50000, "sheet", "A small sheet: a few hundred rows at most, or a template", "about"], [1000000, "rows", "Thousands of rows", "about"], [10000000, "rows", "Tens of thousands of rows, or pictures pasted in", "about"], [null, "rows", "A very large sheet: hundreds of thousands of rows, or many pictures pasted in", "about"]]], [["xls", "xlt"], [[150000, "sheet", "A small sheet: a few hundred rows at most, or a template", "about"], [3000000, "rows", "Thousands of rows", "about"], [30000000, "rows", "Tens of thousands of rows, or pictures pasted in", "about"], [null, "rows", "A very large sheet: hundreds of thousands of rows, or many pictures pasted in", "about"]]], [["csv", "tsv"], [[20000, "sheet", "Up to a few hundred rows", "about"], [2000000, "rows", "Thousands of rows", "about"], [100000000, "rows", "Tens or hundreds of thousands of rows", "about"], [null, "rows", "Millions of rows", "about"]]], [["ppt", "pptx", "pps", "ppsx", "odp", "key"], [[20000000, "slides", "Slides, usually with pictures", "about"], [null, "slides", "Slides with many pictures or video", "about"]]], [["msg", "eml"], [[150000, "email", "One email, with no attachment or a small one", "about"], [null, "email", "One email with attachments", "about"]]], [["pst", "ost", "mbox"], [[1000000000, "mailbox", "A mailbox: many emails and their attachments", "holding"], [null, "mailbox", "A large mailbox: likely thousands of emails and their attachments", "holding"]]], [["vcf"], [[3000, "contacts", "One contact", ""], [null, "contacts", "A list of contacts", ""]]], [["zip", "rar", "7z", "tar", "gz", "bz2"], [[null, "bundle", "A bundle of other files. What is inside it is not in this listing", "holding"]]], [["mdb", "accdb", "db", "sqlite", "dbf", "mdf", "bak", "sql", "dta", "qbw"], [[1000000, "database", "A small database or backup", "holding"], [100000000, "database", "A database or backup with many records", "holding"], [null, "database", "A large database or backup, likely many thousands of records", "holding"]]], [["mp3", "m4a", "aac", "wma", "wav", "amr"], [[1000000, "sound", "A short sound clip", "about"], [null, "sound", "A sound recording, such as a call, a meeting or a voice note", "about"]]], [["mp4", "avi", "mov", "wmv", "flv", "mkv"], [[10000000, "video", "A short video clip", "showing"], [null, "video", "A video recording", "showing"]]]], "subjects": {"Government ID": "ID documents", "Personal identifiers": "personal details", "Contact information": "contact details", "Tax & payroll": "pay or tax details", "Financial accounts": "bank or card details", "Health data": "health details", "Employment records": "staff records", "Sensitive personnel": "sensitive staff matters", "Education records": "education records", "Customer records": "customer details", "Credentials & secrets": "passwords or keys", "IT security": "IT security details", "Legal agreements": "agreements", "Business records": "business records", "Named people": "a named person\u2019s details", "Vehicle records": "vehicle details"}, "rules": {"Invoice / billing records": "invoices", "Expense / reimbursement": "expenses", "Equity / stock grants": "share awards", "Accounting system data": "accounts data", "Terms of service / policy": "terms and policies", "Debt recovery and court": "debts and court matters", "Vehicle keeper records": "vehicle keeper details", "Motability scheme": "the Motability scheme", "Recordings and CCTV": "CCTV and call recordings"}},
 "severities": {"3": "High", "2": "Medium", "1": "Low", "0": "No match", "-1": "System or program file"},
 "statuses": {"0": "Not identified as copied", "1": "Copied", "2": "Probably copied", "3": "Not reached"},
 "statusWords": {"": 0, "none": 0, "unknown": 0, "notidentifiedascopied": 0, "copied": 1, "taken": 1, "exfiltrated": 1, "probablycopied": 2, "probablytaken": 2, "likelycopied": 2, "likelytaken": 2, "notreached": 3, "nottaken": 3, "notcopied": 3},
@@ -2389,6 +2399,7 @@ window.JEB_WORKER = function jebWorker() {
       if (missing.length) throw new ListingError("This looks like an MFTECmd CSV but has no " + missing.join(", ") + " column.");
       return "mft";
     }
+    if ((R.columns.chainsaw || []).length && R.columns.chainsaw.every((c) => columns.has(c))) return "chainsaw";
     const only = strip(lines[0]).replace(/^"+|"+$/g, "").toLowerCase();
     if (columns.size > 1 || R.columns.path.includes(only)) {
       if (pick(columns, R.columns.path) >= 0 ||
@@ -2454,7 +2465,13 @@ window.JEB_WORKER = function jebWorker() {
     };
   }
 
-  function csvReader() {
+  // As readers._when: an ISO date and time loses its T, fraction and zone.
+  function when(value) {
+    const iso = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)/.exec(strip(value));
+    return iso ? iso[1] + " " + iso[2] : strip(value.slice(0, 22));
+  }
+
+  function csvReader(includeDeleted) {
     let parse = null, c;
     return {
       line(text, eol) {
@@ -2464,7 +2481,7 @@ window.JEB_WORKER = function jebWorker() {
         const at = (n) => (columns.has(n) ? columns.get(n) : -1);
         c = { full: pick(columns, R.columns.path), folder: pick(columns, R.columns.folder), name: pick(columns, R.columns.name),
           size: pick(columns, R.columns.size), date: pick(columns, R.columns.date), dir: pick(columns, R.columns.isDir),
-          attr: at("attributes"), status: at("status"), mode: at("mode") };
+          attr: at("attributes"), status: at("status"), mode: at("mode"), deleted: pick(columns, R.columns.deleted || []) };
         parse = csvParser(delimiter, (row) => {
           const cell = (i) => (i >= 0 && i < row.length ? row[i] : "");
           let folder, name;
@@ -2477,11 +2494,11 @@ window.JEB_WORKER = function jebWorker() {
             folder = cleanPath(cell(c.folder));
             name = cell(c.name);
           }
-          if (!name) return;
+          if (!name || (!includeDeleted && ["true", "1", "yes"].includes(cell(c.deleted).toLowerCase()))) return;
           if (["true", "1", "yes"].includes(cell(c.dir).toLowerCase()) || cell(c.attr).includes("Directory") || cell(c.mode).startsWith("d")) {
             folderIndex(folder ? folder + "\\" + name : name);
           } else {
-            addFile(folder, name, toInt(cell(c.size)), strip(cell(c.date).slice(0, 22)), cell(c.status));
+            addFile(folder, name, toInt(cell(c.size)), when(cell(c.date)), cell(c.status));
           }
         });
       },
@@ -2899,7 +2916,7 @@ window.JEB_WORKER = function jebWorker() {
           json.push(text);
         };
       } else {
-        reader = format === "pack" ? packReader() : format === "mft" ? mftCsvReader(includeDeleted) : format === "csv" ? csvReader() : format === "dir" ? dirReader() : textReader();
+        reader = format === "pack" ? packReader() : format === "mft" ? mftCsvReader(includeDeleted) : format === "csv" || format === "chainsaw" ? csvReader(includeDeleted) : format === "dir" ? dirReader() : textReader();
         push = lineSplitter(reader.line);
       }
       push(startText, ended);
@@ -2988,9 +3005,11 @@ window.JEB_WORKER = function jebWorker() {
     Object.assign(L, { paths, info, parent, end, sorted, start: count, own, all: rollUp(own, parent), byPath: null, parents: null,
       cache: null, cells: new Map(), ticks: new Map(), version: 0, on: new Uint8Array(n), has: new Uint8Array(n) });
     applyTicks();
+    // As readers.PARTIAL.
+    if (format === "chainsaw") L.warnings.push("This lists only the records Chainsaw flagged, not every file on the drive.");
     if (L.badStatus) L.warnings.push(L.badStatus.toLocaleString("en-GB") + " values in the Status column were not recognised and were ignored.");
 
-    const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths", pack: "Trawl offline copy" };
+    const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", chainsaw: "Chainsaw $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths", pack: "Trawl offline copy" };
     const from = L.pack ? { name: L.pack.name, made: L.pack.made, source: L.pack.source, countries: L.pack.countries,
       reviews: [...L.pack.reviews].map(([path, r]) => ({ path, decision: r.decision, note: r.note || "", reviewer: r.reviewer || "", reviewed_at: r.reviewed_at || "" })) } : null;
     self.postMessage({ type: "done", summary: { format: names[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from } });
@@ -3111,15 +3130,24 @@ window.JEB_WORKER = function jebWorker() {
     for (const [below, form, text, join] of bands) if (below === null || size < below) return [form, text, join];
     return null;
   }
-  const subject = (category) => Object.hasOwn(R.contents.subjects, category) ? R.contents.subjects[category] : category ? `\u201c${category}\u201d` : "";
-  function guess(name, size, category) {
+  // A rule's own words, or else its group's. A group typed in Settings is quoted.
+  const subject = (category, rule) => Object.hasOwn(R.contents.rules, rule || "") ? R.contents.rules[rule]
+    : Object.hasOwn(R.contents.subjects, category) ? R.contents.subjects[category] : category ? `\u201c${category}\u201d` : "";
+  // The same for files of several rules in one group: "invoices and expenses".
+  function subjects(category, rules) {
+    const words = Object.keys(R.contents.rules).filter((rule) => rules.has(rule)).map((rule) => R.contents.rules[rule]);
+    if (!words.length || [...rules].some((rule) => !Object.hasOwn(R.contents.rules, rule))) words.push(subject(category));
+    const each = [...new Set(words)].filter(Boolean);
+    return each.length > 1 ? each.slice(0, -1).join(", ") + " and " + each[each.length - 1] : each.join("");
+  }
+  function guess(name, size, category, rule) {
     const found = band(name, size);
     if (!found) return "";
-    const about = found[2] ? subject(category) : "";
+    const about = found[2] ? subject(category, rule) : "";
     return found[1] + "." + (about ? ` Possibly ${found[2]} ${about}.` : "");
   }
-  function phrase(form, category) {
-    const [name, join] = R.contents.forms[form], about = subject(category);
+  function phrase(form, category, rules) {
+    const [name, join] = R.contents.forms[form], about = subjects(category, rules);
     return about ? `${name} ${join} ${about}` : name;
   }
 
@@ -3148,13 +3176,14 @@ window.JEB_WORKER = function jebWorker() {
       if (!L.on[L.folder.a[i]]) continue;
       if (L.rule.a[i]) {
         perRule.set(L.rule.a[i], (perRule.get(L.rule.a[i]) || 0) + 1);
-        // What the matched files likely hold: [form, category, files, bytes, highest severity].
-        const category = ruleInfo(L.rule.a[i]).category, form = category && band(L.names.get(i), L.size.a[i]);
+        // What the matched files likely hold: [form, category, files, bytes, severity, rules].
+        // A category can hold rules of different levels, so each level has its own row.
+        const { category, label } = ruleInfo(L.rule.a[i]), form = category && band(L.names.get(i), L.size.a[i]);
         if (form) {
-          const key = form[0] + "\n" + category, both = forms.get(key) || [form[0], category, 0, 0, L.severity.a[i]];
+          const key = form[0] + "\n" + category + "\n" + L.severity.a[i], both = forms.get(key) || [form[0], category, 0, 0, L.severity.a[i], new Set()];
           both[2]++;
           both[3] += L.size.a[i];
-          if (L.severity.a[i] > both[4]) both[4] = L.severity.a[i];
+          both[5].add(label);
           forms.set(key, both);
         }
       }
@@ -3169,7 +3198,7 @@ window.JEB_WORKER = function jebWorker() {
     const place = Object.keys(R.contents.forms);
     const order = (a, b) => b[4] - a[4] || b[2] - a[2] || place.indexOf(a[0]) - place.indexOf(b[0]) || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
     const out = { cells: [...found.values()], likely: likely(perRule),
-      forms: [...forms.values()].sort(order).map(([form, category, files, bytes, severity]) => [form, R.contents.forms[form][0], category, phrase(form, category), files, bytes, severity]) };
+      forms: [...forms.values()].sort(order).map(([form, category, files, bytes, severity, rules]) => [form, R.contents.forms[form][0], category, phrase(form, category, rules), files, bytes, severity]) };
     if (L.cells.size > 60) L.cells.clear();
     L.cells.set(folder, out);
     return out;
@@ -3234,7 +3263,7 @@ window.JEB_WORKER = function jebWorker() {
     const info = c.rule ? ruleInfo(c.rule) : null;
     return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i), status: R.statuses[L.status.a[i]],
       severity: c.severity, rule: info ? info.label : "", category: info ? info.category : "",
-      contents: guess(name, L.size.a[i], info ? info.category : ""),
+      contents: guess(name, L.size.a[i], info ? info.category : "", info ? info.label : ""),
       evidence: EVIDENCE[c.evidence], term: c.term, also: c.also };
   }
 

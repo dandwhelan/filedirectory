@@ -544,6 +544,7 @@ window.JEB_WORKER = function jebWorker() {
       if (missing.length) throw new ListingError("This looks like an MFTECmd CSV but has no " + missing.join(", ") + " column.");
       return "mft";
     }
+    if ((R.columns.chainsaw || []).length && R.columns.chainsaw.every((c) => columns.has(c))) return "chainsaw";
     const only = strip(lines[0]).replace(/^"+|"+$/g, "").toLowerCase();
     if (columns.size > 1 || R.columns.path.includes(only)) {
       if (pick(columns, R.columns.path) >= 0 ||
@@ -609,7 +610,13 @@ window.JEB_WORKER = function jebWorker() {
     };
   }
 
-  function csvReader() {
+  // As readers._when: an ISO date and time loses its T, fraction and zone.
+  function when(value) {
+    const iso = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)/.exec(strip(value));
+    return iso ? iso[1] + " " + iso[2] : strip(value.slice(0, 22));
+  }
+
+  function csvReader(includeDeleted) {
     let parse = null, c;
     return {
       line(text, eol) {
@@ -619,7 +626,7 @@ window.JEB_WORKER = function jebWorker() {
         const at = (n) => (columns.has(n) ? columns.get(n) : -1);
         c = { full: pick(columns, R.columns.path), folder: pick(columns, R.columns.folder), name: pick(columns, R.columns.name),
           size: pick(columns, R.columns.size), date: pick(columns, R.columns.date), dir: pick(columns, R.columns.isDir),
-          attr: at("attributes"), status: at("status"), mode: at("mode") };
+          attr: at("attributes"), status: at("status"), mode: at("mode"), deleted: pick(columns, R.columns.deleted || []) };
         parse = csvParser(delimiter, (row) => {
           const cell = (i) => (i >= 0 && i < row.length ? row[i] : "");
           let folder, name;
@@ -632,11 +639,11 @@ window.JEB_WORKER = function jebWorker() {
             folder = cleanPath(cell(c.folder));
             name = cell(c.name);
           }
-          if (!name) return;
+          if (!name || (!includeDeleted && ["true", "1", "yes"].includes(cell(c.deleted).toLowerCase()))) return;
           if (["true", "1", "yes"].includes(cell(c.dir).toLowerCase()) || cell(c.attr).includes("Directory") || cell(c.mode).startsWith("d")) {
             folderIndex(folder ? folder + "\\" + name : name);
           } else {
-            addFile(folder, name, toInt(cell(c.size)), strip(cell(c.date).slice(0, 22)), cell(c.status));
+            addFile(folder, name, toInt(cell(c.size)), when(cell(c.date)), cell(c.status));
           }
         });
       },
@@ -1054,7 +1061,7 @@ window.JEB_WORKER = function jebWorker() {
           json.push(text);
         };
       } else {
-        reader = format === "pack" ? packReader() : format === "mft" ? mftCsvReader(includeDeleted) : format === "csv" ? csvReader() : format === "dir" ? dirReader() : textReader();
+        reader = format === "pack" ? packReader() : format === "mft" ? mftCsvReader(includeDeleted) : format === "csv" || format === "chainsaw" ? csvReader(includeDeleted) : format === "dir" ? dirReader() : textReader();
         push = lineSplitter(reader.line);
       }
       push(startText, ended);
@@ -1143,9 +1150,11 @@ window.JEB_WORKER = function jebWorker() {
     Object.assign(L, { paths, info, parent, end, sorted, start: count, own, all: rollUp(own, parent), byPath: null, parents: null,
       cache: null, cells: new Map(), ticks: new Map(), version: 0, on: new Uint8Array(n), has: new Uint8Array(n) });
     applyTicks();
+    // As readers.PARTIAL.
+    if (format === "chainsaw") L.warnings.push("This lists only the records Chainsaw flagged, not every file on the drive.");
     if (L.badStatus) L.warnings.push(L.badStatus.toLocaleString("en-GB") + " values in the Status column were not recognised and were ignored.");
 
-    const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths", pack: "Trawl offline copy" };
+    const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", chainsaw: "Chainsaw $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths", pack: "Trawl offline copy" };
     const from = L.pack ? { name: L.pack.name, made: L.pack.made, source: L.pack.source, countries: L.pack.countries,
       reviews: [...L.pack.reviews].map(([path, r]) => ({ path, decision: r.decision, note: r.note || "", reviewer: r.reviewer || "", reviewed_at: r.reviewed_at || "" })) } : null;
     self.postMessage({ type: "done", summary: { format: names[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from } });
@@ -1266,15 +1275,24 @@ window.JEB_WORKER = function jebWorker() {
     for (const [below, form, text, join] of bands) if (below === null || size < below) return [form, text, join];
     return null;
   }
-  const subject = (category) => Object.hasOwn(R.contents.subjects, category) ? R.contents.subjects[category] : category ? `\u201c${category}\u201d` : "";
-  function guess(name, size, category) {
+  // A rule's own words, or else its group's. A group typed in Settings is quoted.
+  const subject = (category, rule) => Object.hasOwn(R.contents.rules, rule || "") ? R.contents.rules[rule]
+    : Object.hasOwn(R.contents.subjects, category) ? R.contents.subjects[category] : category ? `\u201c${category}\u201d` : "";
+  // The same for files of several rules in one group: "invoices and expenses".
+  function subjects(category, rules) {
+    const words = Object.keys(R.contents.rules).filter((rule) => rules.has(rule)).map((rule) => R.contents.rules[rule]);
+    if (!words.length || [...rules].some((rule) => !Object.hasOwn(R.contents.rules, rule))) words.push(subject(category));
+    const each = [...new Set(words)].filter(Boolean);
+    return each.length > 1 ? each.slice(0, -1).join(", ") + " and " + each[each.length - 1] : each.join("");
+  }
+  function guess(name, size, category, rule) {
     const found = band(name, size);
     if (!found) return "";
-    const about = found[2] ? subject(category) : "";
+    const about = found[2] ? subject(category, rule) : "";
     return found[1] + "." + (about ? ` Possibly ${found[2]} ${about}.` : "");
   }
-  function phrase(form, category) {
-    const [name, join] = R.contents.forms[form], about = subject(category);
+  function phrase(form, category, rules) {
+    const [name, join] = R.contents.forms[form], about = subjects(category, rules);
     return about ? `${name} ${join} ${about}` : name;
   }
 
@@ -1303,13 +1321,14 @@ window.JEB_WORKER = function jebWorker() {
       if (!L.on[L.folder.a[i]]) continue;
       if (L.rule.a[i]) {
         perRule.set(L.rule.a[i], (perRule.get(L.rule.a[i]) || 0) + 1);
-        // What the matched files likely hold: [form, category, files, bytes, highest severity].
-        const category = ruleInfo(L.rule.a[i]).category, form = category && band(L.names.get(i), L.size.a[i]);
+        // What the matched files likely hold: [form, category, files, bytes, severity, rules].
+        // A category can hold rules of different levels, so each level has its own row.
+        const { category, label } = ruleInfo(L.rule.a[i]), form = category && band(L.names.get(i), L.size.a[i]);
         if (form) {
-          const key = form[0] + "\n" + category, both = forms.get(key) || [form[0], category, 0, 0, L.severity.a[i]];
+          const key = form[0] + "\n" + category + "\n" + L.severity.a[i], both = forms.get(key) || [form[0], category, 0, 0, L.severity.a[i], new Set()];
           both[2]++;
           both[3] += L.size.a[i];
-          if (L.severity.a[i] > both[4]) both[4] = L.severity.a[i];
+          both[5].add(label);
           forms.set(key, both);
         }
       }
@@ -1324,7 +1343,7 @@ window.JEB_WORKER = function jebWorker() {
     const place = Object.keys(R.contents.forms);
     const order = (a, b) => b[4] - a[4] || b[2] - a[2] || place.indexOf(a[0]) - place.indexOf(b[0]) || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
     const out = { cells: [...found.values()], likely: likely(perRule),
-      forms: [...forms.values()].sort(order).map(([form, category, files, bytes, severity]) => [form, R.contents.forms[form][0], category, phrase(form, category), files, bytes, severity]) };
+      forms: [...forms.values()].sort(order).map(([form, category, files, bytes, severity, rules]) => [form, R.contents.forms[form][0], category, phrase(form, category, rules), files, bytes, severity]) };
     if (L.cells.size > 60) L.cells.clear();
     L.cells.set(folder, out);
     return out;
@@ -1389,7 +1408,7 @@ window.JEB_WORKER = function jebWorker() {
     const info = c.rule ? ruleInfo(c.rule) : null;
     return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i), status: R.statuses[L.status.a[i]],
       severity: c.severity, rule: info ? info.label : "", category: info ? info.category : "",
-      contents: guess(name, L.size.a[i], info ? info.category : ""),
+      contents: guess(name, L.size.a[i], info ? info.category : "", info ? info.label : ""),
       evidence: EVIDENCE[c.evidence], term: c.term, also: c.also };
   }
 

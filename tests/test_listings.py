@@ -32,6 +32,13 @@ MFT = MFT_HEADER + (
     '44,1,True,40,1,.\\Share,BMW_Invoice2024.pdf:Zone.Identifier,,26,False,True,2024-01-02 03:04:05.1234567\n'
     '45,2,False,40,1,.\\Share,old payslip.pdf,.pdf,70,False,False,2024-01-02 03:04:05.1234567\n')
 
+CHAINSAW = (
+    "timestamp,detections,path,FileNamePath,StandardInfoLastModified0x10,StandardInfoLastAccess0x10,FileNameCreated0x30,"
+    "FileNameLastModified0x30,FileNameLastAccess0x30,FileSize,IsADirectory,IsDeleted,HasAlternateDataStreams,DataStreams\n"
+    '2024-01-02T03:04:05+00:00,Made-up rule,C:\\evidence\\$MFT,Share/HR/payslip jan.pdf,2024-01-02T03:04:05.123456Z,,,,,100,false,false,false,[]\n'
+    '2024-01-02T03:04:05+00:00,Made-up rule,C:\\evidence\\$MFT,Share/HR,2024-01-02T03:04:05Z,,,,,0,true,false,false,[]\n'
+    '2024-01-02T03:04:05+00:00,Made-up rule,C:\\evidence\\$MFT,Share/old cv.docx,2024-01-02T03:04:05Z,,,,,70,false,true,false,[]\n')
+
 DIR = """ Volume in drive D is Data
 
  Directory of D:\\Share\\Pay
@@ -60,6 +67,13 @@ class ReaderTests(_PiiTestBase):
         self.assertEqual(self.files(rows), [("Share\\HR", "Example, Jane sick_note.pdf", 100),
                                             ("Share", "BMW_Invoice2024.pdf", 50)])
         self.assertEqual(len(self.files(self.read(MFT, include_deleted=True)[1])), 3)
+
+    def test_chainsaw_csv_uses_the_file_path_not_the_mft_it_read(self):
+        kind, rows = self.read(CHAINSAW)
+        self.assertEqual(kind, "chainsaw")
+        self.assertEqual(self.files(rows), [("Share\\HR", "payslip jan.pdf", 100)])
+        self.assertEqual(rows[0].modified, "2024-01-02 03:04:05")
+        self.assertEqual(self.files(self.read(CHAINSAW, include_deleted=True)[1])[1], ("Share", "old cv.docx", 70))
 
     def test_powershell_csv_utf16(self):
         text = '#TYPE Selected\r\n"FullName","Length","LastWriteTime"\r\n"D:\\Share\\a.txt","12","02/01/2024 09:00:00"\r\n'
@@ -236,6 +250,7 @@ class StoreTests(_PiiTestBase):
 
         out = listings.cells(self.conn, lid, {})
         self.assertEqual(sum(c[3] for c in out["cells"]), 8)  # the other totals are as they were
+        self.assertEqual(len({(f[0], f[2], f[6]) for f in out["forms"]}), len(out["forms"]))
         forms = {(f[0], f[2]): f for f in out["forms"]}
         self.assertEqual(forms[("picture", "Government ID")][3:], ["Photos and scans showing ID documents", 1, 3_200_000, 3])
         self.assertEqual(forms[("scanned", "Government ID")][1], "Documents with scans or pictures")
@@ -245,10 +260,9 @@ class StoreTests(_PiiTestBase):
         order = [(-f[6], -f[4]) for f in out["forms"]]  # most sensitive first, then the most files
         self.assertEqual(order, sorted(order))
         for form, _name, category, _words, files, size, severity in out["forms"]:
-            found = listings.files(self.conn, lid, {"form": form, "category": category})["files"]
+            found = listings.files(self.conn, lid, {"form": form, "category": category, "severity": str(severity)})["files"]
             self.assertEqual((len(found), sum(f["size"] for f in found)), (files, size), (form, category))
-            self.assertEqual({f["category"] for f in found}, {category})
-            self.assertEqual(max(listings._SEVERITY_NUMBER.get(f["severity"], f["severity"]) for f in found), severity)
+            self.assertEqual({(f["category"], f["severity"]) for f in found}, {(category, severity)})
         # On its own the filter also lists files with no match.
         alone = {f["name"] for f in listings.files(self.conn, lid, {"form": "scanned"})["files"]}
         self.assertEqual(alone, {"Driving licence B.docx", "notes.docx"})
@@ -257,6 +271,33 @@ class StoreTests(_PiiTestBase):
         # A folder that is not ticked is left out, as it is from every other total.
         listings.set_ticks(self.conn, lid, {"ticks": {"Share\\Driving licences": False}})
         self.assertEqual([(f[0], f[4]) for f in listings.cells(self.conn, lid, {})["forms"]], [("rows", 1)])
+
+    def test_likely_contents_row_is_never_worded_or_coloured_for_another_level(self):
+        # One group, three levels: a card statement, a bank letter and ordinary invoices and expenses.
+        row = '{n},1,True,40,1,.\\Accounts,{name},,{size},False,False,2024-01-02 03:04:05.1234567\n'
+        names = ["Credit card number list.pdf", "Bank mandate.pdf", "Invoice 1001.pdf", "Invoice 1002.pdf",
+                 "Purchase order 77.pdf", "Travel expense March.pdf", "Invoice 1003.jpg"]
+        self.src.write_text(MFT_HEADER + '40,1,True,5,5,.,Accounts,,0,True,False,2024-01-01 00:00:00.0000000\n'
+                            + "".join(row.format(n=50 + at, name=name, size=90_000) for at, name in enumerate(names)),
+                            encoding="utf-8")
+        lid = self.load()
+        every = {f["name"]: f for f in listings.files(self.conn, lid, {})["files"]}
+        self.assertEqual({f["category"] for f in every.values()}, {"Financial accounts"})
+        self.assertEqual({name: f["severity"] for name, f in every.items()},
+                         dict(zip(names, [3, 2, 1, 1, 1, 1, 1])))
+        self.assertEqual(every["Invoice 1001.pdf"]["contents"], "A few pages of text. Possibly about invoices.")
+        self.assertEqual(every["Travel expense March.pdf"]["contents"], "A few pages of text. Possibly about expenses.")
+        self.assertEqual(every["Bank mandate.pdf"]["contents"], "A few pages of text. Possibly about bank or card details.")
+
+        forms = listings.cells(self.conn, lid, {})["forms"]
+        self.assertEqual([[f[0], *f[3:]] for f in forms], [
+            ["text", "Text documents about bank or card details", 1, 90_000, 3],
+            ["text", "Text documents about bank or card details", 1, 90_000, 2],
+            ["text", "Text documents about invoices and expenses", 4, 360_000, 1],
+            ["picture", "Photos and scans showing invoices", 1, 90_000, 1]])
+        for form, _name, category, _words, files, _size, severity in forms:
+            found = listings.files(self.conn, lid, {"form": form, "category": category, "severity": str(severity)})["files"]
+            self.assertEqual((len(found), {f["severity"] for f in found}), (files, {severity}))
 
     def unpack(self, html: bytes) -> list:
         """The lines held inside an offline copy."""

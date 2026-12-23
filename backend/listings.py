@@ -19,7 +19,7 @@ from typing import Callable, Iterable, Iterator
 
 from . import config, contents, pii, regions
 from .names import DETECTORS, FOLDER_DETECTORS, NOTES, for_regions
-from .readers import FORMATS, ListingError, clean_path, read_listing
+from .readers import FORMATS, PARTIAL, ListingError, clean_path, read_listing
 
 # Status of each file, as shown by other evidence. 0 means nothing ties the
 # file to the copying, which is not the same as proof it was left alone.
@@ -193,6 +193,8 @@ def import_listing(
     with _clear_errors():
         kind, entries = read_listing(source, include_deleted=include_deleted)
     progress(f"Reading {FORMATS[kind]}")
+    if kind == "chainsaw":
+        progress(f"WARNING: {PARTIAL}")
     by_folder: dict[str, list[tuple]] = defaultdict(list)
     matched_status = 0
     with _clear_errors():
@@ -282,7 +284,8 @@ def import_listing(
         raise
     progress("Done")
     return {"id": listing_id, "name": name, "format": FORMATS[kind], "files": total,
-            "folders": len(known) - 1, "status_matched": matched_status}
+            "folders": len(known) - 1, "status_matched": matched_status,
+            "warnings": [PARTIAL] if kind == "chainsaw" else []}
 
 
 def _count(conn: sqlite3.Connection, listing_id: int) -> None:
@@ -712,8 +715,9 @@ def cells(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     on folder name only]. ``likely`` says how likely each category of record is
     to be in the folder: [category, likelihood 0-100, files, rules]. ``forms``
     guesses what the matched files hold, from their type and size:
-    [form, its name, category, the two in words, files, bytes, highest
-    severity], most sensitive first.
+    [form, its name, category, the two in words, files, bytes, severity], most
+    sensitive first. A category can hold rules of different levels, so each
+    level has its own row.
     """
     listing = get_listing(conn, listing_id)
     where, args = _status_sql(params)
@@ -738,10 +742,10 @@ def cells(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
             row[4] += size
             row[5] += on_folder
             if rule and category and form:
-                both = forms.setdefault((form, category), [0, 0, severity])
+                both = forms.setdefault((form, category, severity), [0, 0, set()])
                 both[0] += files
                 both[1] += size
-                both[2] = max(both[2], severity)
+                both[2].add(rule)
         for old in list(_cells_cache)[:-63]:
             _cells_cache.pop(old, None)
         _cells_cache[key] = (list(kept.values()), forms)
@@ -749,9 +753,9 @@ def cells(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     place = {form: at for at, form in enumerate(contents.FORMS)}
     # Scores are read each time: they can change in Settings without a rescan.
     return {"cells": [r[:6] for r in rows], "likely": _likely(rows, _rule_scores(conn)),
-            "forms": [[form, contents.FORMS[form][0], category, contents.phrase(form, category), files, size, severity]
-                      for (form, category), (files, size, severity)
-                      in sorted(forms.items(), key=lambda x: (-x[1][2], -x[1][0], place[x[0][0]], x[0][1]))]}
+            "forms": [[form, contents.FORMS[form][0], category, contents.phrase(form, category, rules), files, size, severity]
+                      for (form, category, severity), (files, size, rules)
+                      in sorted(forms.items(), key=lambda x: (-x[0][2], -x[1][0], place[x[0][0]], x[0][1]))]}
 
 
 def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tuple[str, list]:
@@ -826,7 +830,7 @@ def files(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     rows = [dict(r) for r in conn.execute(
         f"{_FILE_SQL}{where} ORDER BY {order} LIMIT ? OFFSET ?", [*args, limit + 1, offset])]
     for r in rows:
-        r["contents"] = contents.guess(r["ext"], r["size"], r["category"])
+        r["contents"] = contents.guess(r["ext"], r["size"], r["category"], r["rule"])
     return {"files": rows[:limit], "has_more": len(rows) > limit, "offset": offset}
 
 
