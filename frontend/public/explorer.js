@@ -15,7 +15,9 @@ window.Explorer = (() => {
   const DECISIONS = { personal_data: "Personal data likely", no_personal_data: "No personal data expected", needs_content_check: "Needs a content check" };
   const MATCHED = { name: "file name", folder: "folder name only", both: "file and folder name" };
   const PAGE = 200, BRANCH = 250;
-  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", form: "", year: "", evidence: "", filetype: "", direct: false };
+  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", form: "", year: "", evidence: "", filetype: "", opened: "", direct: false };
+  // How much an Investigate finding matters: artefacts.RULES gives each rule a weight.
+  const WEIGHTS = { 3: "Look at first", 2: "Worth a look", 1: "Collect" };
   // The five labels, in the words of the written guide.
   const LABELS = [
     [3, "The name matches a rule for the most sensitive records, such as payroll, health, identity documents or passwords."],
@@ -45,7 +47,7 @@ window.Explorer = (() => {
     try { localStorage.setItem(OFFERED, "1"); } catch { /* not kept */ }
   };
 
-  function open(root, source, { left = [], right = [], say = () => {} } = {}) {
+  function open(root, source, { left = [], right = [], say = () => {}, start = "" } = {}) {
     const key = "explorer" + Date.now() + Math.random();
     let stack = [], pos = -1, turn = 0, here = null, chosen = null, view = "list", by = "files", group = "severity";
     let sort = { by: "severity", desc: true }, reviewer = "", lastPicked = "";
@@ -110,12 +112,16 @@ window.Explorer = (() => {
     const edge = el("div", { className: "edge", title: "Drag to resize", ariaHidden: "true" });
     edge.onpointerdown = (e) => { e.preventDefault(); edge.setPointerCapture(e.pointerId); };
     edge.onpointermove = (e) => { if (edge.hasPointerCapture(e.pointerId)) app.style.setProperty("--side-width", Math.max(230, Math.min(innerWidth * 0.55, e.clientX - app.querySelector(".panes").getBoundingClientRect().left)) + "px"); };
+    // Triage is the file browser. Investigate is the same listing read for signs of an intrusion.
+    const modes = source.findings ? el("div", { className: "choice mode", role: "group", ariaLabel: "What to do with this listing" },
+      el("button", { type: "button", onclick: () => { if (at().place === "investigate") openFolder(at().folder); } }, "Triage"),
+      el("button", { type: "button", onclick: () => { if (at().place !== "investigate") go({ place: "investigate", folder: at().folder }); } }, icon("pulse"), "Investigate")) : "";
     const help = menu("Help", "help", [
       ["Take the tour", () => startTour(), "A click-through of each part of this page"],
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
       source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null]);
     const app = el("div", { className: "explorer" },
-      el("header", { className: "titlebar" }, ...left, el("span", { className: "gap" }), help, ...right),
+      el("header", { className: "titlebar" }, ...left, modes, el("span", { className: "gap" }), help, ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
       el("div", { className: "commands" }, views, options, banner),
       el("div", { className: "panes" }, side, edge, main, details), status);
@@ -191,7 +197,7 @@ window.Explorer = (() => {
         if (last) b.setAttribute("aria-current", "page");
         return el("span", {}, i ? icon("chevron") : "", b);
       });
-      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low" }[place])));
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low", investigate: "Investigate" }[place])));
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
@@ -209,12 +215,16 @@ window.Explorer = (() => {
         quickItem("High sensitivity files", dot(3), only && only.severity === 3, () => find({ severity: 3 }, 0), all[0]),
         quickItem("Medium sensitivity files", dot(2), only && only.severity === 2, () => find({ severity: 2 }, 0), all[1]),
         quickItem("Folders to check first", icon("flag"), place === "hot", () => go({ place: "hot", folder: 0, severity: 3 })),
+        ...(signs === null ? [] : [quickItem("Signs to investigate", icon("pulse"), false, () => go({ place: "investigate", folder: 0 }), signs)]),
         ...(source.log ? [quickItem("Review log", icon("clock"), place === "log", () => go({ place: "log", folder: 0 }))] : []));
       const total = sum(f.counts);
       status.replaceChildren(el("span", {}, `${plural(here.folders.length, "folder")} and ${plural(f.direct, "file")} here. ${num(total)} with everything below.`), V.legend(f.counts, f.state === "off" ? null : (o) => find(o)));
     }
     function paintViews() {
       for (const b of views.querySelectorAll("button")) b.ariaPressed = String(at().place === "folder" && b.dataset.view === view);
+      const investigating = at().place === "investigate";
+      app.classList.toggle("investigating", investigating);
+      if (modes) [...modes.children].forEach((b, i) => { b.ariaPressed = String(!!i === investigating); });
     }
 
     // --------------------------------------------------------------- the tree
@@ -329,6 +339,7 @@ window.Explorer = (() => {
       if (now.place === "log") return log(mine);
       if (now.place === "guide") return guide();
       if (now.place === "index") return labelIndex(mine);
+      if (now.place === "investigate") return investigate(mine);
       const box = el("div", { className: "view " + view }), parts = [box], f = here.folder;
       if (f.state === "off") parts.unshift(el("p", { className: "notice" }, "This folder is left out of the totals. ", el("button", { type: "button", onclick: guard(async () => { await source.tick(f, true); await ticksChanged(); }) }, "Put it back")));
       if (view === "list" || view === "tiles") {
@@ -416,7 +427,9 @@ window.Explorer = (() => {
       th.append(el("button", { type: "button", onclick: () => { sort = { by, desc: on ? !sort.desc : desc }; guard(repaint)("th[aria-sort] button"); } }, label, el("i", { className: "arrow", ariaHidden: "true" }, on ? sort.desc ? "\u25BC" : "\u25B2" : "")));
       return th;
     }
-    const headings = () => [heading("Name", "name", false), heading("Sensitivity", "severity", true, "sens"), heading("Size", "size", true, "n"), heading("Modified", "modified", true, "late")];
+    const headings = () => [heading("Name", "name", false), heading("Sensitivity", "severity", true, "sens"), heading("Size", "size", true, "n"),
+      // A list of files by when they were last opened shows that date in place of the last change.
+      at().opened ? el("th", { scope: "col", className: "late" }, "Last opened") : heading("Modified", "modified", true, "late")];
     function sorter() {
       const pick = el("select", { onchange: () => { sort = { by: pick.value, desc: pick.value !== "name" }; guard(paintMain)(); } },
         ...[["severity", "Most sensitive first"], ["name", "Name"], ["size", "Largest first"], ["modified", "Newest first"]].map(([v, t]) => el("option", { value: v }, t)));
@@ -492,10 +505,13 @@ window.Explorer = (() => {
         el("td", { className: "late go-in" }, el("button", { type: "button", className: "enter", tabIndex: -1, onclick: enterFolder(f) }, "Open", icon("chevron"))));
       return selectable(row, { folder: f }, () => enter(f.seq));
     }
+    const signOf = (f) => flagged.get(((f.folder ? f.folder + "\\" : "") + f.name).toLowerCase());
     function fileRow(f, withFolder) {
+      const sign = signOf(f);
       return selectable(el("tr", { className: "is-file" + (!withFolder && here.folder.state === "off" ? " off" : "") },
-        el("td", {}, el("div", { className: "cell" }, V.fileArt(f.name, f.severity), el("span", {}, el("button", { type: "button", className: "name" }, f.name), withFolder ? pathLine(f.folder) : ""))),
-        el("td", {}, pill(f.severity), el("small", {}, f.rule || "")), el("td", { className: "n" }, size(f.size)), el("td", { className: "late" }, day(f.modified).split(" ")[0])), { file: f });
+        el("td", {}, el("div", { className: "cell" }, V.fileArt(f.name, f.severity), el("span", {}, el("button", { type: "button", className: "name" }, f.name),
+          sign ? el("small", { className: "sign" }, icon("pulse"), sign.rule.title) : "", withFolder ? pathLine(f.folder) : ""))),
+        el("td", {}, pill(f.severity), el("small", {}, f.rule || "")), el("td", { className: "n" }, size(f.size)), el("td", { className: "late" }, day(at().opened ? f.accessed : f.modified).split(" ")[0])), { file: f });
     }
     function folderTile(f) {
       const b = el("button", { type: "button", className: "tile" + (f.state === "off" ? " off" : ""), onclick: enterFolder(f) }, V.folderArt(f.counts), el("span", { className: "tile-name" }, f.name),
@@ -523,17 +539,20 @@ window.Explorer = (() => {
       const rules = [...new Set(cells.filter((c) => c[2]).map((c) => c[2]))].sort(), years = [...new Set(cells.map((c) => c[0]))].filter(Boolean).sort().reverse();
       const place = el("tbody"), where = here.folder.path ? here.folder.name : "all files", total = el("span", { role: "status" });
       // A group's files are counted with its likelihood. The cells do not carry the group.
-      const known = f.q || f.evidence || f.filetype || f.direct ? null
+      const span = f.opened.split("..").map((d) => V.sayTime(V.timeOf(d), false)), opened = f.opened && "last opened " + (span[0] === span[1] ? "on " + span[0] : span.join(" to "));
+      const known = f.q || f.evidence || f.filetype || f.direct || f.opened ? null
         : f.form ? (f.category && !f.rule && !f.year ? sum(forms.filter((c) => c[0] === f.form && c[2] === f.category && (f.severity === "" || c[6] === f.severity)).map((c) => c[4])) : null)
         : f.category ? (f.severity === "" && !f.rule && !f.year ? (likely.find((c) => c[0] === f.category) || [0, 0, 0])[2] : null)
         : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
-      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
+      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), opened, f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
       main.replaceChildren(
         el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
         el("p", { className: "small" }, f.direct ? "Directly in " : "In ", el("b", {}, where), f.direct ? ". " : " and everything below. ",
           now.folder ? el("button", { type: "button", className: "link", onclick: () => go({ ...now, folder: 0, filters: { ...f, direct: false } }) }, "Look in all files") : ""),
         el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Group", "category", groups.map((x) => [x, x])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
-          pick("File type", "filetype", FILE_KINDS), pick("Likely contents", "form", FORM_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]])),
+          pick("File type", "filetype", FILE_KINDS), pick("Likely contents", "form", FORM_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]]),
+          f.opened ? el("button", { type: "button", className: "chip", title: "Stop filtering by when files were last opened", onclick: () => change({ opened: "" }) }, opened[0].toUpperCase() + opened.slice(1), icon("close")) : ""),
+        f.opened ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date. Virus scans and backups move it too.") : "",
         el("table", { className: "files found" }, el("thead", {}, el("tr", {}, ...headings())), place));
       main.querySelector(`select[name="${lastPicked}"]`)?.focus();
       lastPicked = "";
@@ -578,7 +597,8 @@ window.Explorer = (() => {
         ["Narrow the list.", "Search by name, then filter by sensitivity, group, type of data, date and file type."],
         ["Leave out what does not matter.", "Untick a folder and it drops out of the totals, the charts and the downloads."],
         source.review ? ["Record a decision.", "Pick a folder and use Your decision in the Details panel. Decisions are kept as a log and are never overwritten."] : null,
-        ["Take it with you.", "Download saves the files on show, or a summary of every folder, as a spreadsheet."]];
+        ["Take it with you.", "Download saves the files on show, or a summary of every folder, as a spreadsheet."],
+        source.findings ? ["Look for signs of an intrusion.", "Investigate, at the top, reads the same listing for the files an investigator asks about: tools that ran, remote access, things set to start by themselves, saved passwords and more. It puts them on a time line and gives a checklist to work through. A $MFT gives the most, because it has created and last opened times and deleted records."] : null];
       main.replaceChildren(el("div", { className: "guide" },
         el("div", { className: "results-top" }, el("h2", {}, "How it works"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Close")),
         el("p", {}, "This page reads a list of file and folder names and marks the files whose names suggest personal data. No file is opened, so the results are a guide to what to check. They do not prove what a file holds."),
@@ -591,6 +611,151 @@ window.Explorer = (() => {
         el("h3", {}, "How a file gets its label"),
         el("p", {}, "Each rule is a list of words for one type of record. A file takes the most sensitive rule that matches a whole word in its own name or in a folder above it, and the details pane says which word that was."),
         el("p", {}, "The likelihood figures are for a folder. They go up with the number of files and the number of different rules that point to the same group of records, such as Government ID.")));
+    }
+
+    // ------------------------------------------------------------ investigate
+
+    // What the artefact rules found, read once. ``items`` are the findings in time order.
+    let found = null, signs = null;
+    const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0 };
+    function findings() {
+      if (!found) {
+        found = source.findings().then((data) => {
+          if (!data.ready) return data;
+          const rules = new Map(data.catalogue.rules.map((r) => [r.id, r])), order = new Map(data.catalogue.questions.map((q, i) => [q.id, i]));
+          data.items = data.findings.map((f) => {
+            const rule = rules.get(f.rule), t = V.timeOf(f.when), late = V.timeOf(f.modified), early = V.timeOf(f.first);
+            // The stretch a finding covers: first run to last run, or the oldest to the newest of many files.
+            let from = null, to = null;
+            if (t !== null && rule.many && early !== null && early < t) { from = early; to = t; }
+            else if (t !== null && rule.clock === "created" && late !== null && late > t + 60e3) { from = t; to = late; }
+            return { f, rule, q: order.get(rule.question), t, from, to };
+          }).sort((a, b) => (a.t === null) - (b.t === null) || a.t - b.t || a.f.id - b.f.id);
+          // Triage marks the files a stronger rule points at.
+          flagged.clear();
+          data.items.forEach((it, index) => { it.index = index; if (it.rule.weight >= 2 && !it.f.gone) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it); });
+          signs = data.items.filter((it) => it.rule.weight >= 2).length;
+          inv.picked = Math.max(0, data.items.findIndex((it) => it.rule.weight === 3));
+          return data;
+        });
+        found.catch(() => { found = null; });
+      }
+      return found;
+    }
+    // A time as it is written, with seconds, or the listing's own words where it is not a date we can read.
+    const clock = (text) => { const ms = V.timeOf(text); return ms === null ? text : V.sayTime(ms) + (text.length >= 19 ? text.slice(16, 19) : ""); };
+    const press = (box, keys, key) => [...box.children].forEach((b, i) => { b.ariaPressed = String(keys[i] === key); });
+
+    async function investigate(mine) {
+      const data = await findings();
+      if (mine !== turn) return;
+      const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
+      if (!data.ready) return main.replaceChildren(top, el("p", { className: "notice" }, data.why));
+      const items = data.items, questions = data.catalogue.questions;
+      const about = el("p", { className: "small" }, "Trawl has read names, sizes and times only, not what is inside any file. Each finding says what it shows and what it cannot.");
+      if (!items.length) return main.replaceChildren(top, el("p", { className: "empty" }, `None of the ${num(data.catalogue.rules.length)} kinds of file Investigate looks for are among the ${plural(data.examined, "file")} in this listing. A $MFT of a system drive gives the most.`), about);
+      const { cells } = await source.cells({ folder: 0 });
+      if (mine !== turn) return;
+
+      const groups = new Map();
+      items.forEach((it, i) => { if (!groups.has(it.rule.id)) groups.set(it.rule.id, { rule: it.rule, q: it.q, at: [] }); groups.get(it.rule.id).at.push(i); });
+      const stageBox = el("div", { className: "inv-stage" }), range = el("span", { role: "status" }), finding = el("section", { className: "finding", ariaLabel: "The chosen finding" });
+      const list = el("aside", { className: "inv-list", ariaLabel: "Checklist" });
+      const openedButton = el("button", { type: "button", className: "link", hidden: true }, "List the files last opened in this period");
+      main.replaceChildren(top,
+        el("p", {}, `${plural(items.length, "finding")} from ${plural(groups.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC." : "Times are as the listing gives them."}`),
+        data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "",
+        el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, el("p", { className: "inv-range small" }, range, openedButton), stageBox, finding), list), about);
+
+      const chart = V.investigate(stageBox, {
+        questions, cells, days: data.days, opened: data.opened,
+        marks: items.map((it) => ({ q: it.q, t: it.t, from: it.from, to: it.to, gone: !!it.f.gone, weight: it.rule.weight, checked: !!data.checked[it.rule.id],
+          tip: [it.rule.title, it.f.name + (it.f.files > 1 ? " and " + num(it.f.files - 1) + " more" : ""), it.t === null ? "No date" : V.sayTime(it.t), it.f.gone ? "Deleted record" : ""] })),
+      }, {
+        pick: (i) => choose(i),
+        brushed: (zoom) => { inv.zoom = zoom; },
+        range(from, to, all, shown) {
+          press(zooms, ["all", "week", "day"], all ? "all" : inv.zoom);
+          range.textContent = `${V.sayTime(from)} to ${V.sayTime(to)}${data.utc ? " UTC" : ""}. ${shown === items.length ? "All" : num(shown) + " of " + num(items.length)} findings in view. Drag along the days underneath to look closer. `;
+          openedButton.hidden = !data.opened.length;
+          openedButton.onclick = () => find({ opened: V.dayOf(Math.max(from, 0)) + ".." + V.dayOf(to) }, 0);
+        },
+      });
+      if (!chart.hasDates) inv.view = "question";
+      if (!inv.zoom || inv.zoom === "custom") inv.zoom = chart.start;
+      const zooms = V.choice("How much time to show", [["all", "Everything"], ["week", "Busiest week"], ["day", "Busiest day"]], inv.zoom, (k) => { inv.zoom = k; chart.zoom(k); });
+      const under = V.choice("What to count underneath", [["days", "Files changed"], ["opened", "Sensitive files opened"]], inv.series, (k) => { inv.series = k; chart.series(k); });
+      const tools = () => { zooms.hidden = under.hidden = inv.view !== "time"; if (!data.opened.length) under.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = true; } };
+      options.append(...(chart.hasDates ? [V.choice("How to arrange the findings", [["time", "By time"], ["question", "By question"]], inv.view, (k) => { inv.view = k; tools(); chart.show(k); })] : []), zooms, under);
+      tools();
+      chart.series(inv.series);
+      if (inv.zoom !== "all") chart.zoom(inv.zoom, false);
+      chart.open(inv.view);
+
+      function choose(i, scroll) {
+        inv.picked = i;
+        chart.pick(i);
+        paintFinding();
+        paintList();
+        if (scroll) stageBox.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+      const setCheck = (rule, on) => guard(async () => {
+        data.checked = (await source.check({ rule: rule.id, on })).checked;
+        groups.get(rule.id).at.forEach((i) => chart.checked(i, on));
+        paintFinding();
+        paintList();
+      })();
+
+      function paintFinding() {
+        const it = items[Math.min(inv.picked, items.length - 1)], f = it.f, r = it.rule, done = !!data.checked[r.id], more = data.totals[r.id] || 0;
+        const which = [[r.clock === "created" ? f.created : r.clock === "accessed" ? f.accessed : r.clock === "born" ? "" : f.modified, r.clock === "created" ? r.times[0] : r.clock === "accessed" ? "Last opened" : r.times[1]],
+          [f.born, "Name written here"], [f.created, r.times[0]], [f.modified, r.times[1]], [f.accessed, "Last opened"], [f.changed, "Record changed"]].find(([value]) => value && value === f.when);
+        const row = (label, value) => value ? el("tr", {}, el("th", { scope: "row" }, label), el("td", {}, clock(value))) : "";
+        const step = (by) => el("button", { type: "button", disabled: !items[it.index + by], onclick: () => choose(it.index + by) }, by < 0 ? "Previous" : "Next");
+        const mark = el("button", { type: "button", className: "main-button", ariaPressed: String(done), onclick: () => setCheck(r, !done) }, done ? icon("tick") : "", done ? "Checked" : "Mark as checked");
+        finding.replaceChildren(
+          el("div", { className: "finding-top" }, el("span", { className: "small" }, `Finding ${num(it.index + 1)} of ${num(items.length)}, in time order`), el("span", { className: "gap" }), step(-1), step(1)),
+          el("p", { className: "finding-q" }, el("i", { className: "dot q" + it.q }), questions[it.q].title, el("span", { className: "weight w" + r.weight }, WEIGHTS[r.weight])),
+          el("h3", {}, r.title),
+          el("p", { className: "finding-when" }, which ? el("b", {}, clock(f.when)) : "No date in this listing", which ? " " + which[1].toLowerCase() : "",
+            f.gone ? el("span", { className: "gone-tag" }, "Deleted record") : ""),
+          el("p", { className: "finding-path" }, (f.folder ? f.folder + "\\" : "") + f.name, el("small", {}, " " + size(f.size))),
+          f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
+          more > data.catalogue.cap && !r.many ? el("p", { className: "small" }, `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
+          el("dl", {}, el("dt", {}, "Shows"), el("dd", {}, r.shows), el("dt", {}, "Cannot show"), el("dd", {}, r.cannot), el("dt", {}, "Next"), el("dd", {}, r.next)),
+          el("table", { className: "times" }, el("tbody", {}, row(r.times[0], f.created), row(r.times[1], f.modified), row("Last opened", f.accessed), row("Record changed", f.changed), f.born && f.born !== f.created ? row("Name written here", f.born) : "")),
+          f.flags.includes("b") ? el("p", { className: "small" }, "The created time is earlier than the time the name was written to this folder. That happens when a file is copied or unpacked into place, and when times are changed on purpose.") : "",
+          f.accessed ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date.") : "",
+          el("div", { className: "finding-buttons" }, mark, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
+      }
+
+      function paintList() {
+        const all = [...groups.values()], latest = (g) => items[g.at[g.at.length - 1]].t || 0;
+        all.sort((a, b) => b.rule.weight - a.rule.weight || latest(b) - latest(a));
+        const done = all.filter((g) => data.checked[g.rule.id]).length, bar = el("i", { className: "fill" }), now = items[inv.picked]?.rule.id;
+        bar.style.width = done / all.length * 100 + "%";
+        const row = (g) => {
+          const box = el("input", { type: "checkbox", checked: !!data.checked[g.rule.id], ariaLabel: "Checked: " + g.rule.title, onchange: () => setCheck(g.rule, box.checked) });
+          const last = items[g.at[g.at.length - 1]], files = sum(g.at.map((i) => items[i].f.files));
+          const item = el("li", { className: (data.checked[g.rule.id] ? "done" : "") + (g.rule.id === now ? " now" : "") }, box,
+            el("button", { type: "button", onclick: () => choose(g.at[g.at.length - 1], true) }, el("i", { className: "dot q" + g.q }), el("span", {}, g.rule.title),
+              el("small", {}, (files > 1 ? plural(files, "file") + ". " : "") + (last.t === null ? "No date" : "Latest " + V.sayTime(last.t)))));
+          return item;
+        };
+        // What it looked for and did not find, for the systems this listing seems to hold.
+        const seen = new Set(items.map((it) => it.rule.system).filter(Boolean));
+        const absent = data.catalogue.rules.filter((r) => !groups.has(r.id) && (!r.system || !seen.size || seen.has(r.system)));
+        const expected = absent.filter((r) => r.expect && seen.has(r.system) && items.some((it) => it.rule.expect));
+        list.replaceChildren(el("h3", {}, "Checklist"), el("p", { className: "small" }, `${num(done)} of ${num(all.length)} checked`), el("span", { className: "track" }, bar),
+          ...[3, 2, 1].flatMap((w) => { const mine = all.filter((g) => g.rule.weight === w); return mine.length ? [el("h4", {}, WEIGHTS[w]), el("ul", {}, ...mine.map(row))] : []; }),
+          expected.length ? el("p", { className: "notice small" }, "Usually on a system drive but not in this listing: " + expected.map((r) => r.title).join(", ") + ". They may have been removed, or the listing may not cover their folders.") : "",
+          absent.length ? el("details", { className: "absent" }, el("summary", {}, `Looked for and not found (${num(absent.length)})`),
+            el("p", { className: "small" }, data.partial ? "This listing is only part of the drive, so this says little." : "Not finding a name does not prove it was never there: files are renamed and deleted."),
+            ...questions.flatMap((q) => { const mine = absent.filter((r) => r.question === q.id); return mine.length ? [el("h4", {}, q.title), el("ul", {}, ...mine.map((r) => el("li", {}, r.title)))] : []; })) : "");
+      }
+      paintFinding();
+      paintList();
+      chart.pick(inv.picked);
     }
 
     // What counts as High, Medium and Low: every rule, by section and level.
@@ -692,6 +857,7 @@ window.Explorer = (() => {
         { part: () => searchBox, title: "Search", text: "Type part of a name and press Enter. The results can be narrowed by sensitivity, group, type of data, date and file type." },
         { part: () => status.querySelector(".legend"), title: "What the colours mean", text: "High, Medium and Low mean a rule matched the name. No match means nothing in the name points to personal data, though the file could still hold some. Click a label to list its files." },
         { part: () => [...app.querySelectorAll(".titlebar .menu")].find((m) => m !== help && m.querySelector("summary").textContent.includes("Download")), title: "Take it with you", text: "Download saves the files on show, or a summary of every folder, as a spreadsheet." },
+        { part: () => modes, title: "Investigate", text: "Switch here to read the same listing for signs of an intrusion: tools that ran, remote access, saved passwords and more, on a time line with a checklist." },
         { part: () => help, title: "That is the tour", text: "Run it again from Help at any time. \u201CHow it works\u201D there has the same in writing." },
       ].filter((s) => seen(s.part()));
       if (!steps.length) return;
@@ -786,10 +952,12 @@ window.Explorer = (() => {
       folderDetails(chosen?.folder || here.folder, !!chosen);
     }
     function fileDetails(f) {
-      const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [];
+      const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [], sign = signOf(f);
       details.replaceChildren(el("div", { className: "big-art" }, V.fileArt(f.name, f.severity)), el("h2", {}, f.name), pill(f.severity),
         el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)), ...line("Likely contents", f.contents),
-          ...line("Last changed", day(f.modified)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
+          ...line("Last changed", day(f.modified)), ...line("Last opened", day(f.accessed)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
+        sign ? el("div", { className: "sign-box" }, el("h3", {}, icon("pulse"), "Worth investigating"), el("p", {}, el("b", {}, sign.rule.title)), el("p", { className: "small" }, sign.rule.shows),
+          el("button", { type: "button", className: "link", onclick: () => { inv.picked = sign.index; go({ place: "investigate", folder: 0 }); } }, "See it in Investigate")) : "",
         at().place === "find" ? el("button", { type: "button", onclick: () => openFolder(f.folder_seq) }, "Go to its folder") : "",
         el("p", { className: "small" }, "Judged from the names, type and size only. The file has not been opened."));
     }
@@ -872,6 +1040,8 @@ window.Explorer = (() => {
 
     // ----------------------------------------------------------------- start
 
+    // Once the first folder is up, find out what Investigate would point at, and mark it in Triage.
+    const noteSigns = () => { if (source.findings) findings().then((data) => { if (!data.ready || !app.isConnected) return; paintBars(); if (flagged.size && ["folder", "find"].includes(at().place)) guard(repaint)(); }, () => {}); };
     async function plant() {
       nodes.clear();
       stop = null;
@@ -887,11 +1057,14 @@ window.Explorer = (() => {
       let n = await plant();
       while (!n.f.direct && n.all?.length === 1) n = nodes.get(n.all[0].seq);
       await openFolder(n.f.seq);
-      offerTour();
+      // The demo of a break-in opens on Investigate.
+      if (start === "investigate" && modes) go({ place: "investigate", folder: at().folder });
+      else offerTour();
+      noteSigns();
     })();
     return {
       // The numbers have changed, such as the status filter: read them again and stay here.
-      refresh: () => guard(async () => { await plant(); await show(true); })(),
+      refresh: () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await show(true); noteSigns(); })(),
       // The files on show, for the download.
       filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
       close: () => { if (endTour) endTour(); removeEventListener("popstate", onPop); root.replaceChildren(); },

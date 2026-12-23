@@ -34,6 +34,13 @@ class Entry(NamedTuple):
     size: int
     modified: str
     status: str      # "" unless the source carries a Status column
+    # What Investigate uses, where the source has it (backend/artefacts.py).
+    created: str = ""
+    changed: str = ""    # when the $MFT record itself last changed
+    born: str = ""       # when the name was written: the $FILE_NAME created time
+    gone: bool = False   # a deleted record
+    zero: bool = False   # the created time has no fraction of a second
+    accessed: str = ""   # last opened, where the system kept it up to date
 
 
 FORMATS = {
@@ -55,6 +62,11 @@ _DATE_COLUMNS = ("lastwritetime", "lastwritetimeutc", "modified", "lastmodified"
 _MFT_COLUMNS = ("SequenceNumber", "ParentEntryNumber", "FileSize", "IsDirectory", "IsAds", "LastModified0x10")
 _ISDIR_COLUMNS = ("psiscontainer", "isdirectory", "isdir", "isadirectory")
 _DELETED_COLUMNS = ("isdeleted",)
+_CREATED_COLUMNS = ("creationtime", "creationtimeutc", "created", "datecreated", "created0x10")
+_BORN_COLUMNS = ("filenamecreated0x30", "created0x30")
+_CHANGED_COLUMNS = ("lastrecordchange0x10", "changetime", "ctime")
+_ACCESSED_COLUMNS = ("lastaccesstime", "lastaccesstimeutc", "lastaccess0x10", "standardinfolastaccess0x10",
+                     "accessed", "lastaccessed", "dateaccessed", "atime")
 # Only the records its rules flagged, so not every file on the drive.
 _CHAINSAW_COLUMNS = ("filenamepath", "detections")
 PARTIAL = "This lists only the records Chainsaw flagged, not every file on the drive."
@@ -219,11 +231,13 @@ def detect(path: Path) -> str:
 # Readers
 # ---------------------------------------------------------------------------
 
-def _read_mft(path: Path, include_deleted: bool) -> Iterator[Entry]:
+def _read_mft(path: Path, include_deleted: bool, traces: bool = False) -> Iterator[Entry]:
+    """With ``traces``, deleted files are given too, marked ``gone``, for Investigate."""
     seen: set[tuple[str, str, str, str]] = set()
     with open_text(path) as f:
         for r in csv.DictReader(f):
-            if r["IsAds"] == "True" or (r["InUse"] != "True" and not include_deleted):
+            gone = r["InUse"] != "True"
+            if r["IsAds"] == "True" or (gone and not (include_deleted or traces)):
                 continue
             folder = clean_path(r["ParentPath"])
             name = r["FileName"]
@@ -233,13 +247,18 @@ def _read_mft(path: Path, include_deleted: bool) -> Iterator[Entry]:
                 continue
             seen.add(key)
             if r["IsDirectory"] == "True":
-                if name != ".":
+                if name != "." and (include_deleted or not gone):
                     yield Entry(f"{folder}\\{name}" if folder else name, "", 0, "", "")
                 continue
-            yield Entry(folder, name, int(r["FileSize"] or 0), r["LastModified0x10"][:19], "")
+            # MFTECmd leaves a 0x30 time empty when it is the same as the 0x10 one.
+            created = r.get("Created0x10") or ""
+            yield Entry(folder, name, int(r["FileSize"] or 0), r["LastModified0x10"][:19], "",
+                        created[:19], (r.get("LastRecordChange0x10") or "")[:19],
+                        (r.get("Created0x30") or created)[:19], gone,
+                        len(created) > 20 and not created[20:].strip("0"), (r.get("LastAccess0x10") or "")[:19])
 
 
-def _read_csv(path: Path, include_deleted: bool = False) -> Iterator[Entry]:
+def _read_csv(path: Path, include_deleted: bool = False, traces: bool = False) -> Iterator[Entry]:
     with open_text(path) as f:
         header = f.readline()
         while header and (not header.strip() or header.startswith("#TYPE")):
@@ -250,6 +269,8 @@ def _read_csv(path: Path, include_deleted: bool = False) -> Iterator[Entry]:
         size_col, date_col = _pick(cols, _SIZE_COLUMNS), _pick(cols, _DATE_COLUMNS)
         dir_col, attr_col, status_col = _pick(cols, _ISDIR_COLUMNS), cols.get("attributes"), cols.get("status")
         mode_col, deleted_col = cols.get("mode"), _pick(cols, _DELETED_COLUMNS)
+        created_col, born_col = _pick(cols, _CREATED_COLUMNS), _pick(cols, _BORN_COLUMNS)
+        changed_col, accessed_col = _pick(cols, _CHANGED_COLUMNS), _pick(cols, _ACCESSED_COLUMNS)
 
         def cell(row: list[str], i: int | None) -> str:
             return row[i] if i is not None and i < len(row) else ""
@@ -259,14 +280,18 @@ def _read_csv(path: Path, include_deleted: bool = False) -> Iterator[Entry]:
                 folder, name = _split(cell(row, full))
             else:
                 folder, name = clean_path(cell(row, folder_col)), cell(row, name_col)
-            if not name or (not include_deleted and cell(row, deleted_col).lower() in ("true", "1", "yes")):
+            gone = cell(row, deleted_col).lower() in ("true", "1", "yes")
+            if not name or (gone and not (include_deleted or traces)):
                 continue
             is_dir = cell(row, dir_col).lower() in ("true", "1", "yes")
             is_dir = is_dir or "Directory" in cell(row, attr_col) or cell(row, mode_col).startswith("d")
             if is_dir:
-                yield Entry(f"{folder}\\{name}" if folder else name, "", 0, "", "")
+                if include_deleted or not gone:
+                    yield Entry(f"{folder}\\{name}" if folder else name, "", 0, "", "")
             else:
-                yield Entry(folder, name, _int(cell(row, size_col)), _when(cell(row, date_col)), cell(row, status_col))
+                yield Entry(folder, name, _int(cell(row, size_col)), _when(cell(row, date_col)), cell(row, status_col),
+                            _when(cell(row, created_col)), _when(cell(row, changed_col)),
+                            _when(cell(row, born_col)), gone, False, _when(cell(row, accessed_col)))
 
 
 def _read_json(path: Path) -> Iterator[Entry]:
@@ -341,10 +366,10 @@ def _read_text(path: Path) -> Iterator[Entry]:
             yield Entry(folder, name, 0, "", "")
 
 
-def read_listing(path: Path, *, include_deleted: bool = False) -> tuple[str, Iterator[Entry]]:
+def read_listing(path: Path, *, include_deleted: bool = False, traces: bool = False) -> tuple[str, Iterator[Entry]]:
     kind = detect(path)
     if kind == "mft":
-        return kind, _read_mft(path, include_deleted)
+        return kind, _read_mft(path, include_deleted, traces)
     if kind in ("csv", "chainsaw"):
-        return kind, _read_csv(path, include_deleted)
+        return kind, _read_csv(path, include_deleted, traces)
     return kind, {"json": _read_json, "dir": _read_dir, "text": _read_text}[kind](path)

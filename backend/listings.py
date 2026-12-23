@@ -17,13 +17,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
-from . import config, contents, pii, regions
+from . import artefacts, config, contents, pii, regions
 from .names import DETECTORS, FOLDER_DETECTORS, NOTES, for_regions
 from .readers import FORMATS, PARTIAL, ListingError, clean_path, read_listing
 
 # Status of each file, as shown by other evidence. 0 means nothing ties the
 # file to the copying, which is not the same as proof it was left alone.
 STATUSES = {0: "Not identified as copied", 1: "Copied", 2: "Probably copied", 3: "Not reached"}
+_ISO_DAY = re.compile(r"\d{4}-\d\d-\d\d")
 _STATUS_WORDS = {
     "": 0, "none": 0, "unknown": 0, "notidentifiedascopied": 0,
     "copied": 1, "taken": 1, "exfiltrated": 1,
@@ -191,14 +192,22 @@ def import_listing(
     folder_status.sort(key=lambda x: len(x[0]), reverse=True)  # the closest folder wins
 
     with _clear_errors():
-        kind, entries = read_listing(source, include_deleted=include_deleted)
+        kind, entries = read_listing(source, include_deleted=include_deleted, traces=True)
     progress(f"Reading {FORMATS[kind]}")
     if kind == "chainsaw":
         progress(f"WARNING: {PARTIAL}")
     by_folder: dict[str, list[tuple]] = defaultdict(list)
     matched_status = 0
+    spotter = artefacts.Spotter()
     with _clear_errors():
-        for folder, fname, size, modified, status in entries:
+        for entry in entries:
+            folder, fname, size, modified, status = entry[:5]
+            if fname:
+                # Investigate looks at deleted records too, listed or not.
+                spotter.see(folder, fname, size, modified, entry.created, entry.changed, entry.born,
+                            entry.gone, entry.zero, entry.accessed)
+            if entry.gone and not include_deleted:
+                continue
             rows = by_folder[folder]
             if not fname:
                 continue
@@ -213,7 +222,7 @@ def import_listing(
                         if low.startswith(prefix + "\\"):
                             number = value
                             break
-            rows.append((fname, size, modified, number))
+            rows.append((fname, size, modified, number, entry.accessed))
     if kind != "mft":
         _drop_repeats(by_folder)
     total = sum(len(v) for v in by_folder.values())
@@ -264,20 +273,26 @@ def import_listing(
             stack.extend((c, False) for c in sorted(children[path], key=str.lower, reverse=True))
         conn.executemany("INSERT INTO listing_folders (listing_id, seq, end_seq, parent_seq, name, path) VALUES (?, ?, ?, ?, ?, ?)", folder_rows)
 
+        # High and Medium files last opened on each day, for the strip under the timeline.
+        opened: dict[str, int] = defaultdict(int)
+
         def file_rows() -> Iterator[tuple]:
             for path, rows in by_folder.items():
                 seq = seq_of[path]
-                for fname, size, modified, status in rows:
-                    yield (listing_id, seq, fname, pii.split_ext(fname)[1], size, modified,
-                           status, *classifier.classify(path, fname))
+                for fname, size, modified, status, accessed in rows:
+                    found = classifier.classify(path, fname)
+                    if found[0] >= 2 and _ISO_DAY.fullmatch(accessed[:10]):
+                        opened[accessed[:10]] += 1
+                    yield (listing_id, seq, fname, pii.split_ext(fname)[1], size, modified, accessed, status, *found)
 
         progress("Sorting files by likely data type")
         conn.executemany(
-            """INSERT INTO listing_files (listing_id, folder_seq, name, ext, size, modified, status,
+            """INSERT INTO listing_files (listing_id, folder_seq, name, ext, size, modified, accessed, status,
                                           severity, rule, category, evidence, term, also)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", file_rows())
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", file_rows())
         _count(conn, listing_id)
         _apply_ticks(conn, listing_id, name)
+        _store_findings(conn, listing_id, kind, spotter, by_folder, opened)
         conn.commit()
     except BaseException:
         conn.rollback()
@@ -321,7 +336,7 @@ def rescan_listing(conn: sqlite3.Connection, listing_id: int) -> dict:
 
 def _delete_rows(conn: sqlite3.Connection, listing_id: int) -> None:
     # Child tables first: cascading 1M+ rows through foreign keys is slow.
-    for table in ("listing_cells", "listing_files", "listing_folders"):
+    for table in ("listing_cells", "listing_files", "listing_folders", "listing_findings", "listing_forensics"):
         conn.execute(f"DELETE FROM {table} WHERE listing_id = ?", (listing_id,))
     conn.execute("DELETE FROM listings WHERE id = ?", (listing_id,))
     _forget()
@@ -800,6 +815,12 @@ def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tup
                         else frozenset().union(*(exts for _, exts in pii.FILE_KINDS.values())))
         where += f" AND f.ext {'IN' if kind in pii.FILE_KINDS else 'NOT IN'} ({','.join('?' * len(wanted))})"
         args += wanted
+    if params.get("opened"):  # last opened between two days, as "2024-03-13..2024-03-14"
+        first, _, last = params["opened"].partition("..")
+        if not _ISO_DAY.fullmatch(first) or not _ISO_DAY.fullmatch(last or first):
+            raise ListingError("Give the days as 2024-03-13..2024-03-14.")
+        where += " AND f.accessed >= ? AND f.accessed < ?"
+        args += [first, (last or first) + "~"]
     if params.get("evidence") == "name":
         where += " AND f.evidence IN ('name', 'both')"
     elif params.get("evidence") == "folder":
@@ -812,7 +833,7 @@ def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tup
 
 
 _SORTS = {"severity": "f.severity", "name": "f.name COLLATE NOCASE", "size": "f.size", "modified": None}
-_FILE_SQL = """SELECT f.id, f.folder_seq, d.path AS folder, f.name, f.ext, f.size, f.modified, f.status, f.severity,
+_FILE_SQL = """SELECT f.id, f.folder_seq, d.path AS folder, f.name, f.ext, f.size, f.modified, f.accessed, f.status, f.severity,
                       f.rule, f.category, f.evidence, f.term, f.also
                FROM listing_files f JOIN listing_folders d
                  ON d.listing_id = f.listing_id AND d.seq = f.folder_seq WHERE """
@@ -864,6 +885,72 @@ def review_log(conn: sqlite3.Connection, listing_id: int) -> dict:
     return {"reviews": [dict(r) for r in conn.execute(
         """SELECT path, decision, note, reviewer, reviewed_at FROM listing_reviews
            WHERE listing_name = ? ORDER BY id DESC""", (name,))]}
+
+
+# ---------------------------------------------------------------------------
+# Investigate: what backend/artefacts.py found at import
+# ---------------------------------------------------------------------------
+
+_FINDING_COLUMNS = ("rule", "folder", "name", "size", "created", "modified", "changed", "born", "accessed", "gone",
+                    "flags", "at", "files", "first")
+
+
+def _store_findings(conn: sqlite3.Connection, listing_id: int, kind: str, spotter: "artefacts.Spotter",
+                    by_folder: dict[str, list[tuple]], opened: dict[str, int]) -> None:
+    found = spotter.findings()
+    conn.executemany(
+        f"INSERT INTO listing_findings (listing_id, {', '.join(_FINDING_COLUMNS)}) VALUES (?{', ?' * len(_FINDING_COLUMNS)})",
+        ((listing_id, *(f["when" if c == "at" else c] for c in _FINDING_COLUMNS)) for f in found))
+    # Files last changed on each day, for the strip under the timeline.
+    days: dict[str, int] = defaultdict(int)
+    for rows in by_folder.values():
+        for row in rows:
+            day = row[2][:10]
+            if _ISO_DAY.fullmatch(day):
+                days[day] += 1
+    conn.execute("INSERT INTO listing_forensics (listing_id, data) VALUES (?, ?)", (listing_id, json.dumps(
+        {"kind": kind, **spotter.summary(), "days": sorted(days.items()), "opened": sorted(opened.items())},
+        separators=(",", ":"))))
+
+
+def findings(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
+    """Everything the Investigate view draws. ``ready`` is false for a listing imported before it existed."""
+    listing = get_listing(conn, listing_id)
+    row = conn.execute("SELECT data FROM listing_forensics WHERE listing_id = ?", (listing_id,)).fetchone()
+    if not row:
+        return {"ready": False, "why": "This listing was imported before Investigate was added. Import it again to use it."}
+    about = json.loads(row["data"])
+    kind = about["kind"]
+    rows = conn.execute(
+        f"""SELECT f.id, {', '.join('f.' + c for c in _FINDING_COLUMNS)}, d.seq AS folder_seq
+            FROM listing_findings f LEFT JOIN listing_folders d ON d.listing_id = f.listing_id AND d.path = f.folder
+            WHERE f.listing_id = ? ORDER BY f.id""", (listing_id,)).fetchall()
+    found = [{**{("when" if k == "at" else k): r[k] for k in ("id", *_FINDING_COLUMNS)},
+              "folder_seq": -1 if r["folder_seq"] is None else r["folder_seq"]} for r in rows]
+    return {
+        "ready": True, "format": FORMATS[kind], "utc": kind in ("mft", "chainsaw"), "partial": kind == "chainsaw",
+        "examined": about["examined"], "gone": about["gone"], "totals": about["totals"], "days": about["days"],
+        "opened": about["opened"],
+        "catalogue": artefacts.catalogue(), "findings": found,
+        "checked": dict(conn.execute("SELECT rule, checked_at FROM listing_checks WHERE listing_name = ?",
+                                     (listing["name"],)).fetchall()),
+    }
+
+
+def set_check(conn: sqlite3.Connection, listing_id: int, data: dict) -> dict:
+    """Mark an artefact as checked, or not, for this listing."""
+    name = get_listing(conn, listing_id)["name"]
+    rule = str(data.get("rule") or "")
+    if rule not in {r["id"] for r in artefacts.RULES}:
+        raise ListingError("Unknown artefact.")
+    if data.get("on"):
+        conn.execute("INSERT OR REPLACE INTO listing_checks (listing_name, rule, checked_at) VALUES (?, ?, ?)",
+                     (name, rule, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+    else:
+        conn.execute("DELETE FROM listing_checks WHERE listing_name = ? AND rule = ?", (name, rule))
+    conn.commit()
+    return {"checked": dict(conn.execute("SELECT rule, checked_at FROM listing_checks WHERE listing_name = ?",
+                                         (name,)).fetchall())}
 
 
 # ---------------------------------------------------------------------------

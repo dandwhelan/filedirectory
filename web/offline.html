@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-coD2bV84Dw6hTWX6y/w9MIeq8KOmUGI914SnC8vsSfI=' 'sha256-bEs61pmOOn7kCuyyyo0YDvHmyhgmxi+nY2+/CXzvoTc=' 'sha256-08ik+CewCWDGT3VXKyDxOUWhSVWslecF9W69fBxMbrU=' 'sha256-1POFC35uFbvLCxHzZkZUHYuRQpi+ttRiqVOWUulnbn4=' 'sha256-Sj/qn42ZcL2AlOT2kNFn5mjzUMGAJbJVpVbXWTv9hjM='; style-src 'sha256-VupnLSKdxUJ6KCYT0eiJKYhAMPXisRncpfVtf2XPfSk='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-q08bMwhXmLhZu6iI9NY5dBXvT7TaDW6GnSp9dg/OxiQ=' 'sha256-8SNtdFyPHzMO1S+F3dUAvxt6RV/yoQnfedCbJc2YnEc=' 'sha256-08ik+CewCWDGT3VXKyDxOUWhSVWslecF9W69fBxMbrU=' 'sha256-3jicgtcuDZLZE64wN+J8ZuOa5Jt+E50Ih8M/2yvlDkc=' 'sha256-Sj/qn42ZcL2AlOT2kNFn5mjzUMGAJbJVpVbXWTv9hjM='; style-src 'sha256-wEVzJW23KowJQo37BvK4NqDboNLRij8KLmmiXVZTzi8='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -81,6 +81,47 @@ svg .v3, svg .v2, svg .v1, svg .v0, svg .vx { fill:var(--c); }
 .legend { display:flex; flex-wrap:wrap; gap:2px 6px; } .legend button { display:flex; align-items:center; gap:7px; padding:3px 9px; border-radius:7px; } .legend button:hover:not(:disabled) { background:var(--pick); } .legend b { color:var(--ink); font-variant-numeric:tabular-nums; }
 .pane-toggle { display:flex; align-items:center; gap:7px; flex:none; height:44px; padding:0 12px; border-radius:10px; border:1px solid transparent; color:var(--soft); } .pane-toggle:hover { background:var(--pick); } .pane-toggle[aria-expanded="true"] { background:var(--panel); border-color:var(--line); color:var(--ink); }
 .no-details .panes { --details-width:0px; } .no-details .details { display:none; } @media (min-width:761px) { .no-side .panes { --side-width:0px; } .no-side .side, .no-side .edge { display:none; } }
+
+/* ---- investigate: one colour for each question ---- */
+.explorer { --q0:#b4231f; --q1:#0f6fb8; --q2:#087a5d; --q3:#a35600; --q4:#5b4bc4; --q5:#a8327e; --q6:#3d4a63; }
+@media (prefers-color-scheme: dark) { .explorer { --q0:#ff766c; --q1:#62b4f7; --q2:#41cfa6; --q3:#f0a243; --q4:#aba0ff; --q5:#f285c6; --q6:#aebbd2; } }
+.q0 { --c:var(--q0); } .q1 { --c:var(--q1); } .q2 { --c:var(--q2); } .q3 { --c:var(--q3); } .q4 { --c:var(--q4); } .q5 { --c:var(--q5); } .q6 { --c:var(--q6); }
+i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
+.mode { flex:none; } .mode button { display:flex; align-items:center; gap:6px; padding:5px 14px; } .mode .icon { width:17px; height:17px; }
+.investigating .views, .investigating .side, .investigating .edge, .investigating .details, .investigating .pane-toggle { display:none; }
+.investigating .panes { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); } .investigating .main { grid-area:1/1; }
+.inv-layout { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:24px; align-items:start; margin:6px 0 18px; }
+@container list (max-width:980px) { .inv-layout { grid-template-columns:minmax(0,1fr); } .explorer .inv-list { position:static; max-height:none; } }
+.inv-range { display:flex; flex-wrap:wrap; gap:2px 12px; align-items:baseline; margin:0 0 8px; min-height:22px; }
+.inv-stage { border:1px solid var(--line); border-radius:12px; overflow:hidden; background:var(--panel); }
+.inv { display:block; width:100%; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
+.inv text { fill:var(--soft); font-size:14px; } .inv .strong { fill:var(--ink); font-weight:600; } .inv .faint { fill-opacity:.55; } .inv text.small { font-size:12.5px; }
+.inv-mark { fill:var(--c); stroke:var(--panel); stroke-width:.8; cursor:pointer; } .inv-mark.gone { fill:var(--panel); stroke:var(--c); stroke-width:1.6; } .inv-mark.checked { fill-opacity:.3; } .inv-mark.gone.checked { stroke-opacity:.4; }
+.inv-mark:hover { stroke:var(--ink); stroke-width:1.8; } .inv-mark.away { pointer-events:none; }
+.inv-cloud circle { stroke:var(--panel); stroke-width:.6; transition:fill .6s; } .inv[data-view="question"] .inv-cloud circle, .inv[data-view="time"] .inv-cloud circle { fill:var(--none); }
+.inv-lane { fill:transparent; } .inv-lane.odd { fill:var(--side); } .inv line.inv-grid { stroke:var(--line); stroke-width:1; }
+.inv-bars rect { fill:var(--none); } .inv-bars rect.opened { fill:var(--medium); } .inv-bars rect:hover { fill:var(--accent); }
+.inv-hit { fill:transparent; } .inv[data-view="time"] .inv-hit, .inv[data-view="time"] .inv-bars { cursor:crosshair; }
+.inv-brush { fill:color-mix(in srgb, var(--accent) 14%, transparent); stroke:var(--accent); stroke-width:1.5; pointer-events:none; } .inv:not([data-view="time"]) .inv-brush { display:none; }
+.inv-ring { fill:none; stroke:var(--ink); stroke-width:2; pointer-events:none; } .inv-span { fill:var(--c); fill-opacity:.45; pointer-events:none; } .inv-sweep { stroke:var(--accent); stroke-width:2; pointer-events:none; }
+.finding { margin-top:16px; border:1px solid var(--line); border-radius:12px; padding:14px 20px 18px; background:var(--side); overflow-wrap:anywhere; }
+.finding-top { display:flex; align-items:center; gap:8px; } .finding-top .gap { flex:1; } .finding-top button { padding:4px 12px; border-radius:8px; border:1px solid var(--line); background:var(--panel); font-size:14px; } .finding-top button:hover:not(:disabled) { background:var(--hover); } .finding-top button:disabled { opacity:.45; }
+.finding-q { display:flex; align-items:center; gap:8px; margin:12px 0 2px; font-size:14px; color:var(--soft); }
+.weight { margin-left:6px; padding:0 9px; border-radius:20px; font-size:12.5px; border:1px solid var(--line); color:var(--ink); } .weight.w3 { background:var(--ink); color:var(--panel); border-color:transparent; font-weight:600; } .weight.w2 { border-color:var(--soft); }
+.finding h3 { font-size:21px; margin:0; } .finding-when { margin:6px 0 0; } .gone-tag { margin-left:12px; padding:0 8px; border-radius:6px; border:1.5px solid currentColor; font-size:13px; }
+.finding-path { font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; font-size:13.5px; margin:4px 0 10px; } .finding-path small { font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+.finding dl { margin:10px 0 12px; } .finding dt { font-size:13px; font-weight:650; color:var(--soft); margin-top:10px; } .finding dd { margin:0; max-width:74ch; }
+.times { border-collapse:collapse; margin:10px 0 8px; font-size:14.5px; } .times th { text-align:left; font-weight:400; color:var(--soft); padding:2px 20px 2px 0; } .times td { font-variant-numeric:tabular-nums; }
+.finding-buttons { display:flex; flex-wrap:wrap; align-items:center; gap:10px 20px; margin-top:14px; } .finding-buttons .main-button { display:flex; gap:6px; align-items:center; } .finding-buttons .main-button[aria-pressed="true"] { background:var(--panel); color:var(--ink); box-shadow:inset 0 0 0 1px var(--line); }
+.inv-list { border:1px solid var(--line); border-radius:12px; padding:14px 12px 16px; background:var(--side); position:sticky; top:12px; max-height:calc(100vh - 250px); overflow:auto; }
+.inv-list h3 { margin:0 4px; font-size:17px; } .inv-list > .small { margin:0 4px; } .inv-list h4 { margin:14px 4px 4px; font-size:13px; color:var(--soft); font-weight:650; } .inv-list ul { list-style:none; margin:0; padding:0; }
+.inv-list li { display:flex; align-items:flex-start; gap:6px; border-radius:8px; padding:1px 4px; } .inv-list li.now { background:var(--pick); } .inv-list li input { margin:9px 0 0; width:17px; height:17px; flex:none; accent-color:var(--accent); }
+.inv-list li button { display:grid; grid-template-columns:auto minmax(0,1fr); gap:0 8px; align-items:baseline; text-align:left; flex:1; padding:5px 4px; border-radius:7px; font-size:15px; } .inv-list li button:hover { background:var(--hover); } .inv-list li button small { grid-column:2; } .inv-list li.done button span { text-decoration:line-through; color:var(--soft); }
+.inv-list .track { margin:6px 4px 2px; height:6px; } .inv-list .fill { background:var(--accent); min-width:0; } .inv-list .notice { margin:14px 0 0; padding:8px 12px; }
+.absent { margin:14px 4px 0; font-size:14px; } .absent summary { cursor:pointer; font-weight:600; } .inv-list .absent ul { list-style:disc; padding-left:20px; } .inv-list .absent li { display:list-item; padding:1px 0; color:var(--soft); } .inv-list .absent h4 { margin:10px 0 2px; }
+.sign, .files td small.sign { display:flex; align-items:center; gap:5px; width:fit-content; max-width:100%; margin:3px 0 1px; padding:0 9px 0 6px; border-radius:20px; border:1px solid var(--line); color:var(--ink); font-size:12.5px; } .sign .icon { width:14px; height:14px; color:var(--high); }
+.sign-box { margin:18px 0 4px; padding:10px 12px 12px; border-radius:10px; border:1px solid var(--line); background:var(--panel); } .details .sign-box h3 { display:flex; align-items:center; gap:6px; margin:0 0 4px; } .sign-box .icon { width:17px; height:17px; color:var(--high); } .sign-box p { margin:2px 0 6px; }
+.chip { display:inline-flex; align-items:center; gap:6px; padding:4px 8px 4px 12px; border-radius:20px; background:var(--pick); font-size:14px; } .chip .icon { width:14px; height:14px; } .chip:hover { background:var(--hover); }
 
 /* ---- the folder tree ---- */
 .side h2 { font-size:15px; margin:18px 10px 2px; } .side > .small { margin:0 10px 6px; }
@@ -266,6 +307,7 @@ window.Visuals = (() => {
     drive: "M4 6h16v12H4zM4 13h16M16.5 15.5h.01",
     flag: "M6 21V4h11l-2.5 4L17 12H6",
     clock: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.5l3 2",
+    pulse: "M3 12h4l2.5-6 4 12 2.5-6h5",
     close: "M6 6l12 12M18 6L6 18",
     download: "M12 4v11M7 11l5 5 5-5M5 20h14",
     help: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM9.7 9.7a2.4 2.4 0 1 1 3.5 2.1c-.8.5-1.2 1-1.2 1.9M12 16.6h.01",
@@ -441,9 +483,9 @@ window.Visuals = (() => {
     return [...map.values()].sort((a, b) => b.files - a.files);
   }
   // Dealt a level at a time, so each sensitivity gets exactly its fair share.
-  function makeDots(cells) {
+  function makeDots(cells, room = 1000) {
     const total = sum(cells.map((c) => c.files)), dots = [];
-    for (const a of deal(group(cells, "severity"), Math.min(1000, total)))
+    for (const a of deal(group(cells, "severity"), Math.min(room, total)))
       for (const b of deal(group(a.g.cells, "rule"), a.n))
         for (const c of deal(group(b.g.cells, "year"), b.n))
           for (let i = 0; i < c.n; i++) dots.push({ severity: a.g.key, rule: b.g.key, year: c.g.key });
@@ -584,6 +626,320 @@ window.Visuals = (() => {
     resized(box, () => draw(false));
     draw(true);
     return { each, group(name) { by = name; draw(true); } };
+  }
+
+  // ------------------------------------------------------------ investigate
+
+  const HOUR = 36e5, DAY = 864e5, MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const two = (n) => String(n).padStart(2, "0");
+  // "2024-03-13 22:02:11" as milliseconds, or null for no date or one written another way.
+  function timeOf(text) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?/.exec(text || "");
+    return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) : null;
+  }
+  function sayTime(ms, clock = true) {
+    const d = new Date(ms);
+    return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` + (clock ? ` ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}` : "");
+  }
+  const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+  // Labelled points along a stretch of time, no more than ``most`` of them.
+  function ticks(from, to, most) {
+    const span = to - from, out = [];
+    const step = [HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY, 14 * DAY].find((x) => span / x <= most);
+    if (step) {
+      for (let t = Math.ceil(from / step) * step; t <= to; t += step) {
+        const d = new Date(t), date = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+        out.push([t, step >= DAY || !d.getUTCHours() ? date : two(d.getUTCHours()) + ":00"]);
+      }
+      return out;
+    }
+    const months = [1, 3, 6, 12, 24, 60, 120].find((m) => span / (m * 30.44 * DAY) <= most) || 240, year = new Date(from).getUTCFullYear();
+    for (let i = 0; ; i += months) {
+      const t = Date.UTC(year, i, 1), d = new Date(t);
+      if (t > to) break;
+      if (t >= from) out.push([t, months >= 12 ? String(d.getUTCFullYear()) : MONTHS[d.getUTCMonth()] + " " + d.getUTCFullYear()]);
+    }
+    return out;
+  }
+
+  // The Investigate stage. ``model.marks`` are the findings: {q, t, from, to, gone,
+  // weight, checked, tip}. ``q`` is the number of its question, ``t`` the time it
+  // sits at in milliseconds or null, and ``from`` to ``to`` the stretch it covers.
+  // Grey dots stand for every other file. They open in the Dots view's clusters,
+  // then the findings pull out into one cluster for each question, or into lanes
+  // along a time line with the other files counted by day underneath.
+  function investigate(box, model, on) {
+    const { questions, marks } = model;
+    const stage = svg("svg", { class: "inv", role: "img" });
+    const back = svg("g", { class: "inv-back" }), bars = svg("g", { class: "inv-bars" }), words = svg("g"), cloud = svg("g", { class: "inv-cloud" }), layer = svg("g");
+    const brush = svg("rect", { class: "inv-brush", rx: 5 }), span = svg("rect", { class: "inv-span", rx: 2 }), ring = svg("rect", { class: "inv-ring" });
+    const sweep = svg("line", { class: "inv-sweep" }), hit = svg("rect", { class: "inv-hit" });
+    stage.append(back, hit, bars, brush, words, cloud, span, layer, ring, sweep);
+    const cells = readCells(model.cells || []), total = sum(cells.map((c) => c.files));
+    const grey = makeDots(cells, 140).map((d) => ({ d, round: true, node: svg("circle", { class: colour(d.severity), r: 0 }) }));
+    grey.forEach((g) => cloud.append(g.node));
+    const nodes = marks.map((m, i) => {
+      const node = svg("rect", { class: `inv-mark q${m.q}${m.gone ? " gone" : ""}${m.checked ? " checked" : ""}` });
+      tip(node, ...m.tip);
+      node.addEventListener("click", () => on.pick(i));
+      layer.append(node);
+      return { m, i, node };
+    });
+    const dated = nodes.filter((n) => n.m.t !== null).sort((a, b) => a.m.t - b.m.t);
+    const pad = dated.length ? Math.max(HOUR, (dated[dated.length - 1].m.t - dated[0].m.t) * 0.02) : 0;
+    const full = dated.length ? [dated[0].m.t - pad, dated[dated.length - 1].m.t + pad] : null;
+    let view = "open", domain = full && [...full], series = "days", picked = -1, run = 0, opened = false, plot = null, drag = null;
+
+    const put = (n, v) => {
+      n.at = v;
+      if (n.round) { n.node.setAttribute("cx", v.x.toFixed(1)); n.node.setAttribute("cy", v.y.toFixed(1)); n.node.setAttribute("r", (v.w / 2).toFixed(2)); }
+      else {
+        n.node.setAttribute("x", (v.x - v.w / 2).toFixed(1)); n.node.setAttribute("y", (v.y - v.h / 2).toFixed(1));
+        n.node.setAttribute("width", v.w.toFixed(1)); n.node.setAttribute("height", v.h.toFixed(1)); n.node.setAttribute("rx", v.r.toFixed(1));
+      }
+      n.node.setAttribute("opacity", v.o.toFixed(2));
+      n.node.classList.toggle("away", v.o < 0.05);
+    };
+    const text = (x, y, words_, cls = "", anchor = "start") => svg("text", { x, y, class: cls, "text-anchor": anchor }, words_);
+
+    // The busiest stretch of this length, with a little room each side.
+    function busiest(length) {
+      let best = 0, most = 0;
+      for (let a = 0, b = 0; a < dated.length; a++) {
+        while (b < dated.length && dated[b].m.t - dated[a].m.t <= length) b++;
+        if (b - a > most) { most = b - a; best = a; }
+      }
+      const from = dated[best].m.t, to = dated[best + most - 1].m.t, room = Math.max((length - (to - from)) / 2, length * 0.06);
+      return [from - room, to + room];
+    }
+
+    // Sunflower heads in rows, as the Dots view lays out its clusters.
+    function heads(groups, width, top, step, size) {
+      const rows = [[]], labels = [];
+      let used = 0;
+      for (const g of groups) {
+        g.r = step * Math.sqrt(g.items.length) + 8;
+        g.w = Math.max(g.r * 2, 150) + 22;
+        if (used + g.w > width && rows[rows.length - 1].length) { rows.push([]); used = 0; }
+        rows[rows.length - 1].push(g);
+        used += g.w;
+      }
+      let y = top;
+      for (const row of rows) {
+        const tall = Math.max(...row.map((g) => g.r));
+        let x = (width - sum(row.map((g) => g.w))) / 2;
+        for (const g of row) {
+          const cx = x + g.w / 2, cy = y + tall;
+          g.items.forEach((n, i) => {
+            const a = i * 2.399963, r = step * Math.sqrt(i + 0.5);
+            n.to = { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), w: size, h: size, r: size / 2, o: 1 };
+          });
+          labels.push(text(cx, cy + g.r + 22, g.title, "strong", "middle"), text(cx, cy + g.r + 42, g.note, "", "middle"));
+          x += g.w;
+        }
+        y += tall * 2 + 64;
+      }
+      return { labels, height: y };
+    }
+
+    function plan() {
+      const width = Math.max(300, box.clientWidth), labels = [];
+      back.replaceChildren(); bars.replaceChildren();
+      plot = null;
+      let height;
+      if (view === "open") {
+        // Where the Dots view would put them, with the findings hidden among the rest.
+        const laid = LAYOUTS.severity(grey.map((g) => g.d), cells, width, 420);
+        const spot = new Map(laid.spots.map(([d, x, y, r]) => [d, { x, y, w: r * 2, h: r * 2, r, o: 1 }]));
+        grey.forEach((g) => { g.to = spot.get(g.d); });
+        nodes.forEach((n, i) => { const g = grey.length ? grey[(i * 7) % grey.length].to : { x: width / 2, y: 200, w: 8, h: 8, r: 4 }; n.to = { ...g, o: 0 }; });
+        laid.labels.forEach((l) => labels.push(text(l.x, l.y, l.text, l.cls || "", l.anchor)));
+        height = Math.max(laid.height, 300);
+      } else if (view === "question") {
+        const most = Math.max(1, ...questions.map((_, q) => nodes.filter((n) => n.m.q === q).length));
+        const step = Math.max(6.5, Math.min(13, 250 / Math.sqrt(most)));
+        const groups = questions.map((q, i) => ({ title: q.title, items: nodes.filter((n) => n.m.q === i).sort((a, b) => b.m.weight - a.m.weight || (a.m.t || 0) - (b.m.t || 0)) }))
+          .filter((g) => g.items.length);
+        groups.forEach((g) => { g.note = plural(g.items.length, "finding"); });
+        const laid = heads(groups, width, 16, step, step * 0.84);
+        labels.push(...laid.labels);
+        // Every other file waits in a band underneath.
+        const across = Math.max(1, Math.floor((width - 20) / 9));
+        grey.forEach((g, i) => { g.to = { x: 14 + (i % across) * 9, y: laid.height + 14 + Math.floor(i / across) * 9, w: 5.4, h: 5.4, r: 2.7, o: 0.9 }; });
+        labels.push(text(10, laid.height, "Every other file: " + num(total), ""));
+        height = laid.height + 30 + Math.ceil(grey.length / across) * 9;
+      } else {
+        const side = width > 760 ? 176 : 0, left = side + 10, right = width - 14, top = 40, lane = side ? 48 : 62, wide = right - left;
+        const x = (t) => left + (t - domain[0]) / (domain[1] - domain[0]) * wide;
+        const stripTop = top + questions.length * lane + 30, stripTall = 52;
+        const sx = (t) => left + (t - full[0]) / (full[1] - full[0]) * wide;
+        plot = { left, right, stripTop, stripTall, t: (px) => full[0] + (Math.max(left, Math.min(right, px)) - left) / wide * (full[1] - full[0]) };
+        for (const [t, label] of ticks(domain[0], domain[1], Math.max(2, Math.floor(wide / 96)))) {
+          back.append(svg("line", { x1: x(t), x2: x(t), y1: top - 6, y2: top + questions.length * lane, class: "inv-grid" }));
+          labels.push(text(x(t), top - 14, label, "", "middle"));
+        }
+        let shown = 0;
+        questions.forEach((q, i) => {
+          const y = top + i * lane, mid = y + (side ? lane / 2 : lane / 2 + 8), mine = dated.filter((n) => n.m.q === i);
+          back.append(svg("rect", { x: 0, y, width, height: lane, class: "inv-lane" + (i % 2 ? " odd" : "") }));
+          const inside = mine.filter((n) => n.m.t >= domain[0] && n.m.t <= domain[1]);
+          shown += inside.length;
+          if (side) labels.push(text(12, mid + 5, q.title, inside.length ? "strong" : "faint"), text(side - 6, mid + 5, inside.length ? num(inside.length) : "", "", "end"));
+          else labels.push(text(8, y + 15, q.title + (inside.length ? "  " + num(inside.length) : ""), inside.length ? "strong small" : "faint small"));
+          // Marks that would sit on top of each other share a column instead.
+          const room = side ? lane - 12 : lane - 26;
+          for (let a = 0; a < inside.length;) {
+            let b = a + 1;
+            while (b < inside.length && x(inside[b].m.t) - x(inside[a].m.t) < 8) b++;
+            const k = b - a, tall = Math.max(2.5, Math.min(28, room / k - 2)), each = Math.min(tall + 2, room / k);
+            for (let j = a; j < b; j++) inside[j].to = { x: x(inside[a].m.t), y: mid - (k * each - (each - tall)) / 2 + (j - a) * each + tall / 2, w: 6, h: tall, r: Math.min(3, tall / 2), o: 1 };
+            a = b;
+          }
+          for (const n of mine) if (!inside.includes(n)) n.to = { x: n.m.t < domain[0] ? left - 30 : right + 30, y: mid, w: 6, h: 20, r: 3, o: 0 };
+        });
+        for (const n of nodes) if (n.m.t === null) n.to = { x: right, y: top - 20, w: 6, h: 6, r: 3, o: 0 };
+        // Underneath: every file counted by day, over the whole stretch, with the part in view boxed.
+        const days = model[series] || [], count = Math.max(8, Math.floor(wide / 7)), bins = new Array(count).fill(0), each = (full[1] - full[0]) / count;
+        for (const [day, n] of days) {
+          const at = Math.floor((timeOf(day) + DAY / 2 - full[0]) / each);
+          if (at >= 0 && at < count) bins[at] += n;
+        }
+        const most = Math.max(1, ...bins), base = stripTop + stripTall;
+        bins.forEach((n, i) => { if (n) { const tall = Math.max(2, n / most * (stripTall - 4)); bars.append(tip(svg("rect", { x: left + i * wide / count + 0.5, y: base - tall, width: Math.max(1, wide / count - 1), height: tall, class: series === "opened" ? "opened" : "" }), sayTime(full[0] + i * each, false) + (each > DAY ? " to " + sayTime(full[0] + (i + 1) * each, false) : ""), plural(n, "file") + (series === "opened" ? " last opened" : " last changed"))); } });
+        back.append(svg("line", { x1: left, x2: right, y1: base + 0.5, y2: base + 0.5, class: "inv-grid" }));
+        labels.push(text(side ? 12 : 8, side ? stripTop + stripTall / 2 + 5 : stripTop - 8, series === "opened" ? "Sensitive files opened" : "Every file, by day", "small"),
+          text(left, base + 18, sayTime(full[0], false), "small"), text(right, base + 18, sayTime(full[1], false), "small", "end"));
+        // The other files fall into the days they were last changed.
+        const filled = bins.map((n, i) => [i, n]).filter(([, n]) => n);
+        grey.forEach((g, i) => {
+          const [bin, n] = filled.length ? filled[(i * 13) % filled.length] : [i % count, 0];
+          g.to = { x: left + (bin + 0.5) * wide / count, y: base - 2 - ((i * 7) % 10) / 10 * Math.max(2, n / most * (stripTall - 6)), w: 4, h: 4, r: 2, o: 0 };
+        });
+        const a = Math.max(left, sx(domain[0])), b = Math.min(right, sx(domain[1]));
+        for (const [k, v] of Object.entries({ x: a, y: stripTop - 4, width: Math.max(3, b - a), height: stripTall + 8 })) brush.setAttribute(k, v);
+        for (const [k, v] of Object.entries({ x: left, y: stripTop - 6, width: wide, height: stripTall + 12 })) hit.setAttribute(k, v);
+        height = base + 30;
+        on.range?.(domain[0], domain[1], domain[0] <= full[0] && domain[1] >= full[1], shown);
+      }
+      stage.dataset.view = view;
+      stage.setAttribute("viewBox", `0 0 ${width} ${height}`);
+      stage.style.height = height + "px";
+      stage.setAttribute("aria-label", view === "time" ? `${num(marks.length)} findings on a time line, in one row for each question.` : `${num(marks.length)} findings grouped by the question each one helps to answer.`);
+      words.replaceChildren(...labels);
+    }
+
+    // The ring round the chosen finding, and the stretch of time it covers.
+    function showPicked() {
+      const n = nodes[picked], on_ = n && n.at && n.at.o > 0.5;
+      ring.setAttribute("opacity", on_ ? 1 : 0);
+      span.setAttribute("opacity", 0);
+      if (!on_) return;
+      for (const [k, v] of Object.entries({ x: n.at.x - n.at.w / 2 - 4, y: n.at.y - n.at.h / 2 - 4, width: n.at.w + 8, height: n.at.h + 8, rx: Math.min(n.at.r + 4, 7) })) ring.setAttribute(k, v);
+      if (view !== "time" || n.m.from === null || !plot) return;
+      const wide = plot.right - plot.left, x = (t) => Math.max(plot.left, Math.min(plot.right, plot.left + (t - domain[0]) / (domain[1] - domain[0]) * wide));
+      const a = x(n.m.from), b = x(n.m.to);
+      if (b - a < 3) return;
+      for (const [k, v] of Object.entries({ x: a, y: n.at.y - 2, width: b - a, height: 4, opacity: 1, class: "inv-span q" + n.m.q })) span.setAttribute(k, v);
+    }
+
+    function draw(animate, slow) {
+      plan();
+      const all = [...grey, ...nodes], mine = ++run;
+      const finish = () => { all.forEach((n) => put(n, n.to)); showPicked(); };
+      if (!animate || calm() || all.length > 1500) return finish();
+      const from = all.map((n) => n.at || { ...n.to, y: n.to.y + 30, o: 0 }), began = performance.now(), length = slow ? 900 : 650;
+      const wait = all.map((_, i) => (slow ? i / all.length * 380 : 0));
+      const frame = (now) => {
+        if (mine !== run) return;
+        let busy = false;
+        all.forEach((n, i) => {
+          const t = Math.max(0, Math.min(1, (now - began - wait[i]) / length)), k = 1 - Math.pow(1 - t, 3), a = from[i], b = n.to;
+          if (t < 1) busy = true;
+          put(n, { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k, r: a.r + (b.r - a.r) * k, o: a.o + (b.o - a.o) * k });
+        });
+        showPicked();
+        if (busy) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      setTimeout(() => { if (mine === run) { run++; finish(); } }, length + 700); // a hidden tab gets no frames
+    }
+    // A line that passes once over the lanes as they fill.
+    function scan() {
+      if (calm() || !plot) return;
+      const began = performance.now(), { left, right, stripTop } = plot;
+      const frame = (now) => {
+        const t = Math.min(1, (now - began) / 1000), x = left + (right - left) * t;
+        for (const [k, v] of Object.entries({ x1: x, x2: x, y1: 30, y2: stripTop - 22, opacity: t < 0.85 ? 0.9 : (1 - t) / 0.15 * 0.9 })) sweep.setAttribute(k, v);
+        if (t < 1 && stage.isConnected) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      setTimeout(() => sweep.setAttribute("opacity", 0), 1300);
+    }
+
+    function show(name, animate = true) {
+      const was = view;
+      view = name === "time" && !full ? "question" : name;
+      draw(animate, was === "open");
+      if (view === "time" && was !== "time" && animate) scan();
+    }
+    function zoom(to, animate = true) {
+      if (!full) return;
+      const next = to === "all" ? [...full] : to === "week" ? busiest(7 * DAY) : to === "day" ? busiest(DAY) : [Math.min(to[0], to[1]), Math.max(to[0], to[1])];
+      if (next[1] - next[0] < 10 * 60e3) { const mid = (next[0] + next[1]) / 2; next[0] = mid - 5 * 60e3; next[1] = mid + 5 * 60e3; }
+      domain = next;
+      if (view === "time") draw(animate);
+    }
+    // Drag along the days to choose a stretch. A click moves the box there, and a double click shows everything.
+    const px = (e) => e.clientX - stage.getBoundingClientRect().left;
+    stage.addEventListener("pointerdown", (e) => {
+      const y = e.clientY - stage.getBoundingClientRect().top;
+      if (view !== "time" || !plot || y < plot.stripTop - 6 || y > plot.stripTop + plot.stripTall + 6 || px(e) < plot.left || px(e) > plot.right) return;
+      stage.setPointerCapture(e.pointerId);
+      drag = px(e);
+      e.preventDefault();
+    });
+    stage.addEventListener("pointermove", (e) => {
+      if (drag === null || !plot) return;
+      const a = Math.max(plot.left, Math.min(drag, px(e))), b = Math.min(plot.right, Math.max(drag, px(e)));
+      brush.setAttribute("x", a); brush.setAttribute("width", Math.max(3, b - a));
+    });
+    stage.addEventListener("pointercancel", () => { drag = null; });
+    stage.addEventListener("pointerup", (e) => {
+      if (drag === null || !plot) return;
+      const a = drag, b = px(e);
+      drag = null;
+      on.brushed?.("custom");
+      if (Math.abs(b - a) >= 5) return zoom([plot.t(a), plot.t(b)]);
+      const wide = domain[1] - domain[0] >= full[1] - full[0] ? Math.min(3 * DAY, (full[1] - full[0]) / 4) : domain[1] - domain[0], mid = plot.t(a);
+      zoom([mid - wide / 2, mid + wide / 2]);
+    });
+    hit.addEventListener("dblclick", () => { on.brushed?.("all"); zoom("all"); });
+
+    box.replaceChildren(stage);
+    resized(box, () => draw(false));
+    // Old system files stretch the line back for years. Start on the busiest week when most findings are in it.
+    const inWeek = full && full[1] - full[0] > 30 * DAY ? busiest(7 * DAY) : null;
+    return {
+      hasDates: !!full,
+      start: inWeek && dated.filter((n) => n.m.t >= inWeek[0] && n.m.t <= inWeek[1]).length * 2 >= dated.length ? "week" : "all",
+      // The first drawing: the Dots view's clusters, then the findings pull out.
+      open(name) {
+        if (opened || calm()) { opened = true; return show(name, false); }
+        opened = true;
+        view = "open";
+        draw(false);
+        setTimeout(() => { if (stage.isConnected) { stage.classList.add("sorted"); show(name); } }, 700);
+      },
+      show, zoom,
+      series(name) { series = name; if (view === "time") draw(false); },
+      pick(i) {
+        picked = i;
+        const m = marks[i];
+        if (m && view === "time" && m.t !== null && (m.t < domain[0] || m.t > domain[1])) { on.brushed?.("all"); zoom("all"); }
+        else showPicked();
+      },
+      checked(i, on_) { nodes[i].node.classList.toggle("checked", on_); },
+    };
   }
 
   // Redraw when the box changes width, and stop once it has left the page.
@@ -914,7 +1270,7 @@ window.Visuals = (() => {
     paint();
   }
 
-  return { LEVELS, NAMES, noDate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+  return { LEVELS, NAMES, noDate, timeOf, sayTime, dayOf, investigate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
 })();
 </script>
 <script>"use strict";
@@ -934,7 +1290,9 @@ window.Explorer = (() => {
   const DECISIONS = { personal_data: "Personal data likely", no_personal_data: "No personal data expected", needs_content_check: "Needs a content check" };
   const MATCHED = { name: "file name", folder: "folder name only", both: "file and folder name" };
   const PAGE = 200, BRANCH = 250;
-  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", form: "", year: "", evidence: "", filetype: "", direct: false };
+  const NO_FILTERS = { q: "", severity: "", rule: "", category: "", form: "", year: "", evidence: "", filetype: "", opened: "", direct: false };
+  // How much an Investigate finding matters: artefacts.RULES gives each rule a weight.
+  const WEIGHTS = { 3: "Look at first", 2: "Worth a look", 1: "Collect" };
   // The five labels, in the words of the written guide.
   const LABELS = [
     [3, "The name matches a rule for the most sensitive records, such as payroll, health, identity documents or passwords."],
@@ -964,7 +1322,7 @@ window.Explorer = (() => {
     try { localStorage.setItem(OFFERED, "1"); } catch { /* not kept */ }
   };
 
-  function open(root, source, { left = [], right = [], say = () => {} } = {}) {
+  function open(root, source, { left = [], right = [], say = () => {}, start = "" } = {}) {
     const key = "explorer" + Date.now() + Math.random();
     let stack = [], pos = -1, turn = 0, here = null, chosen = null, view = "list", by = "files", group = "severity";
     let sort = { by: "severity", desc: true }, reviewer = "", lastPicked = "";
@@ -1029,12 +1387,16 @@ window.Explorer = (() => {
     const edge = el("div", { className: "edge", title: "Drag to resize", ariaHidden: "true" });
     edge.onpointerdown = (e) => { e.preventDefault(); edge.setPointerCapture(e.pointerId); };
     edge.onpointermove = (e) => { if (edge.hasPointerCapture(e.pointerId)) app.style.setProperty("--side-width", Math.max(230, Math.min(innerWidth * 0.55, e.clientX - app.querySelector(".panes").getBoundingClientRect().left)) + "px"); };
+    // Triage is the file browser. Investigate is the same listing read for signs of an intrusion.
+    const modes = source.findings ? el("div", { className: "choice mode", role: "group", ariaLabel: "What to do with this listing" },
+      el("button", { type: "button", onclick: () => { if (at().place === "investigate") openFolder(at().folder); } }, "Triage"),
+      el("button", { type: "button", onclick: () => { if (at().place !== "investigate") go({ place: "investigate", folder: at().folder }); } }, icon("pulse"), "Investigate")) : "";
     const help = menu("Help", "help", [
       ["Take the tour", () => startTour(), "A click-through of each part of this page"],
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
       source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null]);
     const app = el("div", { className: "explorer" },
-      el("header", { className: "titlebar" }, ...left, el("span", { className: "gap" }), help, ...right),
+      el("header", { className: "titlebar" }, ...left, modes, el("span", { className: "gap" }), help, ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
       el("div", { className: "commands" }, views, options, banner),
       el("div", { className: "panes" }, side, edge, main, details), status);
@@ -1110,7 +1472,7 @@ window.Explorer = (() => {
         if (last) b.setAttribute("aria-current", "page");
         return el("span", {}, i ? icon("chevron") : "", b);
       });
-      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low" }[place])));
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low", investigate: "Investigate" }[place])));
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
@@ -1128,12 +1490,16 @@ window.Explorer = (() => {
         quickItem("High sensitivity files", dot(3), only && only.severity === 3, () => find({ severity: 3 }, 0), all[0]),
         quickItem("Medium sensitivity files", dot(2), only && only.severity === 2, () => find({ severity: 2 }, 0), all[1]),
         quickItem("Folders to check first", icon("flag"), place === "hot", () => go({ place: "hot", folder: 0, severity: 3 })),
+        ...(signs === null ? [] : [quickItem("Signs to investigate", icon("pulse"), false, () => go({ place: "investigate", folder: 0 }), signs)]),
         ...(source.log ? [quickItem("Review log", icon("clock"), place === "log", () => go({ place: "log", folder: 0 }))] : []));
       const total = sum(f.counts);
       status.replaceChildren(el("span", {}, `${plural(here.folders.length, "folder")} and ${plural(f.direct, "file")} here. ${num(total)} with everything below.`), V.legend(f.counts, f.state === "off" ? null : (o) => find(o)));
     }
     function paintViews() {
       for (const b of views.querySelectorAll("button")) b.ariaPressed = String(at().place === "folder" && b.dataset.view === view);
+      const investigating = at().place === "investigate";
+      app.classList.toggle("investigating", investigating);
+      if (modes) [...modes.children].forEach((b, i) => { b.ariaPressed = String(!!i === investigating); });
     }
 
     // --------------------------------------------------------------- the tree
@@ -1248,6 +1614,7 @@ window.Explorer = (() => {
       if (now.place === "log") return log(mine);
       if (now.place === "guide") return guide();
       if (now.place === "index") return labelIndex(mine);
+      if (now.place === "investigate") return investigate(mine);
       const box = el("div", { className: "view " + view }), parts = [box], f = here.folder;
       if (f.state === "off") parts.unshift(el("p", { className: "notice" }, "This folder is left out of the totals. ", el("button", { type: "button", onclick: guard(async () => { await source.tick(f, true); await ticksChanged(); }) }, "Put it back")));
       if (view === "list" || view === "tiles") {
@@ -1335,7 +1702,9 @@ window.Explorer = (() => {
       th.append(el("button", { type: "button", onclick: () => { sort = { by, desc: on ? !sort.desc : desc }; guard(repaint)("th[aria-sort] button"); } }, label, el("i", { className: "arrow", ariaHidden: "true" }, on ? sort.desc ? "\u25BC" : "\u25B2" : "")));
       return th;
     }
-    const headings = () => [heading("Name", "name", false), heading("Sensitivity", "severity", true, "sens"), heading("Size", "size", true, "n"), heading("Modified", "modified", true, "late")];
+    const headings = () => [heading("Name", "name", false), heading("Sensitivity", "severity", true, "sens"), heading("Size", "size", true, "n"),
+      // A list of files by when they were last opened shows that date in place of the last change.
+      at().opened ? el("th", { scope: "col", className: "late" }, "Last opened") : heading("Modified", "modified", true, "late")];
     function sorter() {
       const pick = el("select", { onchange: () => { sort = { by: pick.value, desc: pick.value !== "name" }; guard(paintMain)(); } },
         ...[["severity", "Most sensitive first"], ["name", "Name"], ["size", "Largest first"], ["modified", "Newest first"]].map(([v, t]) => el("option", { value: v }, t)));
@@ -1411,10 +1780,13 @@ window.Explorer = (() => {
         el("td", { className: "late go-in" }, el("button", { type: "button", className: "enter", tabIndex: -1, onclick: enterFolder(f) }, "Open", icon("chevron"))));
       return selectable(row, { folder: f }, () => enter(f.seq));
     }
+    const signOf = (f) => flagged.get(((f.folder ? f.folder + "\\" : "") + f.name).toLowerCase());
     function fileRow(f, withFolder) {
+      const sign = signOf(f);
       return selectable(el("tr", { className: "is-file" + (!withFolder && here.folder.state === "off" ? " off" : "") },
-        el("td", {}, el("div", { className: "cell" }, V.fileArt(f.name, f.severity), el("span", {}, el("button", { type: "button", className: "name" }, f.name), withFolder ? pathLine(f.folder) : ""))),
-        el("td", {}, pill(f.severity), el("small", {}, f.rule || "")), el("td", { className: "n" }, size(f.size)), el("td", { className: "late" }, day(f.modified).split(" ")[0])), { file: f });
+        el("td", {}, el("div", { className: "cell" }, V.fileArt(f.name, f.severity), el("span", {}, el("button", { type: "button", className: "name" }, f.name),
+          sign ? el("small", { className: "sign" }, icon("pulse"), sign.rule.title) : "", withFolder ? pathLine(f.folder) : ""))),
+        el("td", {}, pill(f.severity), el("small", {}, f.rule || "")), el("td", { className: "n" }, size(f.size)), el("td", { className: "late" }, day(at().opened ? f.accessed : f.modified).split(" ")[0])), { file: f });
     }
     function folderTile(f) {
       const b = el("button", { type: "button", className: "tile" + (f.state === "off" ? " off" : ""), onclick: enterFolder(f) }, V.folderArt(f.counts), el("span", { className: "tile-name" }, f.name),
@@ -1442,17 +1814,20 @@ window.Explorer = (() => {
       const rules = [...new Set(cells.filter((c) => c[2]).map((c) => c[2]))].sort(), years = [...new Set(cells.map((c) => c[0]))].filter(Boolean).sort().reverse();
       const place = el("tbody"), where = here.folder.path ? here.folder.name : "all files", total = el("span", { role: "status" });
       // A group's files are counted with its likelihood. The cells do not carry the group.
-      const known = f.q || f.evidence || f.filetype || f.direct ? null
+      const span = f.opened.split("..").map((d) => V.sayTime(V.timeOf(d), false)), opened = f.opened && "last opened " + (span[0] === span[1] ? "on " + span[0] : span.join(" to "));
+      const known = f.q || f.evidence || f.filetype || f.direct || f.opened ? null
         : f.form ? (f.category && !f.rule && !f.year ? sum(forms.filter((c) => c[0] === f.form && c[2] === f.category && (f.severity === "" || c[6] === f.severity)).map((c) => c[4])) : null)
         : f.category ? (f.severity === "" && !f.rule && !f.year ? (likely.find((c) => c[0] === f.category) || [0, 0, 0])[2] : null)
         : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
-      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
+      const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), opened, f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
       main.replaceChildren(
         el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
         el("p", { className: "small" }, f.direct ? "Directly in " : "In ", el("b", {}, where), f.direct ? ". " : " and everything below. ",
           now.folder ? el("button", { type: "button", className: "link", onclick: () => go({ ...now, folder: 0, filters: { ...f, direct: false } }) }, "Look in all files") : ""),
         el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Group", "category", groups.map((x) => [x, x])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
-          pick("File type", "filetype", FILE_KINDS), pick("Likely contents", "form", FORM_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]])),
+          pick("File type", "filetype", FILE_KINDS), pick("Likely contents", "form", FORM_KINDS), pick("Matched on", "evidence", [["name", "File name"], ["folder", "Folder name only"]]),
+          f.opened ? el("button", { type: "button", className: "chip", title: "Stop filtering by when files were last opened", onclick: () => change({ opened: "" }) }, opened[0].toUpperCase() + opened.slice(1), icon("close")) : ""),
+        f.opened ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date. Virus scans and backups move it too.") : "",
         el("table", { className: "files found" }, el("thead", {}, el("tr", {}, ...headings())), place));
       main.querySelector(`select[name="${lastPicked}"]`)?.focus();
       lastPicked = "";
@@ -1497,7 +1872,8 @@ window.Explorer = (() => {
         ["Narrow the list.", "Search by name, then filter by sensitivity, group, type of data, date and file type."],
         ["Leave out what does not matter.", "Untick a folder and it drops out of the totals, the charts and the downloads."],
         source.review ? ["Record a decision.", "Pick a folder and use Your decision in the Details panel. Decisions are kept as a log and are never overwritten."] : null,
-        ["Take it with you.", "Download saves the files on show, or a summary of every folder, as a spreadsheet."]];
+        ["Take it with you.", "Download saves the files on show, or a summary of every folder, as a spreadsheet."],
+        source.findings ? ["Look for signs of an intrusion.", "Investigate, at the top, reads the same listing for the files an investigator asks about: tools that ran, remote access, things set to start by themselves, saved passwords and more. It puts them on a time line and gives a checklist to work through. A $MFT gives the most, because it has created and last opened times and deleted records."] : null];
       main.replaceChildren(el("div", { className: "guide" },
         el("div", { className: "results-top" }, el("h2", {}, "How it works"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Close")),
         el("p", {}, "This page reads a list of file and folder names and marks the files whose names suggest personal data. No file is opened, so the results are a guide to what to check. They do not prove what a file holds."),
@@ -1510,6 +1886,151 @@ window.Explorer = (() => {
         el("h3", {}, "How a file gets its label"),
         el("p", {}, "Each rule is a list of words for one type of record. A file takes the most sensitive rule that matches a whole word in its own name or in a folder above it, and the details pane says which word that was."),
         el("p", {}, "The likelihood figures are for a folder. They go up with the number of files and the number of different rules that point to the same group of records, such as Government ID.")));
+    }
+
+    // ------------------------------------------------------------ investigate
+
+    // What the artefact rules found, read once. ``items`` are the findings in time order.
+    let found = null, signs = null;
+    const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0 };
+    function findings() {
+      if (!found) {
+        found = source.findings().then((data) => {
+          if (!data.ready) return data;
+          const rules = new Map(data.catalogue.rules.map((r) => [r.id, r])), order = new Map(data.catalogue.questions.map((q, i) => [q.id, i]));
+          data.items = data.findings.map((f) => {
+            const rule = rules.get(f.rule), t = V.timeOf(f.when), late = V.timeOf(f.modified), early = V.timeOf(f.first);
+            // The stretch a finding covers: first run to last run, or the oldest to the newest of many files.
+            let from = null, to = null;
+            if (t !== null && rule.many && early !== null && early < t) { from = early; to = t; }
+            else if (t !== null && rule.clock === "created" && late !== null && late > t + 60e3) { from = t; to = late; }
+            return { f, rule, q: order.get(rule.question), t, from, to };
+          }).sort((a, b) => (a.t === null) - (b.t === null) || a.t - b.t || a.f.id - b.f.id);
+          // Triage marks the files a stronger rule points at.
+          flagged.clear();
+          data.items.forEach((it, index) => { it.index = index; if (it.rule.weight >= 2 && !it.f.gone) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it); });
+          signs = data.items.filter((it) => it.rule.weight >= 2).length;
+          inv.picked = Math.max(0, data.items.findIndex((it) => it.rule.weight === 3));
+          return data;
+        });
+        found.catch(() => { found = null; });
+      }
+      return found;
+    }
+    // A time as it is written, with seconds, or the listing's own words where it is not a date we can read.
+    const clock = (text) => { const ms = V.timeOf(text); return ms === null ? text : V.sayTime(ms) + (text.length >= 19 ? text.slice(16, 19) : ""); };
+    const press = (box, keys, key) => [...box.children].forEach((b, i) => { b.ariaPressed = String(keys[i] === key); });
+
+    async function investigate(mine) {
+      const data = await findings();
+      if (mine !== turn) return;
+      const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
+      if (!data.ready) return main.replaceChildren(top, el("p", { className: "notice" }, data.why));
+      const items = data.items, questions = data.catalogue.questions;
+      const about = el("p", { className: "small" }, "Trawl has read names, sizes and times only, not what is inside any file. Each finding says what it shows and what it cannot.");
+      if (!items.length) return main.replaceChildren(top, el("p", { className: "empty" }, `None of the ${num(data.catalogue.rules.length)} kinds of file Investigate looks for are among the ${plural(data.examined, "file")} in this listing. A $MFT of a system drive gives the most.`), about);
+      const { cells } = await source.cells({ folder: 0 });
+      if (mine !== turn) return;
+
+      const groups = new Map();
+      items.forEach((it, i) => { if (!groups.has(it.rule.id)) groups.set(it.rule.id, { rule: it.rule, q: it.q, at: [] }); groups.get(it.rule.id).at.push(i); });
+      const stageBox = el("div", { className: "inv-stage" }), range = el("span", { role: "status" }), finding = el("section", { className: "finding", ariaLabel: "The chosen finding" });
+      const list = el("aside", { className: "inv-list", ariaLabel: "Checklist" });
+      const openedButton = el("button", { type: "button", className: "link", hidden: true }, "List the files last opened in this period");
+      main.replaceChildren(top,
+        el("p", {}, `${plural(items.length, "finding")} from ${plural(groups.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC." : "Times are as the listing gives them."}`),
+        data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "",
+        el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, el("p", { className: "inv-range small" }, range, openedButton), stageBox, finding), list), about);
+
+      const chart = V.investigate(stageBox, {
+        questions, cells, days: data.days, opened: data.opened,
+        marks: items.map((it) => ({ q: it.q, t: it.t, from: it.from, to: it.to, gone: !!it.f.gone, weight: it.rule.weight, checked: !!data.checked[it.rule.id],
+          tip: [it.rule.title, it.f.name + (it.f.files > 1 ? " and " + num(it.f.files - 1) + " more" : ""), it.t === null ? "No date" : V.sayTime(it.t), it.f.gone ? "Deleted record" : ""] })),
+      }, {
+        pick: (i) => choose(i),
+        brushed: (zoom) => { inv.zoom = zoom; },
+        range(from, to, all, shown) {
+          press(zooms, ["all", "week", "day"], all ? "all" : inv.zoom);
+          range.textContent = `${V.sayTime(from)} to ${V.sayTime(to)}${data.utc ? " UTC" : ""}. ${shown === items.length ? "All" : num(shown) + " of " + num(items.length)} findings in view. Drag along the days underneath to look closer. `;
+          openedButton.hidden = !data.opened.length;
+          openedButton.onclick = () => find({ opened: V.dayOf(Math.max(from, 0)) + ".." + V.dayOf(to) }, 0);
+        },
+      });
+      if (!chart.hasDates) inv.view = "question";
+      if (!inv.zoom || inv.zoom === "custom") inv.zoom = chart.start;
+      const zooms = V.choice("How much time to show", [["all", "Everything"], ["week", "Busiest week"], ["day", "Busiest day"]], inv.zoom, (k) => { inv.zoom = k; chart.zoom(k); });
+      const under = V.choice("What to count underneath", [["days", "Files changed"], ["opened", "Sensitive files opened"]], inv.series, (k) => { inv.series = k; chart.series(k); });
+      const tools = () => { zooms.hidden = under.hidden = inv.view !== "time"; if (!data.opened.length) under.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = true; } };
+      options.append(...(chart.hasDates ? [V.choice("How to arrange the findings", [["time", "By time"], ["question", "By question"]], inv.view, (k) => { inv.view = k; tools(); chart.show(k); })] : []), zooms, under);
+      tools();
+      chart.series(inv.series);
+      if (inv.zoom !== "all") chart.zoom(inv.zoom, false);
+      chart.open(inv.view);
+
+      function choose(i, scroll) {
+        inv.picked = i;
+        chart.pick(i);
+        paintFinding();
+        paintList();
+        if (scroll) stageBox.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+      const setCheck = (rule, on) => guard(async () => {
+        data.checked = (await source.check({ rule: rule.id, on })).checked;
+        groups.get(rule.id).at.forEach((i) => chart.checked(i, on));
+        paintFinding();
+        paintList();
+      })();
+
+      function paintFinding() {
+        const it = items[Math.min(inv.picked, items.length - 1)], f = it.f, r = it.rule, done = !!data.checked[r.id], more = data.totals[r.id] || 0;
+        const which = [[r.clock === "created" ? f.created : r.clock === "accessed" ? f.accessed : r.clock === "born" ? "" : f.modified, r.clock === "created" ? r.times[0] : r.clock === "accessed" ? "Last opened" : r.times[1]],
+          [f.born, "Name written here"], [f.created, r.times[0]], [f.modified, r.times[1]], [f.accessed, "Last opened"], [f.changed, "Record changed"]].find(([value]) => value && value === f.when);
+        const row = (label, value) => value ? el("tr", {}, el("th", { scope: "row" }, label), el("td", {}, clock(value))) : "";
+        const step = (by) => el("button", { type: "button", disabled: !items[it.index + by], onclick: () => choose(it.index + by) }, by < 0 ? "Previous" : "Next");
+        const mark = el("button", { type: "button", className: "main-button", ariaPressed: String(done), onclick: () => setCheck(r, !done) }, done ? icon("tick") : "", done ? "Checked" : "Mark as checked");
+        finding.replaceChildren(
+          el("div", { className: "finding-top" }, el("span", { className: "small" }, `Finding ${num(it.index + 1)} of ${num(items.length)}, in time order`), el("span", { className: "gap" }), step(-1), step(1)),
+          el("p", { className: "finding-q" }, el("i", { className: "dot q" + it.q }), questions[it.q].title, el("span", { className: "weight w" + r.weight }, WEIGHTS[r.weight])),
+          el("h3", {}, r.title),
+          el("p", { className: "finding-when" }, which ? el("b", {}, clock(f.when)) : "No date in this listing", which ? " " + which[1].toLowerCase() : "",
+            f.gone ? el("span", { className: "gone-tag" }, "Deleted record") : ""),
+          el("p", { className: "finding-path" }, (f.folder ? f.folder + "\\" : "") + f.name, el("small", {}, " " + size(f.size))),
+          f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
+          more > data.catalogue.cap && !r.many ? el("p", { className: "small" }, `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
+          el("dl", {}, el("dt", {}, "Shows"), el("dd", {}, r.shows), el("dt", {}, "Cannot show"), el("dd", {}, r.cannot), el("dt", {}, "Next"), el("dd", {}, r.next)),
+          el("table", { className: "times" }, el("tbody", {}, row(r.times[0], f.created), row(r.times[1], f.modified), row("Last opened", f.accessed), row("Record changed", f.changed), f.born && f.born !== f.created ? row("Name written here", f.born) : "")),
+          f.flags.includes("b") ? el("p", { className: "small" }, "The created time is earlier than the time the name was written to this folder. That happens when a file is copied or unpacked into place, and when times are changed on purpose.") : "",
+          f.accessed ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date.") : "",
+          el("div", { className: "finding-buttons" }, mark, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
+      }
+
+      function paintList() {
+        const all = [...groups.values()], latest = (g) => items[g.at[g.at.length - 1]].t || 0;
+        all.sort((a, b) => b.rule.weight - a.rule.weight || latest(b) - latest(a));
+        const done = all.filter((g) => data.checked[g.rule.id]).length, bar = el("i", { className: "fill" }), now = items[inv.picked]?.rule.id;
+        bar.style.width = done / all.length * 100 + "%";
+        const row = (g) => {
+          const box = el("input", { type: "checkbox", checked: !!data.checked[g.rule.id], ariaLabel: "Checked: " + g.rule.title, onchange: () => setCheck(g.rule, box.checked) });
+          const last = items[g.at[g.at.length - 1]], files = sum(g.at.map((i) => items[i].f.files));
+          const item = el("li", { className: (data.checked[g.rule.id] ? "done" : "") + (g.rule.id === now ? " now" : "") }, box,
+            el("button", { type: "button", onclick: () => choose(g.at[g.at.length - 1], true) }, el("i", { className: "dot q" + g.q }), el("span", {}, g.rule.title),
+              el("small", {}, (files > 1 ? plural(files, "file") + ". " : "") + (last.t === null ? "No date" : "Latest " + V.sayTime(last.t)))));
+          return item;
+        };
+        // What it looked for and did not find, for the systems this listing seems to hold.
+        const seen = new Set(items.map((it) => it.rule.system).filter(Boolean));
+        const absent = data.catalogue.rules.filter((r) => !groups.has(r.id) && (!r.system || !seen.size || seen.has(r.system)));
+        const expected = absent.filter((r) => r.expect && seen.has(r.system) && items.some((it) => it.rule.expect));
+        list.replaceChildren(el("h3", {}, "Checklist"), el("p", { className: "small" }, `${num(done)} of ${num(all.length)} checked`), el("span", { className: "track" }, bar),
+          ...[3, 2, 1].flatMap((w) => { const mine = all.filter((g) => g.rule.weight === w); return mine.length ? [el("h4", {}, WEIGHTS[w]), el("ul", {}, ...mine.map(row))] : []; }),
+          expected.length ? el("p", { className: "notice small" }, "Usually on a system drive but not in this listing: " + expected.map((r) => r.title).join(", ") + ". They may have been removed, or the listing may not cover their folders.") : "",
+          absent.length ? el("details", { className: "absent" }, el("summary", {}, `Looked for and not found (${num(absent.length)})`),
+            el("p", { className: "small" }, data.partial ? "This listing is only part of the drive, so this says little." : "Not finding a name does not prove it was never there: files are renamed and deleted."),
+            ...questions.flatMap((q) => { const mine = absent.filter((r) => r.question === q.id); return mine.length ? [el("h4", {}, q.title), el("ul", {}, ...mine.map((r) => el("li", {}, r.title)))] : []; })) : "");
+      }
+      paintFinding();
+      paintList();
+      chart.pick(inv.picked);
     }
 
     // What counts as High, Medium and Low: every rule, by section and level.
@@ -1611,6 +2132,7 @@ window.Explorer = (() => {
         { part: () => searchBox, title: "Search", text: "Type part of a name and press Enter. The results can be narrowed by sensitivity, group, type of data, date and file type." },
         { part: () => status.querySelector(".legend"), title: "What the colours mean", text: "High, Medium and Low mean a rule matched the name. No match means nothing in the name points to personal data, though the file could still hold some. Click a label to list its files." },
         { part: () => [...app.querySelectorAll(".titlebar .menu")].find((m) => m !== help && m.querySelector("summary").textContent.includes("Download")), title: "Take it with you", text: "Download saves the files on show, or a summary of every folder, as a spreadsheet." },
+        { part: () => modes, title: "Investigate", text: "Switch here to read the same listing for signs of an intrusion: tools that ran, remote access, saved passwords and more, on a time line with a checklist." },
         { part: () => help, title: "That is the tour", text: "Run it again from Help at any time. \u201CHow it works\u201D there has the same in writing." },
       ].filter((s) => seen(s.part()));
       if (!steps.length) return;
@@ -1705,10 +2227,12 @@ window.Explorer = (() => {
       folderDetails(chosen?.folder || here.folder, !!chosen);
     }
     function fileDetails(f) {
-      const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [];
+      const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [], sign = signOf(f);
       details.replaceChildren(el("div", { className: "big-art" }, V.fileArt(f.name, f.severity)), el("h2", {}, f.name), pill(f.severity),
         el("dl", {}, ...line("Likely type of data", f.rule), ...line("Why", f.term && `\u201C${f.term}\u201D in the ${MATCHED[f.evidence] || "name"}`), ...line("Also matched", f.also), ...line("Size", size(f.size)), ...line("Likely contents", f.contents),
-          ...line("Last changed", day(f.modified)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
+          ...line("Last changed", day(f.modified)), ...line("Last opened", day(f.accessed)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
+        sign ? el("div", { className: "sign-box" }, el("h3", {}, icon("pulse"), "Worth investigating"), el("p", {}, el("b", {}, sign.rule.title)), el("p", { className: "small" }, sign.rule.shows),
+          el("button", { type: "button", className: "link", onclick: () => { inv.picked = sign.index; go({ place: "investigate", folder: 0 }); } }, "See it in Investigate")) : "",
         at().place === "find" ? el("button", { type: "button", onclick: () => openFolder(f.folder_seq) }, "Go to its folder") : "",
         el("p", { className: "small" }, "Judged from the names, type and size only. The file has not been opened."));
     }
@@ -1791,6 +2315,8 @@ window.Explorer = (() => {
 
     // ----------------------------------------------------------------- start
 
+    // Once the first folder is up, find out what Investigate would point at, and mark it in Triage.
+    const noteSigns = () => { if (source.findings) findings().then((data) => { if (!data.ready || !app.isConnected) return; paintBars(); if (flagged.size && ["folder", "find"].includes(at().place)) guard(repaint)(); }, () => {}); };
     async function plant() {
       nodes.clear();
       stop = null;
@@ -1806,11 +2332,14 @@ window.Explorer = (() => {
       let n = await plant();
       while (!n.f.direct && n.all?.length === 1) n = nodes.get(n.all[0].seq);
       await openFolder(n.f.seq);
-      offerTour();
+      // The demo of a break-in opens on Investigate.
+      if (start === "investigate" && modes) go({ place: "investigate", folder: at().folder });
+      else offerTour();
+      noteSigns();
     })();
     return {
       // The numbers have changed, such as the status filter: read them again and stay here.
-      refresh: () => guard(async () => { await plant(); await show(true); })(),
+      refresh: () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await show(true); noteSigns(); })(),
       // The files on show, for the download.
       filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
       close: () => { if (endTour) endTour(); removeEventListener("popstate", onPop); root.replaceChildren(); },
@@ -1919,6 +2448,7 @@ window.JEB_WORKER = function jebWorker() {
   // ---------------------------------------------------------------- rules
 
   let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, bandsOf, maxWords = 1;
+  let A = null; // the Investigate rules, indexed as artefacts.Spotter does
 
   function setRules(rules) {
     R = rules;
@@ -1932,6 +2462,19 @@ window.JEB_WORKER = function jebWorker() {
     for (const [kind, list] of Object.entries(R.fileKinds)) for (const ext of list) kindOf.set(ext, kind);
     bandsOf = new Map();
     for (const [list, bands] of R.contents.bands) for (const ext of list) bandsOf.set(ext, bands);
+    A = null;
+    if (R.artefacts) {
+      const rules = R.artefacts.rules.map((r) => ({ ...r, nameSet: new Set(r.names), skipSet: new Set(r.skip),
+        whereRx: r.where ? new RegExp(r.where) : null, outsideRx: r.outside ? new RegExp(r.outside) : null }));
+      const byName = new Map(), byEnd = new Map(), placed = [];
+      const put = (map, key, i) => { if (!map.has(key)) map.set(key, []); map.get(key).push(i); };
+      rules.forEach((r, i) => {
+        if (r.whereRx) { placed.push(i); return; }
+        for (const name of r.names) put(byName, name, i);
+        for (const ext of new Set(r.ends.map((end) => end.slice(end.lastIndexOf("."))))) put(byEnd, ext, i);
+      });
+      A = { rules, byName, byEnd, placed, any: new RegExp(placed.map((i) => "(?:" + rules[i].where + ")").join("|")) };
+    }
     index = new Map();
     R.patterns.forEach((pattern, i) => {
       for (const keyword of pattern.keywords) {
@@ -2137,6 +2680,9 @@ window.JEB_WORKER = function jebWorker() {
       severity: new Numbers(Int8Array), rule: new Numbers(Uint16Array), year: new Numbers(Uint16Array),
       evidence: new Numbers(Uint8Array), status: new Numbers(Uint8Array),
       lastPath: "", lastFolder: 0, badStatus: 0, hasStatus: false, warnings: [],
+      // Investigate: last opened as Unix seconds, and what the artefact rules found.
+      accessed: new Numbers(Uint32Array), spots: new Map(), spotTotals: new Map(), hereOf: [], examined: 0, goneSeen: 0,
+      checked: new Map(),
     };
   }
 
@@ -2171,7 +2717,59 @@ window.JEB_WORKER = function jebWorker() {
     return m ? Number(m[1] || m[2]) : 0;
   }
 
-  function addFile(folder, name, size, modified, status) {
+  // "2024-03-13 22:02:11" as Unix seconds, or 0 for no date or one written another way.
+  function secondsOf(text) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?/.exec(text);
+    if (!m) return 0;
+    const s = Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) / 1000;
+    return s > 0 && s < 4294967296 ? s : 0;
+  }
+  const stampOf = (s) => (s ? new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ") : "");
+
+  // As artefacts.Spotter.see. ``f`` is the folder's number, or -1 for a deleted
+  // file that is not listed. ``more`` holds the times only some listings have.
+  const NO_RULES = [], NO_MORE = { created: "", changed: "", born: "", gone: false, zero: false, accessed: "" };
+  const fits = (r, low) => (!r.starts.length && !r.ends.length ? !r.names.length
+    : (!r.starts.length || r.starts.some((x) => low.startsWith(x))) && (!r.ends.length || r.ends.some((x) => low.endsWith(x))));
+  function clockOf(r, created, modified, changed, born, accessed) {
+    const order = r.clock === "created" ? [created, modified] : r.clock === "accessed" ? [accessed, modified, created]
+      : r.clock === "born" ? [born, modified, created] : [modified, created];
+    return [...order, born, changed].find((t) => t) || "";
+  }
+  function spot(f, folder, name, size, modified, more) {
+    L.examined++;
+    if (more.gone) L.goneSeen++;
+    const low = name.toLowerCase();
+    let here = f >= 0 ? L.hereOf[f] : undefined, path = null;
+    if (here === undefined) {
+      path = folder.toLowerCase();
+      here = A.any.test(path) ? A.placed.filter((i) => A.rules[i].whereRx.test(path)) : NO_RULES;
+      if (f >= 0) L.hereOf[f] = here;
+    }
+    const named = A.byName.get(low), dot = low.lastIndexOf("."), ended = dot >= 0 ? A.byEnd.get(low.slice(dot)) : undefined;
+    if (!named && !ended && !here.length) return; // nearly every file leaves here
+    const hits = new Set(named || NO_RULES);
+    if (ended) for (const i of ended) if (fits(A.rules[i], low)) hits.add(i);
+    for (const i of here) if (A.rules[i].nameSet.has(low) || fits(A.rules[i], low)) hits.add(i);
+    if (!hits.size) return;
+    if (path === null) path = folder.toLowerCase();
+    const { created, changed, born, zero, accessed } = more, gone = more.gone ? 1 : 0;
+    const back = !!(created && born && created < born);
+    for (const i of hits) {
+      const r = A.rules[i];
+      if (r.skipSet.has(low) || size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
+      if (r.check === "backdated" && !(back && zero)) continue;
+      const at = clockOf(r, created, modified, changed, born, accessed);
+      const key = i + "|" + path + "\\" + low + "|" + gone, old = L.spots.get(key);
+      if (!old) L.spotTotals.set(i, (L.spotTotals.get(i) || 0) + 1);
+      if (!old || at >= old.at) {
+        L.spots.set(key, { rule: i, f, folder: copy(folder), name: copy(name), size, created, modified, changed, born, accessed,
+          gone, flags: (back ? "b" : "") + (zero && created ? "z" : ""), at });
+      }
+    }
+  }
+
+  function addFile(folder, name, size, modified, status, more) {
     const f = folderIndex(folder);
     let number = 0;
     if (status) {
@@ -2190,6 +2788,8 @@ window.JEB_WORKER = function jebWorker() {
     L.rule.push(c.rule);
     L.evidence.push(c.evidence);
     L.status.push(number);
+    L.accessed.push(more ? secondsOf(more.accessed) : 0);
+    if (A) spot(f, folder, name, size, modified, more || NO_MORE);
     if (L.names.length > 20e6) throw new ListingError("More than 20 million files. Split the listing.");
   }
 
@@ -2221,6 +2821,7 @@ window.JEB_WORKER = function jebWorker() {
             reviews: new Map(Object.entries(row.reviews || {}).filter(([, r]) => r && typeof r.decision === "string")) };
           L.term = new Strings();
           L.also = new Strings();
+          L.spots = null; // a copy holds triage results only
         } else if (typeof row === "string") {
           folder = row;
         } else if (Array.isArray(row) && typeof row[0] === "string") {
@@ -2436,19 +3037,31 @@ window.JEB_WORKER = function jebWorker() {
       if (small) head.set(entry, n); else big.set(entry, n);
       return false;
     }
+    const goneSeen = new Set();
     const parse = csvParser(",", (row) => {
-      const cell = (i) => (i < row.length ? row[i] : "");
+      const cell = (i) => (i >= 0 && i < row.length ? row[i] : "");
       if (!header) return;
-      if (cell(col.ads) === "True" || (cell(col.use) !== "True" && !includeDeleted)) return;
+      const gone = cell(col.use) !== "True";
+      if (cell(col.ads) === "True") return;
       const folder = cleanPath(cell(col.parent));
       const name = cell(col.name);
       if (cell(col.dir) === "True") {
-        if (name !== "." && name) folderIndex(folder ? folder + "\\" + name : name);
+        if (name !== "." && name && (includeDeleted || !gone)) folderIndex(folder ? folder + "\\" + name : name);
         return;
       }
       if (!name) return;
+      // MFTECmd leaves a 0x30 time empty when it is the same as the 0x10 one.
+      const created = cell(col.created);
+      const more = { created: created.slice(0, 19), changed: cell(col.changed).slice(0, 19), born: (cell(col.born) || created).slice(0, 19),
+        gone, zero: created.length > 20 && !/[^0]/.test(created.slice(20)), accessed: cell(col.accessed).slice(0, 19) };
+      if (gone && !includeDeleted) {
+        // A deleted file is not listed, but Investigate still looks at it.
+        const key = cell(col.entry) + "|" + cell(col.seq) + "|" + cell(col.pentry) + "|" + name;
+        if (A && !goneSeen.has(key)) { goneSeen.add(key); spot(-1, folder, name, toInt(cell(col.size)), cell(col.modified).slice(0, 19), more); }
+        return;
+      }
       if (seen(Number(cell(col.entry)), Number(cell(col.seq)), Number(cell(col.pentry)), name)) return;
-      addFile(folder, name, toInt(cell(col.size)), cell(col.modified).slice(0, 19), "");
+      addFile(folder, name, toInt(cell(col.size)), cell(col.modified).slice(0, 19), "", more);
     });
     return {
       line(text, eol) {
@@ -2460,6 +3073,7 @@ window.JEB_WORKER = function jebWorker() {
           dir: at("isdirectory"), size: at("filesize"), modified: at("lastmodified0x10"),
           entry: at("entrynumber"), seq: at("sequencenumber"), pentry: at("parententrynumber") };
         if (Object.values(col).some((i) => i < 0)) throw new ListingError("The MFTECmd CSV is missing some columns. Export it again without removing any.");
+        Object.assign(col, { created: at("created0x10"), born: at("created0x30"), changed: at("lastrecordchange0x10"), accessed: at("lastaccess0x10") });
       },
       end: () => parse.end(),
     };
@@ -2481,7 +3095,9 @@ window.JEB_WORKER = function jebWorker() {
         const at = (n) => (columns.has(n) ? columns.get(n) : -1);
         c = { full: pick(columns, R.columns.path), folder: pick(columns, R.columns.folder), name: pick(columns, R.columns.name),
           size: pick(columns, R.columns.size), date: pick(columns, R.columns.date), dir: pick(columns, R.columns.isDir),
-          attr: at("attributes"), status: at("status"), mode: at("mode"), deleted: pick(columns, R.columns.deleted || []) };
+          attr: at("attributes"), status: at("status"), mode: at("mode"), deleted: pick(columns, R.columns.deleted || []),
+          created: pick(columns, R.columns.created || []), born: pick(columns, R.columns.born || []),
+          changed: pick(columns, R.columns.changed || []), accessed: pick(columns, R.columns.accessed || []) };
         parse = csvParser(delimiter, (row) => {
           const cell = (i) => (i >= 0 && i < row.length ? row[i] : "");
           let folder, name;
@@ -2494,12 +3110,17 @@ window.JEB_WORKER = function jebWorker() {
             folder = cleanPath(cell(c.folder));
             name = cell(c.name);
           }
-          if (!name || (!includeDeleted && ["true", "1", "yes"].includes(cell(c.deleted).toLowerCase()))) return;
+          if (!name) return;
+          const gone = ["true", "1", "yes"].includes(cell(c.deleted).toLowerCase());
           if (["true", "1", "yes"].includes(cell(c.dir).toLowerCase()) || cell(c.attr).includes("Directory") || cell(c.mode).startsWith("d")) {
-            folderIndex(folder ? folder + "\\" + name : name);
-          } else {
-            addFile(folder, name, toInt(cell(c.size)), when(cell(c.date)), cell(c.status));
+            if (includeDeleted || !gone) folderIndex(folder ? folder + "\\" + name : name);
+            return;
           }
+          const more = { created: when(cell(c.created)), changed: when(cell(c.changed)), born: when(cell(c.born)), gone, zero: false,
+            accessed: when(cell(c.accessed)) };
+          // A deleted file is not listed, but Investigate still looks at it.
+          if (gone && !includeDeleted) { if (A) spot(-1, folder, name, toInt(cell(c.size)), when(cell(c.date)), more); }
+          else addFile(folder, name, toInt(cell(c.size)), when(cell(c.date)), cell(c.status), more);
         });
       },
       end: () => { if (parse) parse.end(); },
@@ -2712,6 +3333,12 @@ window.JEB_WORKER = function jebWorker() {
     const baseEntry = new Numbers(Float64Array, -1), baseSeq = new Numbers(Uint16Array);
     const recSize = new Numbers(Float64Array, -1);
     const recTime = new Numbers(Float64Array, Infinity); // Unix seconds
+    // For Investigate: created, record changed and last opened, and when each name was written. 0 is unknown.
+    const recCreated = new Numbers(Uint32Array), recChanged = new Numbers(Uint32Array), recAccessed = new Numbers(Uint32Array);
+    const linkBorn = new Numbers(Uint32Array);
+    const whole = (b, o) => { const s = seconds(b, o); return s > 0 && s < 4294967296 ? s : 0; };
+    // No fraction of a second: the 64-bit time divides by ten million.
+    const noFraction = (b, o) => { const low = u32(b, o), high = u32(b, o + 4); return (low || high) && ((high % 1e7) * 4967296 + low) % 1e7 === 0; };
     const linkRec = new Numbers(Int32Array), linkParent = new Numbers(Float64Array);
     const linkParentSeq = new Numbers(Uint16Array), linkSpace = new Numbers(Uint8Array);
     const linkName = new Strings();
@@ -2744,7 +3371,7 @@ window.JEB_WORKER = function jebWorker() {
       }
       const flags = u16(b, 22);
       const used = Math.min(u32(b, 24), recordSize);
-      recFlags.set(number, 1 | (flags & 1 ? 2 : 0) | (flags & 2 ? 4 : 0));
+      recFlags.set(number, 1 | (flags & 1 ? 2 : 0) | (flags & 2 ? 4 : 0)); // 8 is added for a created time with no fraction
       recSeq.set(number, u16(b, 16));
       const base = u32(b, 32) + u16(b, 36) * 4294967296;
       if (base || u16(b, 38)) { baseEntry.set(number, base); baseSeq.set(number, u16(b, 38)); }
@@ -2758,14 +3385,19 @@ window.JEB_WORKER = function jebWorker() {
         if (!nonResident) {
           const contentLen = u32(b, at + 16), c = at + u16(b, at + 20);
           if (c + contentLen > at + len) { damaged++; return; }
-          if (type === 0x10 && contentLen >= 16) recTime.set(number, seconds(b, c + 8));
-          else if (type === 0x30 && contentLen >= 66) {
+          if (type === 0x10 && contentLen >= 16) {
+            recTime.set(number, seconds(b, c + 8));
+            recCreated.set(number, whole(b, c));
+            if (noFraction(b, c)) recFlags.a[number] |= 8;
+            if (contentLen >= 32) { recChanged.set(number, whole(b, c + 16)); recAccessed.set(number, whole(b, c + 24)); }
+          } else if (type === 0x30 && contentLen >= 66) {
             const nameLen = b[c + 64];
             if (66 + nameLen * 2 > contentLen) { damaged++; return; }
             linkRec.push(number);
             linkParent.push(u32(b, c) + u16(b, c + 4) * 4294967296);
             linkParentSeq.push(u16(b, c + 6));
             linkSpace.push(b[c + 65]);
+            linkBorn.push(whole(b, c + 8));
             linkName.push(utf16.decode(b.subarray(c + 66, c + 66 + nameLen * 2)));
           } else if (type === 0x80 && !named) recSize.set(number, contentLen);
         } else if (type === 0x80 && !named && len >= 64) {
@@ -2859,7 +3491,8 @@ window.JEB_WORKER = function jebWorker() {
     const stamp = (s) => s === Infinity ? "" : new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
     for (let n = 0; n < records; n++) {
       if (first[n] < 0 || !(recFlags.get(n) & 1)) continue;
-      if (!(recFlags.get(n) & 2) && !includeDeleted) continue;
+      const gone = !(recFlags.get(n) & 2), listed = includeDeleted || !gone;
+      if (!listed && (!A || recFlags.get(n) & 4)) continue;
       let long = false;
       for (let i = first[n]; i >= 0; i = after[i]) if (linkSpace.a[i] !== 2) long = true;
       const isFolder = recFlags.get(n) & 4;
@@ -2873,7 +3506,11 @@ window.JEB_WORKER = function jebWorker() {
         const key = folder + "\\" + name;
         if (seen.has(key)) continue;
         seen.add(key);
-        addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "");
+        const more = { created: stampOf(recCreated.get(n)), changed: stampOf(recChanged.get(n)), born: stampOf(linkBorn.a[i]), gone,
+          zero: !!(recFlags.get(n) & 8), accessed: stampOf(recAccessed.get(n)) };
+        // A deleted file is not listed, but Investigate still looks at it.
+        if (listed) addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", more);
+        else spot(-1, folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), more);
       }
     }
     if (damaged) L.warnings.push(damaged.toLocaleString("en-GB") + " damaged records or attributes were skipped, so some files may be missing.");
@@ -2970,6 +3607,14 @@ window.JEB_WORKER = function jebWorker() {
     }
     const seqOf = new Int32Array(n);
     order.forEach((old, seq) => { seqOf[old] = seq; });
+    // A finding's folder, by its new number. A deleted file's folder may have been listed after it.
+    if (L.spots) {
+      for (const row of L.spots.values()) {
+        const f = row.f >= 0 ? row.f : L.byPath.get(row.folder);
+        row.seq = f === undefined ? -1 : seqOf[f];
+      }
+    }
+    L.hereOf = null;
 
     // As listings._drop_repeats: not for either kind of $MFT.
     const removed = new Uint8Array(files);
@@ -3002,7 +3647,7 @@ window.JEB_WORKER = function jebWorker() {
       own[at + 5] += L.size.a[f];
     }
 
-    Object.assign(L, { paths, info, parent, end, sorted, start: count, own, all: rollUp(own, parent), byPath: null, parents: null,
+    Object.assign(L, { format, paths, info, parent, end, sorted, start: count, own, all: rollUp(own, parent), byPath: null, parents: null,
       cache: null, cells: new Map(), ticks: new Map(), version: 0, on: new Uint8Array(n), has: new Uint8Array(n) });
     applyTicks();
     // As readers.PARTIAL.
@@ -3221,12 +3866,19 @@ window.JEB_WORKER = function jebWorker() {
 
   // Positions in L.sorted that pass the filters. Kept for paging.
   function matches(f) {
-    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc]);
+    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc, f.opened]);
     if (L.cache && L.cache.key === key) return L.cache.found;
     const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
     const q = f.q.toLowerCase();
     const inPath = q ? L.paths.map((p) => p.toLowerCase().includes(q)) : null;
     const found = new Int32Array(to - from), last = new Date().getUTCFullYear() + 1;
+    // Last opened between two days, as "2024-03-13..2024-03-14".
+    let openFrom = 0, openTo = 0;
+    if (f.opened) {
+      const [a, b = a] = f.opened.split("..");
+      if (!/^\d{4}-\d\d-\d\d$/.test(a) || !/^\d{4}-\d\d-\d\d$/.test(b)) throw new ListingError("Give the days as 2024-03-13..2024-03-14.");
+      openFrom = secondsOf(a); openTo = secondsOf(b) + 86400;
+    }
     let n = 0;
     for (let at = from; at < to; at++) {
       const i = L.sorted[at];
@@ -3236,6 +3888,7 @@ window.JEB_WORKER = function jebWorker() {
       if (f.category && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).category === f.category)) continue;
       if (f.form && (band(L.names.get(i), L.size.a[i]) || [""])[0] !== f.form) continue;
       if (f.year === "none" ? L.year.a[i] >= 1980 && L.year.a[i] <= last : f.year && L.year.a[i] !== Number(f.year)) continue;
+      if (f.opened && !(L.accessed.a[i] >= openFrom && L.accessed.a[i] < openTo)) continue;
       if (f.evidence === "name" && L.evidence.a[i] !== 1 && L.evidence.a[i] !== 3) continue;
       if (f.evidence === "folder" && L.evidence.a[i] !== 2) continue;
       if (f.filetype && (kindOf.get(splitExt(L.names.get(i))[1]) || "other") !== f.filetype) continue;
@@ -3261,7 +3914,8 @@ window.JEB_WORKER = function jebWorker() {
     const c = L.term ? { severity: L.severity.a[i], rule: L.rule.a[i], evidence: L.evidence.a[i], term: L.term.get(i), also: L.also.get(i) }
       : classify(L.info[seq], name, true);
     const info = c.rule ? ruleInfo(c.rule) : null;
-    return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i), status: R.statuses[L.status.a[i]],
+    return { folder_seq: seq, folder: L.paths[seq], name, size: L.size.a[i], modified: L.modified.get(i),
+      accessed: stampOf(L.accessed.a[i] || 0), status: R.statuses[L.status.a[i]],
       severity: c.severity, rule: info ? info.label : "", category: info ? info.category : "",
       contents: guess(name, L.size.a[i], info ? info.category : "", info ? info.label : ""),
       evidence: EVIDENCE[c.evidence], term: c.term, also: c.also };
@@ -3270,6 +3924,54 @@ window.JEB_WORKER = function jebWorker() {
   function files({ filters, offset, limit }) {
     const found = matches(filters);
     return { files: Array.from(found.subarray(offset, offset + limit), fileRow), has_more: offset + limit < found.length, total: found.length };
+  }
+
+  // ---------------------------------------------------------------- Investigate
+
+  // As artefacts.Spotter.findings and listings.findings.
+  function findings() {
+    if (!L.spots || !A) return { ready: false, why: "An offline copy holds the triage results only. Open the original listing to use Investigate." };
+    if (!L.found) {
+      const byRule = new Map();
+      for (const row of L.spots.values()) { if (!byRule.has(row.rule)) byRule.set(row.rule, []); byRule.get(row.rule).push(row); }
+      const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+      const found = [];
+      for (const i of [...byRule.keys()].sort((a, b) => a - b)) {
+        const rule = A.rules[i];
+        const rows = byRule.get(i).map((r) => [r, r.folder.toLowerCase(), r.name.toLowerCase()])
+          .sort((a, b) => order(b[0].at, a[0].at) || order(a[1], b[1]) || order(a[2], b[2]) || a[0].gone - b[0].gone).map((x) => x[0]);
+        const dated = rows.map((r) => r.at).filter((t) => t);
+        for (const r of rule.many ? rows.slice(0, 1) : rows.slice(0, R.artefacts.cap)) {
+          found.push({ id: found.length + 1, rule: rule.id, folder: r.folder, name: r.name, size: r.size, created: r.created, modified: r.modified,
+            changed: r.changed, born: r.born, accessed: r.accessed, gone: r.gone, flags: r.flags, when: r.at,
+            files: rule.many ? rows.length : 1, first: rule.many && dated.length ? dated.reduce((a, b) => (b < a ? b : a)) : "", folder_seq: r.seq });
+        }
+      }
+      // Files last changed on each day, and High and Medium files last opened on each day.
+      const days = new Map(), opened = new Map();
+      for (let at = 0; at < L.sorted.length; at++) {
+        const i = L.sorted[at], day = L.modified.get(i).slice(0, 10);
+        if (/^\d{4}-\d\d-\d\d$/.test(day)) days.set(day, (days.get(day) || 0) + 1);
+        if (L.severity.a[i] >= 2 && L.accessed.a[i]) {
+          const when = stampOf(L.accessed.a[i]).slice(0, 10);
+          opened.set(when, (opened.get(when) || 0) + 1);
+        }
+      }
+      const sorted = (map) => [...map].sort((a, b) => order(a[0], b[0]));
+      const shown = ["id", "question", "title", "shows", "cannot", "next", "weight", "clock", "many", "times", "system", "expect"];
+      L.found = { findings: found, days: sorted(days), opened: sorted(opened),
+        totals: Object.fromEntries([...L.spotTotals].sort((a, b) => a[0] - b[0]).map(([i, n]) => [A.rules[i].id, n])),
+        catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: R.artefacts.rules.map((r) => Object.fromEntries(shown.map((k) => [k, r[k]]))) } };
+    }
+    const names = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", chainsaw: "Chainsaw $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output", text: "Text list of paths" };
+    return { ready: true, format: names[L.format], utc: ["raw", "mft", "chainsaw"].includes(L.format), partial: L.format === "chainsaw",
+      examined: L.examined, gone: L.goneSeen, ...L.found, checked: Object.fromEntries(L.checked) };
+  }
+
+  // Kept for as long as the page is open.
+  function check({ rule, on }) {
+    if (on) L.checked.set(rule, new Date().toISOString().slice(0, 19) + "Z"); else L.checked.delete(rule);
+    return { checked: Object.fromEntries(L.checked) };
   }
 
   // The same guard as the Python export: Excel must not run a name as a formula.
@@ -3316,7 +4018,7 @@ window.JEB_WORKER = function jebWorker() {
     return new Blob(parts, { type: "text/csv;charset=utf-8" });
   }
 
-  const operations = { folders, map, cells, hot, files, csv, tick, pack };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check };
 
   self.onmessage = async ({ data }) => {
     try {

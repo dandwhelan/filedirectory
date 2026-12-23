@@ -51,8 +51,11 @@
     say(message);
   }
 
-  function load(file) {
+  // ``start`` is "investigate" for the demo of a break-in, which opens there.
+  let startAt = "";
+  function load(file, start = "") {
     stop("");
+    startAt = start;
     worker = startWorker();
     screen("working");
     scrollTo(0, 0);
@@ -132,6 +135,8 @@
     tick: (f, on) => tick(f.seq, on),
     tickAll: (on) => tick(0, on),
     index: () => ({ rows: [...RULES.patterns, ...RULES.detectors, ...RULES.folderDetectors], countries: RULES.regions, on: countries }),
+    findings: () => ask("findings", {}),
+    check: (o) => ask("check", o),
   };
 
   function browse(s) {
@@ -139,7 +144,7 @@
     $("announce").textContent = "Results ready. " + num(s.files) + " files, " + num(s.high) + " high sensitivity.";
     screen("browser");
     explorer = Explorer.open($("browser"), source, {
-      say,
+      say, start: startAt,
       left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "Trawl", el("small", { title: name }, name))],
       right: [
         el("button", { type: "button", onclick: () => stop("") }, icon("add"), "Open another"),
@@ -199,6 +204,7 @@
   });
   $("cancel").onclick = () => stop("");
   $("demo").onclick = () => load(window.JEB_SAMPLE.file());
+  $("demo-investigate").onclick = () => load(window.JEB_SAMPLE.file(), "investigate");
 
   $("brand").prepend(Visuals.folderArt([1, 1, 1, 0, 0]));
   $("drop-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));

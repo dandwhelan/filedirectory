@@ -244,6 +244,48 @@ def _migrate(conn: sqlite3.Connection) -> None:
 
     # 007 is the one-off country pack top-up in pii.seed_builtin_patterns.
 
+    # 008: Investigate. What the artefact rules found at import, a summary of
+    # that import, and the artefacts a reviewer has marked as checked. Checks
+    # are kept by listing name, like ticks, so they outlive a fresh import.
+    if not _applied(conn, 8):
+        # Last opened, for every file, so files opened in a chosen period can be found.
+        if not _column_exists(conn, "listing_files", "accessed"):
+            conn.execute("ALTER TABLE listing_files ADD COLUMN accessed TEXT NOT NULL DEFAULT ''")
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS listing_findings (
+                id INTEGER PRIMARY KEY,
+                listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+                rule TEXT NOT NULL,
+                folder TEXT NOT NULL,
+                name TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                created TEXT NOT NULL DEFAULT '',
+                modified TEXT NOT NULL DEFAULT '',
+                changed TEXT NOT NULL DEFAULT '',
+                born TEXT NOT NULL DEFAULT '',
+                accessed TEXT NOT NULL DEFAULT '',
+                gone INTEGER NOT NULL DEFAULT 0,
+                flags TEXT NOT NULL DEFAULT '',
+                at TEXT NOT NULL DEFAULT '',
+                files INTEGER NOT NULL DEFAULT 1,
+                first TEXT NOT NULL DEFAULT ''
+            );
+            CREATE INDEX IF NOT EXISTS idx_lfindings ON listing_findings(listing_id);
+            CREATE TABLE IF NOT EXISTS listing_forensics (
+                listing_id INTEGER PRIMARY KEY REFERENCES listings(id) ON DELETE CASCADE,
+                data TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS listing_checks (
+                listing_name TEXT NOT NULL,
+                rule TEXT NOT NULL,
+                checked_at TEXT NOT NULL,
+                PRIMARY KEY (listing_name, rule)
+            ) WITHOUT ROWID;
+            """
+        )
+        _mark_applied(conn, 8)
+
     conn.commit()
 
 
