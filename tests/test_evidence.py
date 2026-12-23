@@ -5,6 +5,7 @@ Only docs/worker.js reads these, so the tests run it in Node. The server does no
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import struct
 import subprocess
@@ -63,8 +64,11 @@ def recycled(version: int, path: str, when: str, size: int) -> bytes:
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class EvidenceTests(unittest.TestCase):
-    def run_worker(self, *args: str, fails: bool = False):
-        done = subprocess.run(["node", str(ROOT / "tests" / "worker_evidence.js"), str(ROOT), *args], capture_output=True, text=True, encoding="utf-8")
+    def run_worker(self, *args: str, fails: bool = False, readers: str = ""):
+        env = dict(os.environ)
+        if readers:
+            env["TRAWL_READERS_FROM"] = str(ROOT / "tests" / readers)
+        done = subprocess.run(["node", str(ROOT / "tests" / "worker_evidence.js"), str(ROOT), *args], capture_output=True, text=True, encoding="utf-8", env=env)
         if done.returncode == 3:
             self.skipTest("Node is older than 20")
         if fails:
@@ -85,7 +89,7 @@ class EvidenceTests(unittest.TestCase):
         evidence = got["evidence"]
         self.assertTrue(got["summary"]["evidence"])
         self.assertEqual(evidence["index"], "MFTECmd $MFT CSV")
-        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True})
+        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True, "registry": False, "logs": False, "srum": False, "links": False, "history": False})
         self.assertGreater(evidence["journal"]["kept"], 1000)
         self.assertLess(evidence["journal"]["kept"], evidence["journal"]["seen"])  # only the closing record of each change
         self.assertEqual(evidence["kinds"]["prefetch"]["read"], evidence["kinds"]["prefetch"]["files"])
@@ -194,7 +198,8 @@ class EvidenceTests(unittest.TestCase):
         evidence = got["evidence"]
         self.assertEqual(evidence["journal"], {"seen": 6, "kept": 4, "dropped": 0, "first": made_at, "last": gone_at, "paths": False})
         self.assertEqual(evidence["bin"], {"records": 2})
-        self.assertEqual({k: v["files"] for k, v in evidence["kinds"].items()}, {"index": 0, "journal": 1, "prefetch": 0, "bin": 3, "registry": 2, "srum": 1, "logs": 1, "links": 0, "other": 0})
+        self.assertEqual({k: v["files"] for k, v in evidence["kinds"].items()},
+                         {"index": 0, "journal": 1, "prefetch": 0, "bin": 3, "registry": 2, "srum": 1, "logs": 1, "links": 0, "tasks": 0, "history": 0, "other": 0})
         rows = [(row["t"], row["source"], row["what"], row["name"], row["other"], row["known"]) for row in got["events"]["rows"]]
         self.assertEqual(rows, [
             (made_at, "journal", "Created", "rclone.exe", "", False),
@@ -211,6 +216,114 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual({(f["folder"], f["name"], f["binned"]) for f in binned}, {("Users\\Public", "rclone.exe", "$IAB12CD.exe")})
         # The hives, SRUM and logs are named in the collection's own file list, where Investigate's rules find them.
         self.assertIn("SRUDB.dat", {f["name"] for f in got["findings"]})
+
+    def test_what_the_other_records_say(self):
+        # Stand-in readers: each file is the reader's result. This tests what the worker makes of one.
+        day = int(datetime(2026, 3, 13, tzinfo=timezone.utc).timestamp())
+        hive = {"what": "SYSTEM registry hive", "records": 40, "notes": ["Made up."], "accounts": [{"sid": "S-1-5-21-1-2-3-1001", "name": "s.sample"}],
+                "machine": [{"label": "Computer name", "value": "FS01", "from": "SYSTEM, ControlSet001"}],
+                "events": [{"t": day + 60, "kind": "usb", "what": "USB drive plugged in", "detail": "SanDisk Ultra, serial 4C53", "from": "SYSTEM, USBSTOR"},
+                           {"t": day + 90, "kind": "autostart", "what": "Set to start at sign-in", "path": '"C:\\Users\\Public\\upd.exe" /silent', "who": "s.sample", "detail": "Run key", "from": "NTUSER.DAT, Run"},
+                           {"t": day + 95, "kind": "autostart", "what": "Set to start at sign-in", "path": "C:\\Program Files\\Vendor\\agent.exe", "detail": "Run key", "from": "SOFTWARE, Run"}],
+                "programs": [{"path": "\\Device\\HarddiskVolume3\\ProgramData\\mimikatz.exe", "by": "bam", "who": "S-1-5-21-1-2-3-1001", "last": day + 300, "from": "SYSTEM, bam"},
+                             {"path": "C:\\Users\\Public\\rubeus.exe", "by": "userassist", "who": "s.sample", "last": day + 400, "count": 3, "from": "NTUSER.DAT, UserAssist"}]}
+        log = {"what": "Security event log", "records": 900, "from": day - 86400, "to": day + 9000,
+               "events": [{"t": day + 1000 + i, "kind": "logon-failed", "what": "Sign-in failed", "who": "administrator", "detail": "over the network, from 203.0.113.7", "from": "Security.evtx, event 4625"} for i in range(25)]
+               + [{"t": day + 2000, "kind": "logon", "what": "Signed in by Remote Desktop", "who": "administrator", "detail": "from 203.0.113.7", "from": "Security.evtx, event 4624"},
+                  {"t": day + 2100, "kind": "logon", "what": "Signed in by Remote Desktop", "who": "s.sample", "detail": "from 10.0.0.12", "from": "Security.evtx, event 4624"},
+                  {"t": day + 2200, "kind": "logon", "what": "Signed in over the network", "who": "s.sample", "detail": "from 10.0.0.12", "from": "Security.evtx, event 4624"},
+                  {"t": day + 8000, "kind": "log-cleared", "what": "Security log cleared", "who": "administrator", "from": "Security.evtx, event 1102"}]}
+        srum = {"what": "SRUM database", "records": 50,
+                "events": [{"t": day + 3600 * h, "kind": "network-use", "what": "Sent 3 GB", "path": "\\Device\\HarddiskVolume3\\Users\\Public\\rclone.exe", "who": "S-1-5-21-1-2-3-1001", "sent": 3 * 1024 ** 3, "received": 1000, "from": "SRUDB.dat"} for h in (20, 21)]
+                + [{"t": day + 3600, "kind": "network-use", "what": "Sent 2 MB", "path": "C:\\Program Files\\Browser\\browser.exe", "sent": 2 * 1024 ** 2, "from": "SRUDB.dat"}]}
+        typed = {"what": "PowerShell history", "records": 3, "lists": [{"title": "PowerShell commands typed", "from": "ConsoleHost_history.txt",
+                 "rows": [{"text": "rclone copy D:\\Finance remote:x", "note": "A known copying tool"}, "dir", "whoami"]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "files"
+            before = self.run_worker("story:full", str(out))
+            args = ["files"] + [f"{p}={p.relative_to(out).as_posix()}" for p in sorted(out.rglob("*")) if p.is_file()]
+            for i, (path, result) in enumerate({"C/Windows/System32/config/SYSTEM": hive, "C/Windows/System32/winevt/Logs/Security.evtx": log,
+                                               "C/Windows/System32/winevt/Logs/Other.evtx": log, "C/Windows/System32/config/SECURITY": hive,
+                                               "C/Windows/System32/sru/SRUDB.dat": srum, "C/Users/s.sample/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt": typed}.items()):
+                (Path(tmp) / f"r{i}.json").write_text(json.dumps(result), encoding="utf-8")
+                args.append(f"{Path(tmp) / f'r{i}.json'}={path}")
+            got = self.run_worker(*args, readers="evidence_stub.js")
+        self.assertEqual(self.run_worker("story:rdp")["rules"], before["rules"])  # a collection with none of these has no new rules
+        evidence, by_rule = got["evidence"], {}
+        for f in got["findings"]:
+            by_rule.setdefault(f["rule"], []).append(f)
+        # Only the logs Trawl looks in are read, and the SECURITY hive never is.
+        self.assertEqual({k: (v["files"], v["read"]) for k, v in evidence["kinds"].items() if k in ("registry", "logs", "srum", "history")},
+                         {"registry": (1, 1), "logs": (2, 1), "srum": (1, 1), "history": (1, 1)})
+        self.assertEqual([f["what"] for f in evidence["more"]["files"]], ["SYSTEM registry hive", "Security event log", "SRUM database", "PowerShell history"])
+        self.assertEqual(evidence["more"]["machine"], [{"label": "Computer name", "value": "FS01", "from": "SYSTEM, ControlSet001"}])
+        self.assertEqual(evidence["more"]["lists"][0]["who"], "s.sample")
+        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True, "registry": True, "logs": True, "srum": True, "links": False, "history": True})
+
+        # What happened, as findings: the same thing many times is one finding.
+        self.assertEqual([(f["event"]["who"], f["event"]["n"]) for f in by_rule["ev-rdp-outside"]], [("administrator", 1)])
+        self.assertEqual([f["event"]["who"] for f in by_rule["ev-rdp-in"]], ["s.sample"])
+        failed = by_rule["ev-logon-failed"]
+        self.assertEqual((len(failed), failed[0]["event"]["n"], failed[0]["first"], failed[0]["when"]), (1, 25, "2026-03-13 00:16:40", "2026-03-13 00:17:04"))
+        self.assertEqual(len(by_rule["ev-log-cleared"]), 1)
+        self.assertEqual([f["event"]["detail"] for f in by_rule["ev-usb"]], ["SanDisk Ultra, serial 4C53"])
+        # Starting by itself from Program Files is ordinary; from a shared folder it is a finding.
+        self.assertEqual([(f["folder"], f["name"]) for f in by_rule["ev-autostart"]], [("Users\\Public", "upd.exe")])
+        # 6 GB through one program over two hours is one finding, and the account's number is given its name.
+        sent = by_rule["ev-sent-most"]
+        self.assertEqual([(f["folder"], f["name"], f["event"]["sent"], f["event"]["n"], f["event"]["who"]) for f in sent], [("Users\\Public", "rclone.exe", 6 * 1024 ** 3, 2, "s.sample")])
+        self.assertNotIn("ev-sent", by_rule)
+        self.assertEqual([f["event"]["what"] for f in by_rule["ev-typed"]], ["1 of 3 commands are marked"])
+        self.assertEqual(got["totals"]["ev-logon-failed"], 1)
+
+        # A file the list has gains what the records say of it; one it has lost is a finding of its own.
+        tool = [f for f in by_rule["tool-attack"] if f["name"] == "mimikatz.exe" and f["said"]]
+        self.assertEqual([(f["folder"], f["source"]) for f in tool], [("ProgramData", "")])
+        self.assertEqual([(x["by"], x["who"], x["t"]) for x in tool[0]["said"]], [("BAM", "s.sample", "2026-03-13 00:05:00")])
+        gone = [f for f in by_rule["tool-attack"] if f["name"] == "rubeus.exe"]
+        self.assertEqual([(f["folder"], f["source"], f["when"]) for f in gone], [("Users\\Public", "record", "2026-03-13 00:06:40")])
+        self.assertIn("3 times", gone[0]["said"][0]["detail"])
+        self.assertFalse(any(f["name"] == "rubeus.exe" for f in before["findings"]))
+
+        # The time line has them in order, with a program's last run as an event.
+        rows = [r for r in got["events"]["rows"] if r["source"] in ("registry", "logs", "srum")]
+        self.assertEqual([r["t"] for r in rows], sorted(r["t"] for r in rows))
+        self.assertEqual(len(rows), 3 + 2 + 29 + 3)
+        self.assertEqual([(r["what"], r["name"], r["who"]) for r in rows if r["what"] == "Ran"], [("Ran", "mimikatz.exe", "s.sample")])
+        line = next(x for x in got["timeline"] if "Security log cleared" in x)
+        self.assertTrue(line.startswith("2026-03-13T02:13:20Z,Security log cleared,"))
+        self.assertIn("An event log was cleared,Look at first", line)
+        self.assertEqual(len(got["list"]), len(got["findings"]) + 1)
+
+    def test_the_case_report(self):
+        got = self.run_worker("story:full")
+        page = got["report"]
+        self.assertTrue(page.startswith("<!doctype html>"))
+        self.assertIn("A &lt;made-up&gt; case", page)  # every name is escaped
+        self.assertNotIn("<made-up>", page)
+        self.assertNotIn("<script", page.lower())
+        self.assertIn("default-src 'none'", page)
+        for words in ("What was read", "Change journal", "Prefetch", "In the order it happened", "Cannot show", "Not found"):
+            self.assertIn(words, page)
+        # Every kind of finding is in it, under its question.
+        self.assertEqual(page.count('<div class="rule">'), len({f["rule"] for f in got["findings"]}))
+        self.assertIn("rclone.exe", page)
+
+    def test_the_collector_scripts_layout(self):
+        # Collect-Trawl.ps1 has no $MFT: its file list is Live\files.csv, among other tables.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "files.csv").write_text("Path,Size,Created,Modified,Accessed\r\n"
+                                           "C:\\Users\\Public\\rclone.exe,58000000,2026-03-13T22:38:10Z,2026-03-13T22:38:10Z,2026-03-14T01:58:22Z\r\n"
+                                           "C:\\Users\\j.example\\Documents\\payroll 2026.xlsx,52000,2026-01-05T09:00:00Z,2026-02-01T09:00:00Z,2026-02-01T09:00:00Z\r\n", encoding="utf-8")
+            (out / "processes.csv").write_text("Name,ProcessId,Path\r\nexplorer.exe,4,C:\\Windows\\explorer.exe\r\n", encoding="utf-8")
+            (out / "collection.json").write_text('{"tool": "Collect-Trawl.ps1"}', encoding="utf-8")
+            got = self.run_worker("files", f"{out / 'files.csv'}=Live/files.csv", f"{out / 'processes.csv'}=Live/processes.csv",
+                                  f"{out / 'collection.json'}=collection.json", f"{DATA / 'RCLONE.EXE-1A2B3C4D.pf'}=C/Windows/Prefetch/RCLONE.EXE-1A2B3C4D.pf")
+        self.assertEqual(got["summary"]["files"], 2)
+        self.assertEqual(got["evidence"]["kinds"]["prefetch"]["read"], 1)
+        mine = [f for f in got["findings"] if f["name"] == "rclone.exe" and f.get("ran")]
+        self.assertTrue(mine, got["findings"])
 
     def test_a_journal_from_another_drive_is_not_read(self):
         # Record numbers belong to one drive, so D:'s journal must not be given C:'s folders.

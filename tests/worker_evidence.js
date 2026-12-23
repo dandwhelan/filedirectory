@@ -8,6 +8,13 @@ if (typeof File === "undefined") process.exit(3); // needs Node 20 or later
 global.window = {};
 global.self = global;
 for (const name of ["patterns.js", "worker.js", "sample.js"]) require(path.join(root, "docs", name));
+// The readers in docs/evidence, handed to the worker as text, the way the page does it. TRAWL_READERS_FROM
+// names a file of stand-ins to use in their place.
+const evidence = path.join(root, "docs", "evidence");
+if (process.env.TRAWL_READERS_FROM) require(path.resolve(process.env.TRAWL_READERS_FROM));
+else for (const f of fs.readdirSync(evidence).sort()) if (f.endsWith(".js") && !f.endsWith(".make.js") && f !== "learn.js") require(path.join(evidence, f));
+global.TRAWL_READ = {};
+for (const [kind, reader] of Object.entries(window.TRAWL_READERS || {})) global.TRAWL_READ[kind] = new Function("return (" + reader.toString() + ")()")();
 const R = window.JEB_RULES, on = new Set(R.defaultRegions), keep = (x) => !x.region || on.has(x.region);
 const rules = { ...R, patterns: R.patterns.filter(keep), detectors: R.detectors.filter(keep), folderDetectors: R.folderDetectors.filter(keep) };
 let id = 0;
@@ -23,8 +30,9 @@ global.postMessage = async (data) => {
     const all = await ask("events", { from: 0, to: 4102444800, limit: 100000 });
     const csv = async (kind) => (await (await ask("csv", { kind, filters: {} })).text()).replace(/^\ufeff/, "").split("\r\n").filter(Boolean);
     process.stdout.write(JSON.stringify({ summary: data.summary, evidence, has: got.evidence, changes: got.changes,
-      findings: got.findings.map((f) => ({ rule: f.rule, folder: f.folder, name: f.name, when: f.when, gone: f.gone, source: f.source, log: f.log, ran: f.ran, binned: f.binned })),
-      events: all, timeline: await csv("timeline"), list: await csv("findings") }));
+      findings: got.findings.map((f) => ({ rule: f.rule, folder: f.folder, name: f.name, when: f.when, first: f.first, gone: f.gone, source: f.source, log: f.log, ran: f.ran, binned: f.binned, said: f.said, event: f.event })),
+      totals: got.totals, rules: got.catalogue.rules.map((r) => r.id),
+      events: all, timeline: await csv("timeline"), list: await csv("findings"), report: await (await ask("report", { name: "A <made-up> case" })).text() }));
     process.exit(0);
   } catch (e) { stop(String(e && e.stack || e)); }
 };
@@ -33,7 +41,7 @@ window.JEB_WORKER();
   let files;
   if (what.startsWith("story:")) {
     files = window.JEB_SAMPLE.collection(what.slice(6));
-    if (rest[0]) for (const { file, path: as } of files) { const to = path.join(rest[0], as); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, Buffer.from(await file.arrayBuffer())); }
+    if (rest[0]) for (const { file, path: as } of files) { const to = path.join(rest[0], as.replace(/[:*?"<>|]/g, "")); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, Buffer.from(await file.arrayBuffer())); }
   } else files = rest.map((pair) => { const cut = pair.indexOf("="); return { file: new File([fs.readFileSync(pair.slice(0, cut))], path.basename(pair.slice(0, cut))), path: pair.slice(cut + 1) }; });
   global.onmessage({ data: { type: "load", files, rules, includeDeleted: false } });
 })();

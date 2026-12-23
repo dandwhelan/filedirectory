@@ -268,6 +268,28 @@ Frontend (`frontend/src/`):
   finding as `log`, or as a finding of its own with `source: "journal"` (or
   `"bin"`). A rule with `min_size` or `check` never becomes a journal finding,
   because the journal has no sizes.
+- The "?" beside a kind of record is `explain(id)` in `web/explorer.js`, and its
+  words are `web/learn.js` (`TRAWL_LEARN`: `name`, `what`, `why`, `cannot`,
+  `where`, `look` for each id), handed over as `source.learn`. One per kind of
+  record, never one per row, and nothing a person needs is only in the card.
+  `RULE_LEARN` says which card a file rule gets and `SRC_LEARN` which a source
+  gets; an event rule names its own (`learn`). "Check this yourself" under a
+  finding is `yourself()`, made from the same words.
+- Other kinds of evidence are read by a reader in `docs/evidence/<kind>.js`
+  (`docs/evidence/README.md` has the contract). `docs/app.js` puts each
+  reader's text into the worker ahead of `JEB_WORKER`, as `TRAWL_READ`; with no
+  reader for a kind, its files are listed and not read. In the worker
+  `READER_OF` says which reader a kind uses, `take` stores a result in
+  `E.more`, `orderMore` turns account numbers into names and puts the events in
+  order, and `eventFindings` makes findings from them with `EV_RULES` (a rule
+  has `pick(e)`, which gives the key events are grouped by). A path a record
+  names is run through the file rules in `settle()`: onto the file's finding as
+  `said`, or as a finding of its own with `source: "record"`. The SECURITY hive
+  is never read. `tests/evidence_stub.js` has stand-in readers for testing what
+  the worker does with a result.
+- The case report is `report` in `docs/worker.js`: one HTML page, every name
+  escaped, with a policy that lets nothing run. The worker goes into the
+  offline page, so it must not hold `</style` as text.
 - The page shows evidence only where the source has `evidence` and `events`
   (the website). `findings` adds `source`, `log`, `ran` and `binned` to a
   finding, and `investigate` in `web/explorer.js` turns each Prefetch run into a

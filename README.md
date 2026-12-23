@@ -282,9 +282,19 @@ What they say lands on the Investigate time line:
   everything in view in the order it happened, not just the findings: each
   file created, renamed or deleted, each program run. It can be filtered by
   name and by where it came from.
-- **Download** has two more files: the time line as a CSV in the columns
-  Timesketch reads (`datetime`, `timestamp_desc`, `message`), and the findings
-  with the checklist.
+- **Download** has three more files: the time line as a CSV in the columns
+  Timesketch reads (`datetime`, `timestamp_desc`, `message`), the findings
+  with the checklist, and a **case report**: one HTML page to keep or print,
+  with what was read, the stronger findings in the order they happened, and
+  every finding under its question with what it shows, what it cannot show and
+  what to do next.
+
+A small **?** sits beside the name of each kind of record: Prefetch, the change
+journal, the Recycle Bin, event logs and the rest. It opens a short card: what
+the record is, why it matters, what it cannot tell you, where it lives and how
+to look at it yourself. Under a finding, **Check this yourself** names the file
+to open and the tool to open it with, so nobody has to take Trawl's word for
+it. Both are in the local server's Investigate page too.
 
 The file list is the collection's `$MFT`. Without one, Triage lists only the
 files that were collected, and the journal has names but not the folders they

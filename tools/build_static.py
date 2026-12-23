@@ -203,7 +203,7 @@ def offline_js(page: str) -> str:
 
 
 # The file browser is written once, in web/, and copied to where it is served.
-SHARED = ("visuals.js", "explorer.js", "explorer.css")
+SHARED = ("visuals.js", "explorer.js", "explorer.css", "learn.js")
 LOCAL = ("review.html", "review.js")
 
 

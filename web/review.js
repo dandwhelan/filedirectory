@@ -65,6 +65,7 @@ function sourceFor(names, copied) {
     index: async () => ({ ...await call("/api/label-index"), note: "These are the search terms as they are set now. After a change, use Re-apply search terms in the More menu to update this listing." }),
     review: (o) => post("review", o),
     findings: () => call(`/api/listing/${listing.id}/findings`),
+    learn: window.TRAWL_LEARN || {},
     check: (o) => post("check", o),
     // The confidence bar: with a number it is moved there. It is kept for as long as the listing is open.
     bar: async (level) => {
