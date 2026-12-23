@@ -198,6 +198,7 @@ i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .takeaway li small { margin-left:8px; color:var(--soft); font-size:12.5px; } .takeaway li span { display:block; font-size:13.5px; line-height:1.45; color:var(--soft); margin-top:2px; }
 .takeaway button { padding:6px 12px; border-radius:9px; border:1px solid var(--line); background:var(--panel); font-size:14px; font-weight:600; } .takeaway button.main-button { border-color:transparent; }
 .ev-side section.plain { background:transparent; }
+@container list (max-width:1020px) { .report-layout { grid-template-columns:minmax(0,1fr); } .report-layout .ev-side { position:static; order:-1; } }
 @container list (max-width:700px) { .report-sheet { padding:20px 18px 28px; } }
 .inv-hit { fill:transparent; } .inv[data-view="time"] .inv-hit, .inv[data-view="time"] .inv-bars { cursor:crosshair; }
 .inv-brush { fill:color-mix(in srgb, var(--accent) 14%, transparent); stroke:var(--accent); stroke-width:1.5; pointer-events:none; } .inv:not([data-view="time"]) .inv-brush { display:none; }

@@ -1051,15 +1051,29 @@ window.Explorer = (() => {
           ask("How much did it send?", sent || got ? `SRUM: ${size(sent)} sent, ${size(got)} received.` : "",
             has.srum ? "SRUM has no record of it using the network." : "SRUM counts the bytes each program sent, hour by hour.", has.srum ? "" : "Add SRUDB.dat");
         }
+        // What another finding of this case already answers: the settings file of a copying tool, a remote tool's own log.
+        const other = (rule, test = () => true) => data.findings.find((x) => x.event && rule.test(x.rule) && test(x));
+        if (/rclone/i.test(name)) {
+          const set = other(/^ev-transfer-setup$/);
+          ask("Where was it set up to send to?", set ? `rclone.conf: ${set.event.detail.replace(/\.$/, "")}${set.event.who ? ", in the profile of " + set.event.who : ""}.` : "",
+            has.tools ? "No rclone.conf was read. Look in each profile for .config\\rclone and AppData\\Roaming\\rclone, and for a --config path in a command line." : "rclone.conf names the service and the account it copied to.", "Add rclone.conf");
+        }
+        const whole = (f.folder || "") + "\\" + name;
+        if (/anydesk|teamviewer/i.test(whole)) {
+          const tool = /anydesk/i.test(whole) ? "AnyDesk" : "TeamViewer", came = other(/^ev-remote-(?:in|files)$/, (x) => x.event.what.includes(tool));
+          ask("Who connected with it, and when?", came ? `its own log: ${came.event.what.toLowerCase().replace(tool.toLowerCase(), tool)}, ${clock(came.when)}${came.event.n > 1 ? ", the last of " + num(came.event.n) : ""}.` : "",
+            has.tools ? `No ${tool} log with a session was read.` : `${tool} keeps its own log of every session, with the other end's ID or address.`, `Add the ${tool} logs`);
+        }
         if (fetched) {
+          const stem = (/^[a-z]{4,}/i.exec(name) || [""])[0].toLowerCase(), alike = stem ? other(/^ev-download/, (x) => x.name && x.name.toLowerCase().startsWith(stem)) : null;
           const down = said.find((x) => x.kind === "download");
-          ask("Where did it come from?", down ? `${down.by}: ${down.detail}.` : "",
+          ask("Where did it come from?", down ? `${down.by}: ${down.detail}.` : alike ? `browser history: ${alike.name} was downloaded ${clock(alike.when)}. ${alike.event.detail}.` : "",
             has.browser ? "The browser history that was read has no download of this name. It may have arrived another way." : "A browser's history keeps each download with the address it came from.", has.browser ? "" : "Add the browser history");
         }
         ask("When did it arrive, and was it deleted?", f.log ? `the change journal: ${f.log.made ? "created " + clock(f.log.made) : "its name is there"}${f.log.gone ? ", deleted " + clock(f.log.gone) : ""}.` : "",
           has.journal ? "The journal that was read does not go back far enough to have this name." : "The change journal has the minute a name was created, renamed and deleted.", has.journal ? "" : "Add the change journal");
         return el("ul", { className: "asks" }, ...asks.map((a) => el("li", { className: a.answer ? "done" : "open" }, el("b", {}, a.q), el("span", {}, a.answer ? "Answered from " + a.answer : a.open),
-          a.get && !a.answer ? el("button", { type: "button", className: "link", onclick: () => go({ place: "evidence", folder: at().folder }) }, a.get) : "")));
+          a.get && !a.answer && a.get !== "-" ? el("button", { type: "button", className: "link", onclick: () => go({ place: "evidence", folder: at().folder }) }, a.get) : "")));
       }
       // What a record says besides its times.
       function extrasOf(f) {
@@ -1243,7 +1257,7 @@ window.Explorer = (() => {
         el("aside", { className: "ev-side" },
           now,
           add ? el("section", {}, el("h3", {}, "Add more"),
-            el("p", {}, `Drop in whatever is marked "Not here" and it is read with what is open now. Loose files work: the change journal is a file called $J${readable.has("registry") ? ", Prefetch files end in .pf, and the registry hives are SYSTEM, SOFTWARE and NTUSER.DAT" : " and Prefetch files end in .pf"}.`), add) : "",
+            el("p", {}, `${absent.length || waiting.length ? 'Drop in whatever is marked "Not here" and it is read with what is open now.' : "Every kind Trawl reads is here. More of the same can still be added, such as another profile's files."} Loose files work: the change journal is a file called $J${readable.has("registry") ? ", Prefetch files end in .pf, and the registry hives are SYSTEM, SOFTWARE and NTUSER.DAT" : " and Prefetch files end in .pf"}.`), add) : "",
           el("section", {}, el("h3", {}, "No collection yet?"),
             el("p", {}, "Run the Trawl collector on the machine as an administrator. It copies these records into one zip and changes nothing else on purpose. Read its page first: it says what it leaves behind."),
             el("a", { className: "ev-link", href: COLLECTOR, target: "_blank", rel: "noopener noreferrer" }, "Get the collector"),
