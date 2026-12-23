@@ -103,6 +103,7 @@ i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .investigating .panes { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); } .investigating .main { grid-area:1/1; }
 .inv-layout { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:24px; align-items:start; margin:6px 0 18px; }
 @container list (max-width:980px) { .inv-layout { grid-template-columns:minmax(0,1fr); } .explorer .inv-list { position:static; max-height:none; } }
+.inv-crumbs { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; margin:0 0 2px; font-size:15px; } .inv-crumbs span { color:var(--soft); } .inv-crumbs b { font-weight:650; } .inv-crumbs button { font-size:inherit; }
 .inv-range { display:flex; flex-wrap:wrap; gap:2px 12px; align-items:baseline; margin:0 0 8px; min-height:22px; }
 .inv-stage { border:1px solid var(--line); border-radius:12px; overflow:hidden; background:var(--panel); }
 .inv { display:block; width:100%; touch-action:pan-y; user-select:none; -webkit-user-select:none; }

@@ -1557,13 +1557,14 @@ window.JEB_WORKER = function jebWorker() {
   // Keeps what one reader said of one file.
   function take(s, got, where) {
     const X = E.more, text = (v, most) => String(v === undefined || v === null ? "" : v).slice(0, most);
-    X.files.push({ kind: s.kind, path: s.path, name: s.name, what: text(got.what || s.name, 120), records: got.records || 0, from: got.from || 0, to: got.to || 0,
+    const at = ((where.folder || "") + "\\" + (where.name || s.name)).toLowerCase();
+    X.files.push({ at, kind: s.kind, path: s.path, name: s.name, what: text(got.what || s.name, 120), records: got.records || 0, from: got.from || 0, to: got.to || 0,
       notes: (got.notes || []).slice(0, 8).map((n) => text(n, 400)), counts: (got.counts || []).slice(0, 40), events: (got.events || []).length });
     for (const a of got.accounts || []) if (a && a.sid && (a.name || a.folder)) X.accounts.set(String(a.sid).toUpperCase(), text(a.name || a.folder, 80));
     if (got.zone && Number.isFinite(got.zone.bias) && Math.abs(got.zone.bias) <= 900) X.zone = { bias: Math.round(got.zone.bias), name: text(got.zone.name, 80) };
     for (const f of got.machine || []) {
       if (X.machine.length >= 300 || !f || X.machine.some((m) => m.label === f.label && m.value === f.value)) continue;
-      X.machine.push({ label: text(f.label, 80), value: text(f.value, 300), from: text(f.from, 200) });
+      X.machine.push({ at, i: X.machine.length, label: text(f.label, 80), value: text(f.value, 300), from: text(f.from, 200) });
     }
     for (const l of got.lists || []) {
       if (X.lists.length >= 400 || !l || !(l.rows || []).length) continue;
@@ -1586,7 +1587,7 @@ window.JEB_WORKER = function jebWorker() {
   }
 
   // What a record of a program is called, and whether its last time is a time the program ran.
-  const BY = { userassist: ["UserAssist", "Started by this account"], bam: ["BAM", "Ran"], shimcache: ["ShimCache", ""], amcache: ["Amcache", ""], srum: ["SRUM", ""],
+  const BY = { userassist: ["UserAssist", "Started by this account"], bam: ["BAM", "Ran"], shimcache: ["ShimCache", ""], amcache: ["Amcache", ""], srum: ["SRUM", "Counted using the network or the disk"],
     muicache: ["MuiCache", ""], task: ["Scheduled task", ""] };
   const byName = (g) => (BY[g.by] ? BY[g.by][0] : g.by || SAID_BY[g.src]);
 
@@ -1594,13 +1595,15 @@ window.JEB_WORKER = function jebWorker() {
   // events go in time order.
   function orderMore() {
     const X = E.more;
-    const named = (who) => (/^S-1-/i.test(who) ? X.accounts.get(who.toUpperCase()) || who : who);
+    const KNOWN = { "S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE" };
+    const named = (who) => (/^S-1-/i.test(who) ? X.accounts.get(who.toUpperCase()) || KNOWN[who.toUpperCase()] || who : who);
+    const ended = (words) => (words ? words.replace(/[.\s]*$/, ". ") : "");
     for (const e of X.events) {
       e.who = named(e.who);
       // A time the machine wrote as its own clock showed it. With the registry's time zone it becomes UTC.
       if (!e.local) continue;
-      if (X.zone) { e.t += X.zone.bias * 60; e.detail = (e.detail ? e.detail + " " : "") + "Written in the machine's local time and turned into UTC with the time zone in its registry."; }
-      else e.detail = (e.detail ? e.detail + " " : "") + "This is the machine's local time, not UTC: its time zone is not in this collection, so it can be hours out against the other records.";
+      if (X.zone) { e.t += X.zone.bias * 60; e.detail = ended(e.detail) + "Written in the machine's local time and turned into UTC with the time zone in its registry."; }
+      else e.detail = ended(e.detail) + "This is the machine's local time, not UTC: its time zone is not in this collection, so it can be hours out against the other records.";
       e.detail = e.detail.slice(0, 600);
       e.local = false;
     }
@@ -1612,7 +1615,14 @@ window.JEB_WORKER = function jebWorker() {
       if (g.by === "amcache" && g.first) X.events.push({ t: g.first, src: g.src, kind: "seen", what: "Recorded by Windows as a program", who: "", folder: g.folder, name: g.name, detail: "Amcache. The time is when the entry was written, usually soon after the program first ran or was installed.",
         from: g.from, command: "", sent: 0, received: 0, again: true });
     }
-    X.events.sort((a, b) => a.t - b.t);
+    const side = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    // The same order whichever order the files came in: by kind, then by where each file was on the machine.
+    const HIVES = ["system", "software", "sam", "amcache.hve", "ntuser.dat", "usrclass.dat"], hive = (m) => { const i = HIVES.indexOf(m.at.slice(m.at.lastIndexOf("\\") + 1)); return i < 0 ? HIVES.length : i; };
+    X.files.sort((a, b) => READ_ORDER.indexOf(a.kind) - READ_ORDER.indexOf(b.kind) || hive(a) - hive(b) || side(a.at, b.at));
+    X.machine.sort((a, b) => hive(a) - hive(b) || side(a.at, b.at) || a.i - b.i);
+    for (const x of [...X.files, ...X.machine]) { delete x.at; delete x.i; }
+    X.events.sort((a, b) => a.t - b.t || side(a.kind, b.kind) || side(a.what, b.what) || side(a.name, b.name) || side(a.who, b.who) || side(a.detail, b.detail) || side(a.src, b.src));
+    X.programs.sort((a, b) => a.last - b.last || side(a.by, b.by) || side(a.name, b.name) || side(a.folder, b.folder) || side(a.who, b.who));
     if (X.events.length > MOST_EVENTS) { X.dropped = X.events.length - MOST_EVENTS; X.events = X.events.slice(X.dropped); }
     X.lists.sort((a, b) => b.t - a.t);
   }
@@ -1646,6 +1656,8 @@ window.JEB_WORKER = function jebWorker() {
   const SHARE_SITES = /(?:^|\.)(?:mega\.nz|mega\.io|transfer\.sh|gofile\.io|file\.io|anonfiles\.com|wetransfer\.com|we\.tl|pastebin\.com|paste\.ee|temp\.sh|catbox\.moe|pixeldrain\.com|sendspace\.com|mediafire\.com|dropmefiles\.com|filebin\.net|ngrok\.io|ngrok-free\.app|trycloudflare\.com)$/i;
   const rdpIn = (e) => e.kind === "rdp-in" || (e.kind === "logon" && /remote desktop/i.test(e.what + " " + e.detail));
   const GB = 1024 ** 3;
+  const sizeText = (v) => { const units = ["bytes", "KB", "MB", "GB", "TB"]; let i = 0, x = v || 0; while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; } return (i ? x.toFixed(1) : String(x)) + " " + units[i]; };
+  const signedIn = (e) => !/disconnect|signed out|logged off|ended|over\b/i.test(e.what), LOOPBACK = /^(?:127\.|::1$)/, BUILT_IN = /^(?:Guest|DefaultAccount|WDAGUtilityAccount)$/i;
   const EV_RULES = [
     { id: "ev-log-cleared", question: "traces", weight: 3, needs: "logs", learn: "log-cleared", title: "An event log was cleared",
       shows: "Someone emptied an event log. Windows writes one last record of it: which log, when, and the account that did it.",
@@ -1656,17 +1668,22 @@ window.JEB_WORKER = function jebWorker() {
       shows: "An account signed in to this machine by Remote Desktop, and the other end was a public internet address.",
       cannot: "Who was at the other end. Behind a VPN or a gateway the address is that device, not the person.",
       next: "Look the address up. Check the same account and address for failed sign-ins before it, and for what ran in the session after it.",
-      pick: (e) => rdpIn(e) && outside(e) && (e.who + " from " + addressOf(e.detail)) },
+      pick: (e) => rdpIn(e) && outside(e) && (e.who + " from " + addressOf(e.detail)), lead: signedIn },
+    { id: "ev-rdp-tunnel", question: "remote", weight: 3, needs: "logs", learn: "rdp-in", title: "Remote Desktop sign-in from the machine itself",
+      shows: "A Remote Desktop session came from this machine's own loopback address. That is what a tunnel looks like: ngrok, plink, chisel or a similar tool brings the connection in and hands it on.",
+      cannot: "Where the person really was. The tunnel hides the address. A few management tools do this on purpose.",
+      next: "Find the tunnelling program: look at what ran just before, at services and tasks, and at what SRUM says was using the network at that time.",
+      pick: (e) => rdpIn(e) && LOOPBACK.test(addressOf(e.detail)) && (e.who + " from " + addressOf(e.detail)), lead: signedIn },
     { id: "ev-rdp-in", question: "remote", weight: 2, needs: "logs", learn: "rdp-in", title: "Signed in by Remote Desktop",
       shows: "An account signed in to this machine by Remote Desktop from an address inside the network, or one the log does not give.",
       cannot: "That the person was who the account says. An intruder already inside moves between machines this way.",
       next: "Ask whether this account is expected to use Remote Desktop here, and from that machine. Then look at the machine it came from.",
-      pick: (e) => rdpIn(e) && !outside(e) && (e.who + " from " + (addressOf(e.detail) || "an address not given")) },
+      pick: (e) => rdpIn(e) && !outside(e) && !LOOPBACK.test(addressOf(e.detail)) && (e.who + " from " + (addressOf(e.detail) || "an address not given")), lead: signedIn },
     { id: "ev-logon-failed", question: "remote", weight: 2, needs: "logs", learn: "logon", title: "Many failed sign-ins",
       shows: "Twenty or more sign-ins failed from the same place. That is what guessing passwords looks like.",
       cannot: "Whether any guess worked. A service with an old password fails over and over too.",
       next: "Look for a sign-in that worked from the same address, or for the same account, soon after the failures stop.",
-      pick: (e) => e.kind === "logon-failed" && ("from " + (addressOf(e.detail) || "this machine or an address not given")), keep: (g) => g.n >= 20 },
+      pick: (e) => e.kind === "logon-failed" && ("from " + (addressOf(e.detail) || "this machine or an address not given")), keep: (g) => g.n >= 20, names: true },
     { id: "ev-account", question: "persist", weight: 3, needs: "logs registry", learn: "accounts", title: "An account was created or changed",
       shows: "An account was made, switched on, had its password reset or was put in a group. Intruders make accounts so they can come back.",
       cannot: "Why. Help desks do the same things every day.",
@@ -1676,7 +1693,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "The machine's own list of accounts has this one, with when it was made, when its password was last set and when it last signed in.",
       cannot: "Who made it. Administrator, Guest and a few others are made when Windows is installed. Accounts of a domain are not in this list.",
       next: "Compare the day each account was made with the day Windows was installed. One made on a day of the break-in comes first.",
-      pick: (e) => e.kind === "account" && e.src === "registry" && e.who },
+      pick: (e) => e.kind === "account" && e.src === "registry" && e.who, keep: (g) => g.n > 1 || !BUILT_IN.test(g.e.who) },
     { id: "ev-service", question: "persist", weight: 2, needs: "logs", learn: "service-installed", title: "A service was installed",
       shows: "A new service was registered. A service starts by itself and usually runs as SYSTEM, so remote tools and intruders both use them.",
       cannot: "That it is harmful. Software updates install services too.",
@@ -1691,7 +1708,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A task is set to run something by itself: a script host such as PowerShell, or a program kept where programs do not normally live.",
       cannot: "That it is harmful. Updaters for some ordinary software look the same.",
       next: "Open the task's file in Windows\\System32\\Tasks and read the whole command. Check who made it and when.",
-      pick: (e) => e.kind === "task" && odd(e) && (e.folder + "\\" + e.name + " " + e.command.slice(0, 80)) },
+      pick: (e) => e.kind === "task" && odd(e) && (e.folder + "\\" + e.name + " " + (/\s/.test(e.command.trim()) ? e.command.slice(0, 80) : "")).toLowerCase() },
     { id: "ev-autostart", question: "persist", weight: 2, needs: "registry", learn: "autostart", title: "Starts by itself, from an unusual folder or through a script",
       shows: "The registry tells Windows to start this at sign-in or start-up, and it is a script host or lives where programs do not normally live.",
       cannot: "When it was added. The time is the registry key's, which every entry in that key shares.",
@@ -1736,12 +1753,12 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Windows counted 5 GB or more leaving this machine through one program.",
       cannot: "Where it went or what it was. Backups, sync tools and video calls send a lot too.",
       next: "Read the hours it happened in. If the program is a copying tool, look for its settings file: rclone.conf names where the data went.",
-      pick: (e) => e.kind === "network-use" && e.name && (e.folder + "\\" + e.name).toLowerCase(), keep: (g) => g.sent >= 5 * GB },
+      pick: (e) => e.kind === "network-use" && e.name && (e.folder + "\\" + e.name).toLowerCase(), keep: (g) => g.sent >= 5 * GB, total: true },
     { id: "ev-sent", question: "left", weight: 2, needs: "srum", learn: "srum", title: "A program sent a lot of data",
       shows: "Windows counted between 500 MB and 5 GB leaving this machine through one program.",
       cannot: "Where it went or what it was. Browsers and sync tools reach this in ordinary use.",
       next: "Ask whether this program should be sending that much. Compare the hours with the other findings.",
-      pick: (e) => e.kind === "network-use" && e.name && (e.folder + "\\" + e.name).toLowerCase(), keep: (g) => g.sent >= 0.5 * GB && g.sent < 5 * GB },
+      pick: (e) => e.kind === "network-use" && e.name && (e.folder + "\\" + e.name).toLowerCase(), keep: (g) => g.sent >= 0.5 * GB && g.sent < 5 * GB, total: true },
     { id: "ev-installed", question: "remote", weight: 2, needs: "registry", learn: "registry", title: "A remote access, copying or scanning program was installed",
       shows: "The list of installed programs has one that gives remote control, copies files away or scans a network.",
       cannot: "Who installed it or whether it was used. Many are ordinary tools for IT staff.",
@@ -1841,18 +1858,23 @@ window.JEB_WORKER = function jebWorker() {
         const key = r.pick(e);
         if (!key) continue;
         let g = groups.get(key);
-        if (!g) groups.set(key, g = { n: 0, first: e.t, last: e.t, sent: 0, received: 0, e });
+        if (!g) groups.set(key, g = { n: 0, first: e.t, last: e.t, sent: 0, received: 0, e, head: null, who: new Set() });
         g.n++; g.sent += e.sent; g.received += e.received;
         if (e.t >= g.last) { g.last = e.t; g.e = e; }
+        // The event a finding is named after: the newest one the rule leads with, such as the sign-in and not the sign-out.
+        if (r.lead && r.lead(e)) g.head = e;
+        if (r.names && e.who && g.who.size < 200) g.who.add(e.who);
       }
       const kept = [...groups.values()].filter((g) => !r.keep || r.keep(g)).sort((a, b) => b.last - a.last);
       if (!kept.length) continue;
       totals[r.id] = kept.length;
       for (const g of kept.slice(0, R.artefacts.cap)) {
-        const e = g.e;
+        const e = g.head || g.e, names = [...g.who].sort();
+        const what = r.total ? `Sent ${sizeText(g.sent)}, received ${sizeText(g.received)}, over ${g.n.toLocaleString("en-GB")} ${g.n === 1 ? "hour" : "hours"}` : e.what;
+        const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
         found.push({ id: startId + found.length, rule: r.id, folder: e.folder, name: e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
-          when: stampOf(g.last), files: 1, first: g.n > 1 ? stampOf(g.first) : "", source: "event",
-          event: { by: SAID_BY[e.src], src: e.src, what: e.what, who: e.who, detail: e.detail, from: e.from, command: e.command.slice(0, 1200), n: g.n, sent: g.sent, received: g.received } });
+          when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 ? stampOf(g.first) : "", source: "event",
+          event: { by: SAID_BY[e.src], src: e.src, what, who, detail: e.detail, from: e.from, command: e.command.slice(0, 1200), n: g.n, sent: g.sent, received: g.received } });
       }
     }
     if (have.has("history")) {

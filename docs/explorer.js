@@ -791,6 +791,7 @@ window.Explorer = (() => {
     }
     // A time as it is written, with seconds, or the listing's own words where it is not a date we can read.
     const clock = (text) => { const ms = V.timeOf(text); return ms === null ? text : V.sayTime(ms) + (text.length >= 19 ? text.slice(16, 19) : ""); };
+    const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const press = (box, keys, key) => [...box.children].forEach((b, i) => { b.ariaPressed = String(keys[i] === key); });
 
     async function investigate(mine) {
@@ -834,10 +835,11 @@ window.Explorer = (() => {
       near.replaceChildren(el("div", { className: "near-top" }, nearTitle, explain("timeline"), ...(kinds.length > 1 ? [chips, filter] : [])), nearRows);
       const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", logs: "Event log", srum: "SRUM", links: "Shortcut or task", browser: "Browser", tools: "Tool log" };
       const openedButton = el("button", { type: "button", className: "link", hidden: true }, "List the files last opened in this period");
+      const crumbs = el("nav", { className: "inv-crumbs", ariaLabel: "Where on the time line" });
       main.replaceChildren(top,
         el("p", {}, `${plural(data.findings.length, "finding")} from ${plural(groups.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC." : "Times are as the listing gives them."}${also.length ? ` Also read: ${also.join(", ").replace(/, ([^,]*)$/, " and $1")}${data.utc ? "" : ", whose times are UTC"}.` : ""}`, explain("timestamps")),
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "",
-        el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, el("p", { className: "inv-range small" }, range, openedButton), stageBox, near, finding), list), about);
+        el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, crumbs, el("p", { className: "inv-range small" }, range, openedButton), stageBox, near, finding), list), about);
 
       const chart = V.investigate(stageBox, {
         questions, cells, days: data.days, opened: data.opened, changes: data.changes || [],
@@ -849,6 +851,16 @@ window.Explorer = (() => {
         brushed: (zoom) => { inv.zoom = zoom; },
         range(from, to, all, shown, closest) {
           press(zooms, ["all", "week", "day"], all ? "all" : inv.zoom);
+          const length = to - from, at = (unit) => length > unit * 0.5 && length <= unit * 1.5;
+          press(levels, LEVEL_KEYS, at(30 * 864e5) ? "month" : at(864e5) ? "day" : at(36e5) ? "hour" : length <= 9e4 ? "minute" : "");
+          // Where this is: all dates, then the month, the day and the hours, each a way back out.
+          const a = new Date(from), b = new Date(to - 1), y = a.getUTCFullYear(), m = a.getUTCMonth(), oneMonth = !all && y === b.getUTCFullYear() && m === b.getUTCMonth(), oneDay = oneMonth && a.getUTCDate() === b.getUTCDate();
+          const hop = (stretch) => () => { inv.zoom = "custom"; chart.zoom(stretch); }, clockOf = (ms) => new Date(ms).toISOString().slice(11, length < 6e5 ? 19 : 16);
+          const trail = [["All dates", all ? null : () => { inv.zoom = "all"; chart.zoom("all"); }]];
+          if (oneMonth) trail.push([`${MONTH_NAMES[m]} ${y}`, hop([Date.UTC(y, m, 1), Date.UTC(y, m + 1, 1)])]);
+          if (oneDay) trail.push([`${DAY_NAMES[a.getUTCDay()]} ${a.getUTCDate()} ${MONTH_NAMES[m].slice(0, 3)}`, hop([Date.UTC(y, m, a.getUTCDate()), Date.UTC(y, m, a.getUTCDate() + 1)])]);
+          if (oneDay && length < 864e5 * 0.98) trail.push([`${clockOf(from)} to ${clockOf(to)}`, null]);
+          crumbs.replaceChildren(...trail.flatMap(([text, run], i) => [i ? el("span", { ariaHidden: "true" }, "\u203a") : "", i === trail.length - 1 || !run ? el("b", {}, text) : el("button", { type: "button", className: "link", onclick: run }, text)]));
           wider.disabled = all;
           closer.disabled = closest;
           const seconds = (ms) => (to - from < 6e5 ? ":" + String(new Date(ms).getUTCSeconds()).padStart(2, "0") : "");
@@ -873,11 +885,18 @@ window.Explorer = (() => {
       const wider = el("button", { type: "button", ariaLabel: "Zoom out", title: "Zoom out", onclick: () => chart.wider() }, "\u2212");
       const closer = el("button", { type: "button", ariaLabel: "Zoom in", title: "Zoom in", onclick: () => chart.closer() }, "+");
       const steps = el("div", { className: "choice inv-zoom", role: "group", ariaLabel: "Zoom the time line" }, wider, closer);
+      // How close to look, around the finding that is open when it is in view.
+      const LEVEL_KEYS = ["month", "day", "hour", "minute"], LEVEL_LENGTH = { month: 30 * 864e5, day: 864e5, hour: 36e5, minute: 6e4 };
+      const levels = V.choice("How close to look", [["month", "Month"], ["day", "Day"], ["hour", "Hour"], ["minute", "Minute"]], "", (k) => {
+        const open = items[inv.picked], mid = open && open.t !== null && inView && open.t >= inView[0] && open.t <= inView[1] ? open.t : undefined;
+        inv.zoom = "custom";
+        chart.span(LEVEL_LENGTH[k], mid);
+      });
       const counts = [["days", "Files changed"], ...(data.changes?.length ? [["changes", "Journal changes"]] : []), ...(data.opened.length ? [["opened", "Sensitive files opened"]] : [])];
       if (!counts.some(([k]) => k === inv.series)) inv.series = "days";
       const under = V.choice("What to count underneath", counts, inv.series, (k) => { inv.series = k; chart.series(k); });
-      const tools = () => { zooms.hidden = steps.hidden = under.hidden = inv.view !== "time"; if (counts.length < 2) under.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = near.hidden = true; } };
-      options.append(...(chart.hasDates ? [V.choice("How to arrange the findings", [["time", "By time"], ["question", "By question"]], inv.view, (k) => { inv.view = k; tools(); chart.show(k); })] : []), zooms, steps, under);
+      const tools = () => { zooms.hidden = steps.hidden = levels.hidden = under.hidden = crumbs.hidden = inv.view !== "time"; if (counts.length < 2) under.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = near.hidden = true; } };
+      options.append(...(chart.hasDates ? [V.choice("How to arrange the findings", [["time", "By time"], ["question", "By question"]], inv.view, (k) => { inv.view = k; tools(); chart.show(k); })] : []), zooms, steps, levels, under);
       tools();
       chart.series(inv.series);
       if (inv.zoom !== "all") chart.zoom(inv.zoom, false);
@@ -914,7 +933,7 @@ window.Explorer = (() => {
         const tag = seenIn(f);
         const step = (by) => el("button", { type: "button", disabled: !items[it.index + by], onclick: () => choose(it.index + by) }, by < 0 ? "Previous" : "Next");
         const mark = el("button", { type: "button", className: "main-button", ariaPressed: String(done), onclick: () => setCheck(r, !done) }, done ? icon("tick") : "", done ? "Checked" : "Mark as checked");
-        const steps = storyOf(f, r), stamped = steps.map((x) => (x.t ? V.timeOf(x.t) : null)).filter((ms) => ms !== null);
+        const all = wholeOf(f), steps = storyOf(all, r), stamped = steps.map((x) => (x.t ? V.timeOf(x.t) : null)).filter((ms) => ms !== null);
         // Zoom the time line to the stretch this finding's records cover, with a little room either side.
         const onLine = stamped.length && chart.hasDates && inv.view === "time" ? el("button", { type: "button", className: "link", onclick: () => {
           const from = Math.min(...stamped), to = Math.max(...stamped), pad = Math.max(30 * 60e3, (to - from) * 0.1);
@@ -940,28 +959,39 @@ window.Explorer = (() => {
           el("div", { className: "finding-body" },
             el("div", { className: "finding-main" },
               el("p", { className: "finding-shows" }, r.shows),
-              tilesOf(f, steps),
+              tilesOf(all, steps),
               steps.length ? el("h4", {}, "What happened, in order") : "",
               steps.length ? storyList(steps, it) : "",
-              ...extrasOf(f),
+              ...extrasOf(all),
               f.flags.includes("b") ? el("p", { className: "small" }, "The created time is earlier than the time the name was written to this folder. That happens when a file is copied or unpacked into place, and when times are changed on purpose.") : "",
               f.accessed ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date.") : ""),
             el("aside", { className: "finding-side" },
-              el("section", { className: "next" }, el("h4", {}, "What to do next"), el("p", {}, r.next), asksOf(f)),
+              el("section", { className: "next" }, el("h4", {}, "What to do next"), el("p", {}, r.next), asksOf(all)),
               el("section", { className: "cannot" }, el("h4", {}, "What this cannot show"), el("p", {}, r.cannot)),
               yourself(f, r))),
           el("div", { className: "finding-buttons" }, mark, onLine, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
       }
 
       // One finding, joined up: every record of it as one story in time order, whichever file it was read from.
+      // The same file can be found more than once: in the file list, in the Recycle Bin, by a second rule. Its
+      // story is all of them together, whichever one is open.
+      function wholeOf(f) {
+        if (f.event || !f.name) return f;
+        const path = (x) => (x.folder + "\\" + x.name).toLowerCase(), mine = path(f), twins = data.findings.filter((x) => x !== f && !x.event && x.name && path(x) === mine);
+        if (!twins.length) return f;
+        const both = [f, ...twins], sign = (x) => [x.t, x.by, x.what, x.who, x.detail].join("|"), seen = new Set(), said = [];
+        for (const x of both) for (const row of x.said || []) if (!seen.has(sign(row))) { seen.add(sign(row)); said.push(row); }
+        const first = (k) => (both.find((x) => x[k]) || {})[k], binned = both.find((x) => x.source === "bin");
+        return { ...f, said, log: first("log"), ran: first("ran"), listed: both.find((x) => !x.source), binnedAt: binned ? binned.when : "", saidMore: Math.max(...both.map((x) => x.saidMore || 0)) };
+      }
       function storyOf(f, r) {
         const steps = [], add = (t, text, src, by, small, row) => { if (t || row) steps.push({ t: t || "", text, src, by, small: small || "", row }); };
-        const listed = !f.event && !["record", "journal", "bin"].includes(f.source), times = r.times || ["Created", "Last changed"];
-        if (listed) {
-          add(f.created, times[0], "mft", "File list");
-          if (f.born && f.born !== f.created) add(f.born, "Name written to this folder", "mft", "File list");
-          if (f.modified !== f.created) add(f.modified, times[1], "mft", "File list");
-          if (f.accessed && f.accessed !== f.modified && f.accessed !== f.created) add(f.accessed, "Last opened", "mft", "File list");
+        const own = f.listed || (!f.event && !["record", "journal", "bin"].includes(f.source) ? f : null), times = r.times || ["Created", "Last changed"];
+        if (own) {
+          add(own.created, times[0], "mft", "File list");
+          if (own.born && own.born !== own.created) add(own.born, "Name written to this folder", "mft", "File list");
+          if (own.modified !== own.created) add(own.modified, times[1], "mft", "File list");
+          if (own.accessed && own.accessed !== own.modified && own.accessed !== own.created) add(own.accessed, "Last opened", "mft", "File list");
         }
         if (f.log) for (const [t, what, other] of f.log.events) add(t, what + (other ? (what === "Renamed" ? " from " : " to ") + other : ""), "journal", "Change journal");
         if (f.ran && f.ran.runs.length) {
@@ -971,7 +1001,7 @@ window.Explorer = (() => {
           if (last > 1) add(runs[1], `Ran ${last - 1 === 1 ? "once more" : num(last - 1) + " more times"} from here to the last run`, "prefetch", "Prefetch");
           add(runs[last], last ? `Ran for the last time. ${num(n)} times in all` : n > 1 ? `Ran. ${num(n)} times in all, and this is the only time kept` : "Ran once", "prefetch", "Prefetch");
         }
-        if (f.source === "bin") add(f.when, "Sent to the Recycle Bin", "bin", "Recycle Bin");
+        if (f.source === "bin" || f.binnedAt) add(f.binnedAt || f.when, "Sent to the Recycle Bin", "bin", "Recycle Bin");
         for (const x of f.said || []) add(x.t, x.what + (x.who ? " \u00b7 " + x.who : ""), x.src, x.by, x.detail, x);
         return steps.map((x, i) => [x, i]).sort(([a, i], [b, j]) => (a.t && b.t ? (a.t < b.t ? -1 : a.t > b.t ? 1 : i - j) : a.t ? -1 : b.t ? 1 : i - j)).map(([x]) => x);
       }
