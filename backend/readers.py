@@ -3,8 +3,8 @@
 Every reader yields ``Entry`` tuples. The format is worked out from the
 content, not the file extension, because clients rename things.
 
-Supported: MFTECmd $MFT CSV, any CSV with a path column, the app's JSON
-export, ``dir /s`` output, and plain text with one path per line. Any of them
+Supported: MFTECmd $MFT CSV, Chainsaw's CSV of flagged $MFT records, any CSV
+with a path column, the app's JSON export, ``dir /s`` output, and plain text with one path per line. Any of them
 may be zipped or gzipped.
 """
 from __future__ import annotations
@@ -38,20 +38,27 @@ class Entry(NamedTuple):
 
 FORMATS = {
     "mft": "MFTECmd $MFT CSV",
+    "chainsaw": "Chainsaw $MFT CSV",
     "csv": "CSV file list",
     "json": "JSON export",
     "dir": "dir /s output",
     "text": "Text list of paths",
 }
 
-_PATH_COLUMNS = ("fullname", "fullpath", "path", "filepath", "networkpath")
+# Chainsaw writes two paths: "path" is the $MFT it read, "FileNamePath" the file.
+_PATH_COLUMNS = ("fullname", "fullpath", "filenamepath", "path", "filepath", "networkpath")
 _FOLDER_COLUMNS = ("directory", "directoryname", "folder", "folderpath", "parentpath")
 _NAME_COLUMNS = ("name", "filename")
 _SIZE_COLUMNS = ("length", "size", "filesize", "sizebytes", "bytes")
 _DATE_COLUMNS = ("lastwritetime", "lastwritetimeutc", "modified", "lastmodified",
-                 "lastmodified0x10", "datemodified", "modifiedutc")
+                 "lastmodified0x10", "datemodified", "modifiedutc", "standardinfolastmodified0x10")
 _MFT_COLUMNS = ("SequenceNumber", "ParentEntryNumber", "FileSize", "IsDirectory", "IsAds", "LastModified0x10")
-_ISDIR_COLUMNS = ("psiscontainer", "isdirectory", "isdir")
+_ISDIR_COLUMNS = ("psiscontainer", "isdirectory", "isdir", "isadirectory")
+_DELETED_COLUMNS = ("isdeleted",)
+# Only the records its rules flagged, so not every file on the drive.
+_CHAINSAW_COLUMNS = ("filenamepath", "detections")
+PARTIAL = "This lists only the records Chainsaw flagged, not every file on the drive."
+_ISO_DATE = re.compile(r"^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)")
 
 _DIR_HEADER = re.compile(r"^\s*(?:Directory of|Verzeichnis von|R\u00e9pertoire de)\s+(.+?)\s*$")
 _DIR_ROW = re.compile(
@@ -69,6 +76,12 @@ def clean_path(path: str) -> str:
 def _split(path: str) -> tuple[str, str]:
     folder, _, name = clean_path(path).rpartition("\\")
     return folder, name
+
+
+def _when(value: str) -> str:
+    """A date as written, or an ISO date and time without its T, fraction and zone."""
+    iso = _ISO_DATE.match(value.strip())
+    return f"{iso[1]} {iso[2]}" if iso else value[:22].strip()
 
 
 def _int(value: str) -> int:
@@ -179,6 +192,8 @@ def detect(path: Path) -> str:
         if missing:
             raise ListingError(f"This looks like an MFTECmd CSV but has no {', '.join(missing)} column.")
         return "mft"
+    if all(c in columns for c in _CHAINSAW_COLUMNS):
+        return "chainsaw"
     if len(columns) > 1 or lines[0].strip().strip('"').lower() in _PATH_COLUMNS:
         if _pick(columns, _PATH_COLUMNS) is not None or (
             _pick(columns, _FOLDER_COLUMNS) is not None and _pick(columns, _NAME_COLUMNS) is not None
@@ -224,7 +239,7 @@ def _read_mft(path: Path, include_deleted: bool) -> Iterator[Entry]:
             yield Entry(folder, name, int(r["FileSize"] or 0), r["LastModified0x10"][:19], "")
 
 
-def _read_csv(path: Path) -> Iterator[Entry]:
+def _read_csv(path: Path, include_deleted: bool = False) -> Iterator[Entry]:
     with open_text(path) as f:
         header = f.readline()
         while header and (not header.strip() or header.startswith("#TYPE")):
@@ -234,7 +249,7 @@ def _read_csv(path: Path) -> Iterator[Entry]:
         folder_col, name_col = _pick(cols, _FOLDER_COLUMNS), _pick(cols, _NAME_COLUMNS)
         size_col, date_col = _pick(cols, _SIZE_COLUMNS), _pick(cols, _DATE_COLUMNS)
         dir_col, attr_col, status_col = _pick(cols, _ISDIR_COLUMNS), cols.get("attributes"), cols.get("status")
-        mode_col = cols.get("mode")
+        mode_col, deleted_col = cols.get("mode"), _pick(cols, _DELETED_COLUMNS)
 
         def cell(row: list[str], i: int | None) -> str:
             return row[i] if i is not None and i < len(row) else ""
@@ -244,14 +259,14 @@ def _read_csv(path: Path) -> Iterator[Entry]:
                 folder, name = _split(cell(row, full))
             else:
                 folder, name = clean_path(cell(row, folder_col)), cell(row, name_col)
-            if not name:
+            if not name or (not include_deleted and cell(row, deleted_col).lower() in ("true", "1", "yes")):
                 continue
             is_dir = cell(row, dir_col).lower() in ("true", "1", "yes")
             is_dir = is_dir or "Directory" in cell(row, attr_col) or cell(row, mode_col).startswith("d")
             if is_dir:
                 yield Entry(f"{folder}\\{name}" if folder else name, "", 0, "", "")
             else:
-                yield Entry(folder, name, _int(cell(row, size_col)), cell(row, date_col)[:22].strip(), cell(row, status_col))
+                yield Entry(folder, name, _int(cell(row, size_col)), _when(cell(row, date_col)), cell(row, status_col))
 
 
 def _read_json(path: Path) -> Iterator[Entry]:
@@ -330,4 +345,6 @@ def read_listing(path: Path, *, include_deleted: bool = False) -> tuple[str, Ite
     kind = detect(path)
     if kind == "mft":
         return kind, _read_mft(path, include_deleted)
-    return kind, {"csv": _read_csv, "json": _read_json, "dir": _read_dir, "text": _read_text}[kind](path)
+    if kind in ("csv", "chainsaw"):
+        return kind, _read_csv(path, include_deleted)
+    return kind, {"json": _read_json, "dir": _read_dir, "text": _read_text}[kind](path)

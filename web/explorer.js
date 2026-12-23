@@ -524,7 +524,7 @@ window.Explorer = (() => {
       const place = el("tbody"), where = here.folder.path ? here.folder.name : "all files", total = el("span", { role: "status" });
       // A group's files are counted with its likelihood. The cells do not carry the group.
       const known = f.q || f.evidence || f.filetype || f.direct ? null
-        : f.form ? (f.category && f.severity === "" && !f.rule && !f.year ? (forms.find((c) => c[0] === f.form && c[2] === f.category) || [0, 0, 0, 0, 0])[4] : null)
+        : f.form ? (f.category && !f.rule && !f.year ? sum(forms.filter((c) => c[0] === f.form && c[2] === f.category && (f.severity === "" || c[6] === f.severity)).map((c) => c[4])) : null)
         : f.category ? (f.severity === "" && !f.rule && !f.year ? (likely.find((c) => c[0] === f.category) || [0, 0, 0])[2] : null)
         : sum(cells.filter((c) => (f.severity === "" || c[1] === f.severity) && (!f.rule || c[2] === f.rule) && (!f.year || (f.year === "none" ? V.noDate(c[0]) : c[0] === f.year))).map((c) => c[3]));
       const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
@@ -828,15 +828,24 @@ window.Explorer = (() => {
           return el("li", {}, row);
         })), el("p", { className: "small" }, "An estimate from names. Each file counts once, under its main type. More files and more rules raise it. Click a row to see its files."));
         if (!forms.length) return;
-        // [form, its name, category, the two in words, files, bytes, highest severity]: a guess from type and size.
-        const shown = forms.slice(0, 6), mostFiles = Math.max(...shown.map((c) => c[4]));
-        types.append(el("h3", {}, "What is likely inside"), el("ul", { className: "top-types inside" }, ...shown.map(([form, , category, words, files, bytes, severity]) => {
-          const fill = el("i", { className: "fill " + V.colour(severity) });
-          fill.style.width = Math.max(1, files / mostFiles * 100) + "%";
-          const row = el("button", { type: "button", onclick: () => pick({ form, category }) }, el("span", {}, words), el("b", {}, num(files)), el("span", { className: "track" }, fill));
-          V.tip(row, words, plural(files, "file") + ", " + size(bytes), "Click to see " + (files === 1 ? "it" : "them"));
-          return el("li", {}, row);
-        })), el("p", { className: "small" }, "A guess from the type and size of each file whose name matched. No file has been opened." + (forms.length > shown.length ? " The first " + shown.length + " groups are shown, most sensitive first." : "") + " Click a row to see its files."));
+        // [form, its name, category, the two in words, files, bytes, severity]: a guess from type and size.
+        // One row for each level, so a row is never coloured for files it does not hold.
+        const mostFiles = Math.max(...forms.map((c) => c[4])), inside = el("ul", { className: "top-types inside" });
+        const rest = el("button", { type: "button", className: "link", onclick: () => { list(forms.length); inside.children[6]?.querySelector("button").focus(); } });
+        const list = (upTo) => {
+          inside.replaceChildren(...forms.slice(0, upTo).map(([form, , category, words, files, bytes, severity]) => {
+            const fill = el("i", { className: "fill " + V.colour(severity) });
+            fill.style.width = Math.max(1, files / mostFiles * 100) + "%";
+            const row = el("button", { type: "button", onclick: () => pick({ form, category, severity }) }, el("span", {}, words), el("b", {}, num(files)), el("span", { className: "track" }, fill));
+            V.tip(row, words, NAMES[severity] + " sensitivity", plural(files, "file") + ", " + size(bytes), "Click to see " + (files === 1 ? "it" : "them"));
+            return el("li", {}, row);
+          }));
+          rest.hidden = forms.length <= upTo;
+          rest.textContent = "Show " + plural(forms.length - upTo, "more row") + " (" + plural(sum(forms.slice(upTo).map((c) => c[4])), "file") + ")";
+        };
+        list(6);
+        types.append(el("h3", {}, "What is likely inside"), inside, rest,
+          el("p", { className: "small" }, "A guess from the type and size of each file whose name matched. No file has been opened. Most sensitive first. Click a row to see its files."));
       })();
     }
     // An offline copy shows the decision that was made. It cannot be changed there.

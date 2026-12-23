@@ -124,6 +124,7 @@ def rules() -> dict:
             "path": readers._PATH_COLUMNS, "folder": readers._FOLDER_COLUMNS,
             "name": readers._NAME_COLUMNS, "size": readers._SIZE_COLUMNS,
             "date": readers._DATE_COLUMNS, "isDir": readers._ISDIR_COLUMNS,
+            "deleted": readers._DELETED_COLUMNS, "chainsaw": readers._CHAINSAW_COLUMNS,
             "mft": readers._MFT_COLUMNS,
         },
         "severities": {str(k): v for k, v in listings.SEVERITIES.items()},

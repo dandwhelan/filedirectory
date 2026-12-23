@@ -5,12 +5,15 @@ const $ = (id) => document.getElementById(id);
 const { el, icon, num, size } = Visuals;
 let maxUpload = 0, listings = [], listing = null, explorer = null, status = "", ticks = {};
 
-let sayTimer = 0;
-function say(text) {
+let sayTimer = 0, held = false;
+// What an import has to say is held, because the file browser clears this line at its first step.
+function say(text, hold) {
+  if (!text && held) return;
   clearTimeout(sayTimer);
+  held = !!(text && hold);
   $("message").textContent = text || "";
   $("message").hidden = !text;
-  if (text) sayTimer = setTimeout(say, 12000);
+  if (text) sayTimer = setTimeout(() => { held = false; say(""); }, hold ? 30000 : 12000);
 }
 async function call(url, options) {
   const r = await fetch(url, options);
@@ -140,6 +143,7 @@ $("import-form").onsubmit = async (e) => {
     await load(r.id);
     $("import-form").reset();
     $("import-message").textContent = "";
+    say((r.warnings || []).join(" "), true);
   } catch (err) { $("import-message").textContent = err.message; }
   finally { $("do-import").disabled = false; }
 };

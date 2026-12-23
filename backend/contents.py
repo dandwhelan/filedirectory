@@ -110,6 +110,17 @@ SUBJECTS: dict[str, str] = {
     "Named people": "a named person\u2019s details", "Vehicle records": "vehicle details",
 }
 
+# A few rules are about something other than their group's words. An ordinary
+# invoice is in "Financial accounts", but it is not bank or card details.
+# Keyed by the rule's label, so a rule renamed in Settings falls back to its group.
+RULE_SUBJECTS: dict[str, str] = {
+    "Invoice / billing records": "invoices", "Expense / reimbursement": "expenses",
+    "Equity / stock grants": "share awards", "Accounting system data": "accounts data",
+    "Terms of service / policy": "terms and policies", "Debt recovery and court": "debts and court matters",
+    "Vehicle keeper records": "vehicle keeper details", "Motability scheme": "the Motability scheme",
+    "Recordings and CCTV": "CCTV and call recordings",
+}
+
 _BY_EXT = {ext: bands for exts, bands in BANDS for ext in exts.split()}
 
 
@@ -127,24 +138,38 @@ def band(ext: str, size: int | None) -> tuple[str, str, str] | None:
     return None
 
 
-def subject(category: str) -> str:
-    return SUBJECTS.get(category) or (f"\u201c{category}\u201d" if category else "")
+def subject(category: str, rule: str = "") -> str:
+    """What a file's name suggests, in plain words: its rule's own words, or else its group's."""
+    return RULE_SUBJECTS.get(rule) or SUBJECTS.get(category) or (f"\u201c{category}\u201d" if category else "")
 
 
-def guess(ext: str, size: int | None, category: str) -> str:
+def subjects(category: str, rules) -> str:
+    """The same for files of several rules in one group: "invoices and expenses".
+
+    Rules with words of their own come first, in the order of ``RULE_SUBJECTS``,
+    then the group's words if any other rule is there.
+    """
+    words = [text for rule, text in RULE_SUBJECTS.items() if rule in rules]
+    if not words or any(rule not in RULE_SUBJECTS for rule in rules):
+        words.append(subject(category))
+    words = [w for w in dict.fromkeys(words) if w]
+    return ", ".join(words[:-1]) + " and " + words[-1] if len(words) > 1 else "".join(words)
+
+
+def guess(ext: str, size: int | None, category: str, rule: str = "") -> str:
     """One file: "A photo or scan. Possibly showing ID documents." or ""."""
     found = band(ext, size)
     if not found:
         return ""
     _, text, join = found
-    about = subject(category) if join else ""
+    about = subject(category, rule) if join else ""
     return text + "." + (f" Possibly {join} {about}." if about else "")
 
 
-def phrase(form: str, category: str) -> str:
+def phrase(form: str, category: str, rules=()) -> str:
     """Many files of one form and group: "Photos and scans showing ID documents"."""
     name, join = FORMS[form]
-    about = subject(category)
+    about = subjects(category, rules)
     return f"{name} {join} {about}" if about else name
 
 
@@ -169,4 +194,5 @@ def table() -> dict:
         "forms": {key: list(value) for key, value in FORMS.items()},
         "bands": [[exts.split(), [list(b) for b in bands]] for exts, bands in BANDS],
         "subjects": SUBJECTS,
+        "rules": RULE_SUBJECTS,
     }

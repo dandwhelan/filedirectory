@@ -200,9 +200,13 @@ Frontend (`frontend/src/`):
   plain words in `SUBJECTS` (tested in `tests/test_contents.py`). It is worked
   out when asked for and never stored, so there is no column, no migration and
   nothing in an offline copy's lines; matching and levels do not know about it.
+  A rule that is about something other than its category's words, such as an
+  ordinary invoice in "Financial accounts", has its own in `RULE_SUBJECTS`.
   `listings.files` adds it to each file as `contents`, `listings.cells` adds a
   folder's roll-up as `forms` (matched, ticked files only, most sensitive
-  first) and `_file_filter` takes a `form`. The build puts the same tables in
+  first) and `_file_filter` takes a `form`. A category can hold rules of
+  different levels, so a roll-up row is one form, one category and one level,
+  and a click filters on all three. The build puts the same tables in
   `docs/patterns.js` as `contents`, and `band`, `guess`, `cells` and `matches`
   in `docs/worker.js` mirror the Python, so change both. A roll-up row must
   list exactly the files it counted. `contents.form_sql` is the size bands as

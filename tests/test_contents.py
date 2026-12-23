@@ -57,6 +57,38 @@ class ContentsTest(unittest.TestCase):
             self.assertIn(group, contents.SUBJECTS)
             self.assertNotIn("\u201c", contents.phrase("picture", group), group)
 
+    def test_a_rule_can_have_words_of_its_own(self):
+        # An ordinary invoice is in "Financial accounts", but it is not bank or card details.
+        self.assertEqual(contents.guess("pdf", 90 * KB, "Financial accounts", "Invoice / billing records"),
+                         "A few pages of text. Possibly about invoices.")
+        self.assertEqual(contents.guess("pdf", 90 * KB, "Financial accounts", "Credit card data"),
+                         "A few pages of text. Possibly about bank or card details.")
+        # A rule renamed or typed in Settings has its group's words.
+        self.assertEqual(contents.subject("Financial accounts", "My own rule"), "bank or card details")
+        self.assertEqual(contents.subject("Financial accounts"), "bank or card details")
+
+    def test_a_row_of_several_rules_names_each(self):
+        invoices, expenses = "Invoice / billing records", "Expense / reimbursement"
+        self.assertEqual(contents.phrase("text", "Financial accounts", {invoices}), "Text documents about invoices")
+        self.assertEqual(contents.phrase("text", "Financial accounts", {expenses, invoices}),
+                         "Text documents about invoices and expenses")
+        self.assertEqual(contents.phrase("text", "Financial accounts", {expenses, "My own rule", invoices}),
+                         "Text documents about invoices, expenses and bank or card details")
+        self.assertEqual(contents.phrase("text", "Financial accounts", {"Credit card data", "Bank and card records"}),
+                         "Text documents about bank or card details")
+        self.assertEqual(contents.phrase("text", "Financial accounts"), "Text documents about bank or card details")
+
+    def test_every_rule_with_its_own_words_is_built_in(self):
+        built_in = {p["label"]: p for p in pii.BUILTIN_PATTERNS}
+        for rule, words in contents.RULE_SUBJECTS.items():
+            self.assertIn(rule, built_in)
+            self.assertNotIn(words, contents.SUBJECTS.values(), rule)
+            self.assertNotIn(" or ", words, rule)  # they are joined in a list
+        # The built-in rules below their group's top level that would otherwise be worded as it.
+        low = {p["label"] for p in pii.BUILTIN_PATTERNS if p["severity"] == "low" and p["category"] == "Financial accounts"}
+        self.assertTrue(low)
+        self.assertLessEqual(low, set(contents.RULE_SUBJECTS))
+
     def test_every_band_names_a_form_and_ends_open(self):
         seen = set()
         for exts, bands in contents.BANDS:

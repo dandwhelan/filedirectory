@@ -53,6 +53,7 @@ It reads any of these, zipped or not, and works out which one it has been given:
 | Source | How to make it |
 | ------ | -------------- |
 | `$MFT` parsed by MFTECmd | `MFTECmd.exe -f "C:\evidence\$MFT" --csv "C:\evidence" --csvf mft.csv` |
+| `$MFT` records flagged by Chainsaw | the `mft.csv` from a Chainsaw hunt. It lists only the records Chainsaw flagged, not every file, and Trawl says so when it reads one |
 | CSV with a path column | `tools/Get-FileListing.ps1 -Path D:\Share -OutFile C:\Temp\listing.csv` |
 | `dir /s` output | `dir "D:\Share" /s /a-d /-c > listing.txt` |
 | Text list of paths | `dir "D:\Share" /s /b /a-d > listing.txt` or `find /srv/share -type f` |
@@ -132,7 +133,10 @@ left out when the listing has no sizes or the type says nothing.
 A folder's details add the same guess up under **What is likely inside**: one
 row for each pairing, such as "Photos and scans showing ID documents" or "Large
 sheets about pay or tax details", with the number of files, most sensitive
-first. Only files whose name matched a rule are counted, and each counts once.
+first. Each sensitivity level has its own row, so ordinary invoices are listed
+as Low "Text documents about invoices", apart from the bank and card details in
+the same group. The first six rows are shown, with a link to show the rest.
+Only files whose name matched a rule are counted, and each counts once.
 Click a row to list exactly those files. The **Likely contents** filter above
 the results does the same for one kind, such as every mailbox or every zip
 bundle in the folder, matched or not.
