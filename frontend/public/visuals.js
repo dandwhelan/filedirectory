@@ -724,11 +724,11 @@ window.Visuals = (() => {
     ["mp3 m4a aac wma wav amr", [[1 * MB, "A short sound clip", "about"], [ANY, "A sound recording, such as a call, a meeting or a voice note", "about"]]],
     ["mp4 avi mov wmv flv mkv", [[10 * MB, "A short video clip", "showing"], [ANY, "A video recording", "showing"]]],
   ];
-  // The groups the built-in rules use. Any other group is quoted as it is written.
+  // The groups the built-in rules and detectors use. Any other group is quoted as it is written.
   const SUBJECTS = { "Government ID": "ID documents", "Personal identifiers": "personal details", "Contact information": "contact details", "Tax & payroll": "pay or tax details",
     "Financial accounts": "bank or card details", "Health data": "health details", "Employment records": "staff records", "Sensitive personnel": "sensitive staff matters",
     "Education records": "education records", "Customer records": "customer details", "Credentials & secrets": "passwords or keys", "IT security": "IT security details",
-    "Legal agreements": "agreements", "Business records": "business records" };
+    "Legal agreements": "agreements", "Business records": "business records", "Named people": "a named person\u2019s details", "Vehicle records": "vehicle details" };
   // "" when there is nothing to go on: a type not in the table, or a listing with no sizes.
   function contents(name, bytes, group) {
     const ext = /\.([A-Za-z0-9]{1,7})$/.exec(String(name || ""))?.[1].toLowerCase() || "";

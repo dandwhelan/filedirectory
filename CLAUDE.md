@@ -197,8 +197,8 @@ Frontend (`frontend/src/`):
 - A file's "Likely contents" line is `Visuals.contents` in `web/visuals.js`: a
   guess from the extension, the size and the rule's category. It is display
   only, so matching, levels and the offline copy's format do not know about it.
-  The size bands are in the `INSIDE` table and each built-in category needs
-  plain words in `SUBJECTS` (tested in `tests/test_contents.py`, which runs the
+  The size bands are in the `INSIDE` table and each built-in category, of a
+  rule or a detector, needs plain words in `SUBJECTS` (tested in `tests/test_contents.py`, which runs the
   function with Node and is skipped where Node is missing).
 - A folder path in a list is a `pathLine` in `web/explorer.js`: the whole path on
   up to two lines, with folders taken out of the middle only when it does not
