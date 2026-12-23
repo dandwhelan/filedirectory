@@ -294,7 +294,11 @@ journal, the Recycle Bin, event logs and the rest. It opens a short card: what
 the record is, why it matters, what it cannot tell you, where it lives and how
 to look at it yourself. Under a finding, **Check this yourself** names the file
 to open and the tool to open it with, so nobody has to take Trawl's word for
-it. Both are in the local server's Investigate page too.
+it. Each card ends with links: the free tool that reads that record (Eric
+Zimmerman's MFTECmd, PECmd, EvtxECmd and the rest), Microsoft's own page where
+there is one, and where the file format is written up. The case report ends
+with the same, for the records that case used. Both are in the local server's
+Investigate page too.
 
 The file list is the collection's `$MFT`. Without one, Triage lists only the
 files that were collected, and the journal has names but not the folders they
