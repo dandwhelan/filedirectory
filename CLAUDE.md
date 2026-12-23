@@ -287,6 +287,31 @@ Frontend (`frontend/src/`):
   `said`, or as a finding of its own with `source: "record"`. The SECURITY hive
   is never read. `tests/evidence_stub.js` has stand-in readers for testing what
   the worker does with a result.
+- The readers are `registry`, `evtx`, `srum`, `links` (shortcuts, jump lists,
+  tasks, PowerShell history), `browser` and `text` (remote tool logs and
+  settings). Each has a writer of made-up files beside it, `<kind>.make.js`
+  (`window.TRAWL_MAKERS`), which the demo and the tests use, and
+  `docs/index.html` loads both. A new file a reader should get goes in `LATER`
+  (its kind, by path) and, if its time comes from the listing and not from
+  inside it, in `OWN_TIME`. A reader marks an event `local: true` when its
+  time is local time; `orderMore` moves it by the time zone the registry gave
+  (`E.more.zone`) and says so. Readers never show a password or key.
+- A file a Windows API wrote (a hive, an ESE database, an event log) can hold
+  the name of the machine or account it was made on. Check its bytes, as ASCII
+  and as UTF-16, before it goes in `tests/data/`.
+- A finding's card is `paintFinding` in `web/explorer.js`: `storyOf` gathers
+  what every record says about it into steps in time order, `storyList` draws
+  them, `tilesOf` the figures above, and `asksOf` the questions beside it,
+  each answered or open with the file to add.
+- The Evidence page is `evidencePage`: `EVIDENCE` has a row for each kind
+  (question, name, where it lives, what it adds). The Report page is
+  `reportPage`, there when `Explorer.open` is given `report` (`preview`, and
+  `items` to download). It shows the case report inside a shadow root with a
+  constructed style sheet, because the page's policy allows no inline styles
+  and no frames.
+- `collector/` is a PowerShell script and a Go program (no outside modules)
+  that copy the records Trawl reads into one zip. Neither has been run as an
+  administrator; its README says what was and was not tested.
 - The case report is `report` in `docs/worker.js`: one HTML page, every name
   escaped, with a policy that lets nothing run. The worker goes into the
   offline page, so it must not hold `</style` as text.
@@ -385,4 +410,6 @@ tens of GB. Key facts for planning:
 - Local auth (password gate + session cookie) for shared LAN use.
 - "Explain this score" — per-import breakdown of score contributions.
 - Web server logs (IIS, Apache, nginx) read into the Investigate time line.
-- Evidence still to read: registry hives, SRUM, event logs, shortcuts and jump lists.
+- Evidence still to read: User Access Logging (`LogFiles\Sum\*.mdb`, the same
+  database format as SRUM), `.tar.gz` and `.7z` collections, and the server
+  version reading evidence at all.

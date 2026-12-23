@@ -159,6 +159,12 @@
     screen("browser");
     explorer = Explorer.open($("browser"), source, {
       say, start: startAt,
+      // The Report page: the case report as it will be downloaded, and the rest there is to take away.
+      report: { preview: () => ask("report", { name, learn: window.TRAWL_LEARN || {} }), items: [
+        ["Report", "one HTML file", "What was read, the machine, every finding with what it shows, and how to check each one by hand. Prints to PDF.", () => report(name)],
+        ["Time line", "CSV", "Every finding and everything the evidence saw, oldest first. Opens in Excel, Timeline Explorer and Timesketch.", () => download("timeline")],
+        ["Findings", "CSV", "The checklist: what was found, what it shows, what it cannot show, ticked or not.", () => download("findings")],
+        ["Offline copy", "one HTML file", "The file browser with this listing inside, to reopen later or hand to a colleague.", () => offline(name)]] },
       left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "Trawl", el("small", { title: name }, name))],
       right: [
         ...(told ? [el("button", { type: "button", onclick: () => tell(told) }, icon("help"), "The story")] : []),

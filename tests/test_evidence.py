@@ -89,7 +89,7 @@ class EvidenceTests(unittest.TestCase):
         evidence = got["evidence"]
         self.assertTrue(got["summary"]["evidence"])
         self.assertEqual(evidence["index"], "MFTECmd $MFT CSV")
-        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True, "registry": False, "logs": False, "srum": False, "links": False, "history": False})
+        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True, "registry": False, "logs": False, "srum": False, "links": False, "history": False, "browser": False, "tools": False})
         self.assertGreater(evidence["journal"]["kept"], 1000)
         self.assertLess(evidence["journal"]["kept"], evidence["journal"]["seen"])  # only the closing record of each change
         self.assertEqual(evidence["kinds"]["prefetch"]["read"], evidence["kinds"]["prefetch"]["files"])
@@ -199,7 +199,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(evidence["journal"], {"seen": 6, "kept": 4, "dropped": 0, "first": made_at, "last": gone_at, "paths": False})
         self.assertEqual(evidence["bin"], {"records": 2})
         self.assertEqual({k: v["files"] for k, v in evidence["kinds"].items()},
-                         {"index": 0, "journal": 1, "prefetch": 0, "bin": 3, "registry": 2, "srum": 1, "logs": 1, "links": 0, "tasks": 0, "history": 0, "other": 0})
+                         {"index": 0, "journal": 1, "prefetch": 0, "bin": 3, "registry": 2, "srum": 1, "logs": 1, "links": 0, "tasks": 0, "history": 0, "browser": 0, "tools": 0, "other": 0})
         rows = [(row["t"], row["source"], row["what"], row["name"], row["other"], row["known"]) for row in got["events"]["rows"]]
         self.assertEqual(rows, [
             (made_at, "journal", "Created", "rclone.exe", "", False),
@@ -258,7 +258,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([f["what"] for f in evidence["more"]["files"]], ["SYSTEM registry hive", "Security event log", "SRUM database", "PowerShell history"])
         self.assertEqual(evidence["more"]["machine"], [{"label": "Computer name", "value": "FS01", "from": "SYSTEM, ControlSet001"}])
         self.assertEqual(evidence["more"]["lists"][0]["who"], "s.sample")
-        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True, "registry": True, "logs": True, "srum": True, "links": False, "history": True})
+        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True, "registry": True, "logs": True, "srum": True, "links": False, "history": True, "browser": False, "tools": False})
 
         # What happened, as findings: the same thing many times is one finding.
         self.assertEqual([(f["event"]["who"], f["event"]["n"]) for f in by_rule["ev-rdp-outside"]], [("administrator", 1)])
