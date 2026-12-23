@@ -10,17 +10,31 @@ interface FileListPanelProps {
 }
 
 export function FileListPanel({ exportId, extension, onClose }: FileListPanelProps) {
-  const [files, setFiles] = useState<FileByType[]>([]);
-  const [loading, setLoading] = useState(true);
+  // The answer is kept with the request it belongs to, so "loading" is simply
+  // "the answer on hand is for something else" and a late reply cannot show
+  // one file type's list under another's heading.
+  const wanted = `${exportId}:${extension}`;
+  const [answer, setAnswer] = useState<{ wanted: string; files: FileByType[] } | null>(null);
   const [filter, setFilter] = useState("");
 
   useEffect(() => {
-    setLoading(true);
+    let current = true;
     fetchFilesByType(exportId, extension)
-      .then((result) => setFiles(result.files))
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, [exportId, extension]);
+      .then((result) => result.files)
+      .catch((e): FileByType[] => {
+        console.error(e);
+        return [];
+      })
+      .then((found) => {
+        if (current) setAnswer({ wanted, files: found });
+      });
+    return () => {
+      current = false;
+    };
+  }, [exportId, extension, wanted]);
+
+  const loading = answer?.wanted !== wanted;
+  const files = answer && !loading ? answer.files : [];
 
   const filtered = filter
     ? files.filter(
