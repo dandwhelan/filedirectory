@@ -1310,7 +1310,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // Positions in L.sorted that pass the filters. Kept for paging.
   function matches(f) {
-    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc]);
+    const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc]);
     if (L.cache && L.cache.key === key) return L.cache.found;
     const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
     const q = f.q.toLowerCase();
@@ -1322,6 +1322,7 @@ window.JEB_WORKER = function jebWorker() {
       if (!f.direct && !L.on[L.folder.a[i]]) continue; // an unticked folder can still be looked at
       if (f.severity !== "" && L.severity.a[i] !== Number(f.severity)) continue;
       if (f.rule && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).label === f.rule)) continue;
+      if (f.category && !(L.rule.a[i] && ruleInfo(L.rule.a[i]).category === f.category)) continue;
       if (f.year === "none" ? L.year.a[i] >= 1980 && L.year.a[i] <= last : f.year && L.year.a[i] !== Number(f.year)) continue;
       if (f.evidence === "name" && L.evidence.a[i] !== 1 && L.evidence.a[i] !== 3) continue;
       if (f.evidence === "folder" && L.evidence.a[i] !== 2) continue;

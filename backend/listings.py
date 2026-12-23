@@ -741,6 +741,9 @@ def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tup
     if params.get("rule"):
         where += " AND f.rule = ?"
         args.append(params["rule"])
+    if params.get("category"):  # every rule in one group, as the likelihood counts them
+        where += " AND f.category = ?"
+        args.append(params["category"])
     if params.get("year") == "none":  # no date, or one that cannot be right
         where += f" AND ({_YEAR} < '1980' OR {_YEAR} > ?)"
         args.append(str(time.gmtime().tm_year + 1))

@@ -199,6 +199,19 @@ class StoreTests(_PiiTestBase):
         self.assertIsNone(listings.folders(self.conn, lid, {})["folders"][0]["review"])
         self.assertEqual(len(listings.review_log(self.conn, lid)["reviews"]), 2)
 
+    def test_group_filter_lists_what_the_likelihood_counted(self):
+        lid = self.load()
+        likely = listings.cells(self.conn, lid, {})["likely"]
+        self.assertTrue(likely)
+        for category, _percent, files, _rules in likely:
+            found = listings.files(self.conn, lid, {"category": category})["files"]
+            self.assertEqual(len(found), files)
+            self.assertEqual({f["category"] for f in found}, {category})
+        self.assertEqual(listings.files(self.conn, lid, {"category": "No such group"})["files"], [])
+        rows = list(csv.reader(io.StringIO(b"".join(listings.export_csv(
+            self.conn, lid, {"kind": "files", "category": likely[0][0]})).decode("utf-8-sig"))))
+        self.assertEqual(len(rows) - 1, likely[0][2])
+
     def unpack(self, html: bytes) -> list:
         """The lines held inside an offline copy."""
         found = re.search(rb'<script type="application/octet-stream" id="pack">([A-Za-z0-9+/=]+)</script>', html)
