@@ -645,13 +645,22 @@ window.Explorer = (() => {
         if (!app.isConnected) return end();
         const part = steps[n].part();
         if (!seen(part)) return;
-        const r = onShow(part), c = card.getBoundingClientRect(), gap = 14;
+        card.style.width = "";
+        const r = onShow(part), gap = 14;
+        let c = card.getBoundingClientRect();
         Object.assign(ring.style, { left: r.left - 4 + "px", top: r.top - 4 + "px", width: r.right - r.left + 8 + "px", height: r.bottom - r.top + 8 + "px" });
+        const right = innerWidth - r.right - gap - 8, left = r.left - gap - 8;
         let x = r.left, y = r.top;
-        if (innerWidth - r.right >= c.width + gap + 8) x = r.right + gap;
-        else if (r.left >= c.width + gap + 8) x = r.left - gap - c.width;
+        if (right >= c.width) x = r.right + gap;
+        else if (left >= c.width) x = r.left - gap - c.width;
         else if (innerHeight - r.bottom >= c.height + gap + 8) y = r.bottom + gap;
         else if (r.top >= c.height + gap + 8) y = r.top - gap - c.height;
+        else if (Math.max(left, right) >= 240) {
+          // No room at its usual width: a narrower card beside the part, not on top of it.
+          card.style.width = Math.max(left, right) + "px";
+          c = card.getBoundingClientRect();
+          x = left >= right ? r.left - gap - c.width : r.right + gap;
+        }
         else { x = r.right - c.width - 20; y = r.bottom - c.height - 20; }
         card.style.left = Math.max(8, Math.min(x, innerWidth - c.width - 8)) + "px";
         card.style.top = Math.max(8, Math.min(y, innerHeight - c.height - 8)) + "px";
