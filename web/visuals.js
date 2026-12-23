@@ -4,7 +4,10 @@
 // ever reach the page through textContent.
 window.Visuals = (() => {
   const LEVELS = [3, 2, 1, 0, -1]; // the order of every list of counts
-  const NAMES = { 3: "High", 2: "Medium", 1: "Low", 0: "Not sorted", "-1": "System or program" };
+  const NAMES = { 3: "High", 2: "Medium", 1: "Low", 0: "No match", "-1": "System or program" };
+  // What the two levels without a rule behind them mean.
+  const ABOUT = { 0: "Nothing in the name points to personal data. The file could still hold some.",
+    "-1": "Programs and system files, which do not hold personal records." };
   const SVG = "http://www.w3.org/2000/svg";
   const colour = (s) => "v" + (s < 0 ? "x" : s);
   const num = (n) => Number(n || 0).toLocaleString("en-GB");
@@ -120,7 +123,7 @@ window.Visuals = (() => {
   // Totals by sensitivity. This is also the colour key for every chart.
   function legend(counts, onPick) {
     return el("ul", { className: "legend" }, ...LEVELS.map((s, i) => el("li", {},
-      el("button", { type: "button", disabled: !counts[i] || !onPick, onclick: () => onPick({ severity: s }), title: onPick ? "See these files" : "" },
+      el("button", { type: "button", disabled: !counts[i] || !onPick, onclick: () => onPick({ severity: s }), title: ABOUT[s] || (onPick ? "See these files" : "") },
         el("i", { className: "dot " + colour(s) }), el("span", {}, NAMES[s]), el("b", {}, num(counts[i]))))));
   }
 
@@ -131,7 +134,7 @@ window.Visuals = (() => {
       if (!counts[i]) return;
       const part = el("button", { type: "button", className: colour(s), disabled: !onPick, ariaLabel: `${NAMES[s]}: ${plural(counts[i], "file")}`, onclick: () => onPick({ severity: s }) });
       part.style.flexGrow = counts[i] / files;
-      box.append(tip(part, NAMES[s], plural(counts[i], "file"), (counts[i] / files * 100).toFixed(1) + "% of these files"));
+      box.append(tip(part, NAMES[s], plural(counts[i], "file"), (counts[i] / files * 100).toFixed(1) + "% of these files", ABOUT[s] || ""));
     });
     return box;
   }

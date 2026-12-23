@@ -1,10 +1,13 @@
 """Whole-drive listings: import, classify, roll up, query and review."""
 from __future__ import annotations
 
+import base64
 import csv
 import gzip
 import hashlib
 import io
+import json
+import re
 import sqlite3
 import time
 import zipfile
@@ -14,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
-from . import pii
+from . import config, pii, regions
 from .names import DETECTORS, FOLDER_DETECTORS, for_regions
 from .readers import FORMATS, ListingError, clean_path, read_listing
 
@@ -29,7 +32,7 @@ _STATUS_WORDS = {
 }
 
 # Severity of the best match. -1 is a file type that would not hold documents.
-SEVERITIES = {3: "High", 2: "Medium", 1: "Low", 0: "Not sorted", -1: "System or program file"}
+SEVERITIES = {3: "High", 2: "Medium", 1: "Low", 0: "No match", -1: "System or program file"}
 _SEVERITY_NUMBER = {"high": 3, "medium": 2, "low": 1}
 
 DECISIONS = ("personal_data", "no_personal_data", "needs_content_check")
@@ -849,7 +852,7 @@ def export_csv(conn: sqlite3.Connection, listing_id: int, params: dict) -> Itera
                  *decision(r["folder"])]
                 for r in conn.execute(f"{_FILE_SQL}{where} ORDER BY f.id", args))
     elif kind == "folders":
-        header = ["Folder", "Files", "Size (bytes)", "High", "Medium", "Low", "Not sorted", "System files",
+        header = ["Folder", "Files", "Size (bytes)", "High", "Medium", "Low", "No match", "System files",
                   "Likely data types", "Review", "Reviewer", "Note"]
         where, args = _status_sql(params)
         rules: dict[int, list[str]] = defaultdict(list)
@@ -885,5 +888,109 @@ def export_csv(conn: sqlite3.Connection, listing_id: int, params: dict) -> Itera
                 buf.seek(0)
                 buf.truncate()
         yield buf.getvalue().encode("utf-8")
+
+    return stream()
+
+
+# ---------------------------------------------------------------------------
+# Offline copy
+# ---------------------------------------------------------------------------
+# One HTML file holding the file browser and a listing's results, to open with
+# no server. web/offline.html is the page, made by tools/build_static.py, and
+# the results go in where it says PACK_MARK. docs/worker.js reads them back,
+# and writes the same lines for the browser-only version.
+
+PACK_MARK = "@@PACK@@"
+_EVIDENCE_NUMBER = {"": 0, "name": 1, "folder": 2, "both": 3}
+
+
+def _one_line(value: object) -> bytes:
+    """JSON on one line. Non-ASCII is escaped, so no character can end the line early."""
+    return json.dumps(value, separators=(",", ":")).encode("ascii") + b"\n"
+
+
+def package_lines(conn: sqlite3.Connection, listing_id: int, params: dict) -> Iterator[bytes]:
+    """The ticked folders of a listing as the lines of an offline copy.
+
+    Line 1 is the header. Each folder is then its path as a JSON string,
+    followed by a line per file: [name, size, modified, status, severity,
+    rule, evidence, term, also], with empty values left off the end. ``rule``
+    counts from 1 into the header's rules.
+    """
+    listing = get_listing(conn, listing_id)
+    where, args = _status_sql(params)
+    where = where.replace(" status ", " f.status ")
+    source = f"""FROM listing_files f JOIN listing_folders d
+                   ON d.listing_id = f.listing_id AND d.seq = f.folder_seq AND d.ticked = 1
+                 WHERE f.listing_id = ?{where}"""
+    # Checked before the first line goes out, so nothing is sent for an empty copy.
+    if not conn.execute(f"SELECT 1 {source} LIMIT 1", [listing_id, *args]).fetchone():
+        raise ListingError("There are no ticked files to put in an offline copy.")
+    scores = _rule_scores(conn)
+    rules, place = [], {}
+    for rule, category, severity in conn.execute(
+            f"SELECT f.rule, MAX(f.category), MAX(f.severity) {source} AND f.rule != '' GROUP BY f.rule ORDER BY f.rule",
+            [listing_id, *args]):
+        rules.append([rule, category or "Other", severity, scores.get(rule, _SCORE_FOR_SEVERITY.get(severity, 0))])
+        place[rule] = len(rules)
+    kept = {r[0] for r in conn.execute("SELECT path FROM listing_folders WHERE listing_id = ? AND ticked = 1", (listing_id,))}
+    reviews = {path: {k: r[k] for k in ("decision", "note", "reviewer", "reviewed_at")}
+               for path, r in _latest_reviews(conn, listing["name"]).items() if path in kept}
+    names = {code: name for code, name, _ in regions.REGIONS}
+    yield _one_line({
+        "trawl": 1, "name": listing["name"], "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "source": listing["source_file"], "countries": [names[c] for c in pii.get_regions(conn) if c in names],
+        "rules": rules, "reviews": reviews})
+
+    folder = None
+    for path, name, size, modified, status, severity, rule, evidence, term, also in conn.execute(
+            f"""SELECT d.path, f.name, f.size, f.modified, f.status, f.severity, f.rule, f.evidence, f.term, f.also
+                {source} ORDER BY d.seq, f.id""", [listing_id, *args]):
+        if path != folder:
+            folder = path
+            yield _one_line(path)
+        row = [name, size, modified, status, severity, place.get(rule, 0), _EVIDENCE_NUMBER.get(evidence, 0), term, also]
+        while len(row) > 1 and not row[-1]:
+            row.pop()
+        yield _one_line(row)
+
+
+def package_name(conn: sqlite3.Connection, listing_id: int) -> str:
+    """A file name for the download that is safe in a header."""
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", get_listing(conn, listing_id)["name"]).strip("-.")[:60]
+    return f"trawl-{name or 'listing'}.html"
+
+
+def package(conn: sqlite3.Connection, listing_id: int, params: dict) -> Iterator[bytes]:
+    """Yield the offline copy: the page, with the gzipped lines inside it as base64."""
+    page = config.WEB_DIR / "offline.html"
+    if not page.is_file():
+        raise ListingError("web/offline.html is missing. Run: python tools/build_static.py")
+    # read_text gives LF line ends whatever the checkout, which the page's own
+    # security policy was worked out from.
+    head, mark, tail = page.read_text(encoding="utf-8").partition(PACK_MARK)
+    if not mark:
+        raise ListingError("web/offline.html is not an offline page. Run: python tools/build_static.py")
+    lines = package_lines(conn, listing_id, params)
+    first = next(lines)  # so an empty or unknown listing fails before anything is sent
+
+    def stream() -> Iterator[bytes]:
+        yield head.encode("utf-8")
+        squeeze = zlib.compressobj(6, zlib.DEFLATED, 31)  # 31: gzip
+        waiting = b""
+        buf = [squeeze.compress(first)]
+        size = len(buf[0])
+        for line in lines:
+            piece = squeeze.compress(line)
+            if piece:
+                buf.append(piece)
+                size += len(piece)
+            if size >= 48_000:
+                data = waiting + b"".join(buf)
+                cut = len(data) - len(data) % 3  # base64 in whole groups of three bytes
+                yield base64.b64encode(data[:cut])
+                waiting, buf, size = data[cut:], [], 0
+        yield base64.b64encode(waiting + b"".join(buf) + squeeze.flush())
+        yield tail.encode("utf-8")
 
     return stream()

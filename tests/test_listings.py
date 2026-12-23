@@ -1,11 +1,13 @@
 """Listing import, sorting, roll-ups and review. All names are made up."""
 from __future__ import annotations
 
+import base64
 import csv
 import gzip
 import http.client
 import io
 import json
+import re
 import threading
 import unittest
 import zipfile
@@ -196,6 +198,55 @@ class StoreTests(_PiiTestBase):
         listings.add_review(self.conn, lid, {"path": "Share", "decision": "", "reviewer": "A"})
         self.assertIsNone(listings.folders(self.conn, lid, {})["folders"][0]["review"])
         self.assertEqual(len(listings.review_log(self.conn, lid)["reviews"]), 2)
+
+    def unpack(self, html: bytes) -> list:
+        """The lines held inside an offline copy."""
+        found = re.search(rb'<script type="application/octet-stream" id="pack">([A-Za-z0-9+/=]+)</script>', html)
+        self.assertIsNotNone(found)
+        return [json.loads(line) for line in gzip.decompress(base64.b64decode(found.group(1))).decode("ascii").splitlines()]
+
+    def test_offline_copy(self):
+        self.src.write_text(MFT + '46,1,True,40,1,.\\Share,caf\u00e9 \u2028 menu.docx,.docx,9,False,False,\n', encoding="utf-8")
+        lid = self.load()
+        listings.add_review(self.conn, lid, {"path": "Share\\HR", "decision": "personal_data", "reviewer": "A", "note": "n"})
+        html = b"".join(listings.package(self.conn, lid, {}))
+        self.assertTrue(html.startswith(b"<!doctype html>"))
+        self.assertNotIn(listings.PACK_MARK.encode(), html)
+        header, *rows = self.unpack(html)
+        self.assertEqual((header["trawl"], header["name"], header["source"]), (1, "Test", "mft.csv"))
+        self.assertEqual(header["reviews"]["Share\\HR"]["decision"], "personal_data")
+        rules = [r[0] for r in header["rules"]]
+        files = {}
+        for row in rows:
+            if isinstance(row, str):
+                folder = row
+            else:
+                files[row[0]] = (folder, *row[1:])
+        # [size, modified, status, severity, rule, evidence, term, also], empty values left off the end.
+        sick = files["Example, Jane sick_note.pdf"]
+        self.assertEqual((sick[0], sick[1], sick[4]), ("Share\\HR", 100, 3))
+        self.assertEqual(rules[sick[5] - 1], "Sickness and absence")
+        self.assertEqual(sick[6], 1)  # found in the name
+        self.assertIn("HR and staff files", sick[8])
+        self.assertEqual(files["caf\u00e9 \u2028 menu.docx"], ("Share", 9))
+        # What the copy holds is what the listing answers.
+        asked = {f["name"]: (f["severity"], f["rule"], f["term"]) for f in listings.files(self.conn, lid, {})["files"]}
+        self.assertEqual({n: (f[4] if len(f) > 4 else 0, rules[f[5] - 1] if len(f) > 5 and f[5] else "", f[7] if len(f) > 7 else "")
+                          for n, f in files.items()}, asked)
+
+        # An unticked folder stays out, with its decision.
+        listings.set_ticks(self.conn, lid, {"ticks": {"Share\\HR": False}})
+        header, *rows = self.unpack(b"".join(listings.package(self.conn, lid, {})))
+        self.assertEqual(header["reviews"], {})
+        self.assertEqual([r for r in rows if isinstance(r, str)], ["Share"])
+        self.assertNotIn("Sickness and absence", [r[0] for r in header["rules"]])
+        listings.set_ticks(self.conn, lid, {"ticks": {"": False}})
+        with self.assertRaises(ListingError):
+            listings.package(self.conn, lid, {})
+
+    def test_offline_copy_name_is_safe_in_a_header(self):
+        lid = listings.import_listing(self.conn, self.src, 'A "b"\r\n/..\\ c\u00e9')["id"]
+        self.assertEqual(listings.package_name(self.conn, lid), "trawl-A-b-..-c.html")
 
     def test_ticked_folders_limit_everything(self):
         self.src.write_text("Path,Size,Status\nA\\one.pdf,1,\nA\\B\\two.pdf,2,Copied\nA\\B\\C\\cv.pdf,4,\nD\\four.pdf,8,\n")
@@ -398,6 +449,17 @@ class HttpTests(_PiiTestBase):
             self.assertEqual(self.request("GET", f"/api/listing/{lid}/{action}", Cookie=cookie)[0].status, 200, action)
         self.assertEqual(self.request("GET", "/api/listing/999/summary", Cookie=cookie)[0].status, 404)
         self.assertEqual(self.request("GET", f"/api/listing/{lid}/files?limit=x", Cookie=cookie)[0].status, 400)
+
+    def test_offline_copy_download(self):
+        cookie = self.request("GET", "/review.html?token=k3y")[0].getheader("Set-Cookie").split(";")[0]
+        lid = json.loads(self.request("POST", "/api/listings?name=Up&file=m.csv", MFT.encode(), Cookie=cookie)[1])["id"]
+        self.assertEqual(self.request("GET", f"/api/listing/{lid}/package.html")[0].status, 401)
+        r, data = self.request("GET", f"/api/listing/{lid}/package.html", Cookie=cookie)
+        self.assertEqual((r.status, r.getheader("Content-Disposition")), (200, 'attachment; filename="trawl-Up.html"'))
+        self.assertEqual(r.getheader("Content-Type"), "text/html; charset=utf-8")
+        packed = re.search(rb'id="pack">([A-Za-z0-9+/=]+)<', data).group(1)
+        self.assertEqual(json.loads(gzip.decompress(base64.b64decode(packed)).splitlines()[0])["name"], "Up")
+        self.assertEqual(self.request("GET", "/api/listing/9999/package.html", Cookie=cookie)[0].status, 404)
 
 
 if __name__ == "__main__":  # pragma: no cover

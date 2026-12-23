@@ -281,6 +281,19 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
                 except OSError:
                     pass  # download cancelled
                 return None
+            if action == "package.html":
+                chunks = listings_mod.package(conn, listing_id, params)
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Disposition",
+                                 f'attachment; filename="{listings_mod.package_name(conn, listing_id)}"')
+                self.end_headers()  # HTTP/1.0: the closed connection marks the end
+                try:
+                    for chunk in chunks:
+                        self.wfile.write(chunk)
+                except OSError:
+                    pass  # download cancelled
+                return None
             return self._error_response(HTTPStatus.NOT_FOUND, "Unknown endpoint")
         except LookupError as exc:
             return self._error_response(HTTPStatus.NOT_FOUND, str(exc))

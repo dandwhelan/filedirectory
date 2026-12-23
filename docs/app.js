@@ -140,21 +140,45 @@
         el("button", { type: "button", onclick: () => stop("") }, icon("add"), "Open another"),
         Explorer.menu("Download", "download", [
           ["Files here and below", () => download("files"), "CSV of this folder or search, without folders left out"],
-          ["Folder summary", () => download("folders"), "CSV of every ticked folder. These hold file names, so store them safely."]]),
+          ["Folder summary", () => download("folders"), "CSV of every ticked folder. These hold file names, so store them safely."],
+          ["Offline copy", () => offline(name), "One HTML file with this view inside, to open without internet. It holds every file name."]]),
       ],
     });
     say([`Read as ${s.format}.`, ...s.warnings].slice(s.warnings.length ? 0 : 1).join(" "));
   }
 
+  function saveAs(blob, name) {
+    const a = el("a", { href: URL.createObjectURL(blob), download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+
   async function download(kind) {
     say("");
+    try { saveAs(await ask("csv", { kind, filters: explorer.filters() }), "triage-" + kind + ".csv"); }
+    catch (e) { if (e.message !== "Stopped") say(e.message); }
+  }
+
+  // The page an offline copy is made from is only fetched when one is asked for.
+  let offlinePage = null;
+  const offlineParts = () => offlinePage || (offlinePage = new Promise((resolve, reject) => {
+    const script = el("script", { src: "offline.js" });
+    script.onload = () => resolve(window.JEB_OFFLINE);
+    script.onerror = () => { offlinePage = null; script.remove(); reject(new Error("The offline page could not be loaded. Check the connection and try again.")); };
+    document.head.append(script);
+  }));
+
+  // One HTML file: the file browser with the ticked folders' results inside it.
+  async function offline(name) {
+    say("Making the offline copy.");
     try {
-      const blob = await ask("csv", { kind, filters: explorer.filters() });
-      const a = el("a", { href: URL.createObjectURL(blob), download: "triage-" + kind + ".csv" });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      const [head, tail] = await offlineParts();
+      const names = RULES.regions.filter(([code]) => countries.includes(code)).map(([, n]) => n);
+      const { data, files } = await ask("pack", { name, countries: names });
+      saveAs(new Blob([head, data, tail], { type: "text/html" }), "trawl-offline.html");
+      say("Offline copy saved with " + num(files) + " files. It holds every file name, so store it safely.");
     } catch (e) { if (e.message !== "Stopped") say(e.message); }
   }
 
