@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cjHdAy7lERPwXKKnTNrv8D04gxGwBpsiH5Q9w2mr6XA=' 'sha256-1sk8J4l7E/y8RlOigEkZxNxgjEiGVwV52JGy+eCF5nY=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-VGVXnlaNbmhs/6UJteSem7KJQ7KnM/NSsX16miJ9F/o=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-wd1bJVIPKVPsw7hLfXlk/dKO4Hhvp4ndqutJ4mYe294='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cjHdAy7lERPwXKKnTNrv8D04gxGwBpsiH5Q9w2mr6XA=' 'sha256-7jxeqh++Xete9bZj5j9GizM4K1w6pb80Wx8jT0hKkok=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-yKxkW002EEtHrt4S4elH6pYEfelprugYFBJPVpJaq5I=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-f0q+5OQzSfpy2Kc/c22igSIKcD0X9T4Zwsn/Dn+js20='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -146,6 +146,25 @@ i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .finding-said { margin:6px 0 0; font-size:17px; overflow-wrap:anywhere; } .cmd { margin:8px 0 0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--side); font:13px/1.45 ui-monospace,"Cascadia Mono",Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:220px; overflow:auto; }
 .said li { display:grid; grid-template-columns:172px auto auto minmax(0,1fr); gap:0 8px; align-items:baseline; padding:3px 0; } .said li small { grid-column:2 / -1; color:var(--soft); font-size:13.5px; overflow-wrap:anywhere; } .said .about { margin:0; }
 @container list (max-width:640px) { .said li { grid-template-columns:auto auto minmax(0,1fr); } .said li .when { grid-column:1 / -1; } .said li small { grid-column:1 / -1; } }
+.src.mft { border-color:var(--accent); color:var(--accent); } .src.journal { border-color:var(--q4); color:var(--q4); } .src.browser { border-color:var(--q5); color:var(--q5); } .src.tools { border-color:var(--q2); color:var(--q2); }
+/* One finding, joined up: the story on the left, what to do about it on the right. */
+.finding-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(250px,310px); gap:6px 28px; align-items:start; margin-top:12px; }
+@container list (max-width:1180px) { .finding-body { grid-template-columns:minmax(0,1fr); } }
+.finding-shows { margin:0 0 14px; max-width:70ch; font-size:16px; line-height:1.5; } .finding h4 { font-size:15px; margin:16px 0 8px; } .finding-main > .small { margin:6px 0 0; max-width:74ch; } .finding-main code { font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; font-size:12.5px; }
+.figures { display:flex; flex-wrap:wrap; gap:10px; margin:0 0 4px; } .figure { flex:1 1 150px; max-width:250px; display:grid; gap:1px; align-content:start; text-align:left; border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:9px 14px 11px; }
+.figure span { font-size:12.5px; font-weight:650; color:var(--soft); } .figure b { font-size:22px; line-height:1.2; font-variant-numeric:tabular-nums; } .figure small { font-size:12.5px; color:var(--soft); line-height:1.35; }
+.story { list-style:none; margin:0 0 10px 5px; padding:0 0 0 20px; border-left:2px solid var(--line); }
+.story li { position:relative; display:grid; grid-template-columns:158px minmax(0,1fr); gap:2px 14px; padding:5px 0 8px; font-size:15px; line-height:1.45; }
+.story li::before { content:""; position:absolute; left:-28px; top:9px; width:14px; height:14px; border-radius:50%; background:var(--accent); border:3px solid var(--side); box-sizing:border-box; }
+.story .when { color:var(--soft); font-size:14px; font-variant-numeric:tabular-nums; padding-top:1px; } .story .src { margin-left:2px; } .story small { display:block; color:var(--soft); font-size:13.5px; margin-top:2px; }
+.story li.gap { display:block; padding:2px 0 6px; } .story li.gap::before { background:var(--line); } .story code.ran-as { display:block; margin-top:3px; font-size:12.5px; color:var(--soft); overflow-wrap:anywhere; }
+@container list (max-width:760px) { .story li { grid-template-columns:minmax(0,1fr); gap:0; } }
+.finding-side section { border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:12px 16px 14px; margin-bottom:12px; } .finding-side h4 { margin:0 0 6px; } .finding-side p { margin:0; font-size:14.5px; line-height:1.5; }
+.finding-side .cannot { background:transparent; } .finding-side .self { margin:0; max-width:none; }
+.asks { list-style:none; margin:12px 0 0; padding:0; } .asks li { position:relative; display:grid; gap:1px; justify-items:start; padding:8px 0 8px 28px; border-top:1px solid var(--line); font-size:14px; line-height:1.45; } .asks li:last-child { padding-bottom:0; }
+.asks li::before { content:""; position:absolute; left:0; top:10px; width:17px; height:17px; border-radius:50%; border:2px solid var(--none); box-sizing:border-box; }
+.asks li.done::before { border-color:var(--q2); background:var(--q2); } .asks li.done::after { content:""; position:absolute; left:6px; top:13px; width:4px; height:8px; border:solid var(--panel); border-width:0 2px 2px 0; transform:rotate(45deg); }
+.asks span { color:var(--soft); } .asks .link { font-size:14px; }
 .src.registry { border-color:var(--q3); color:var(--q3); } .src.logs { border-color:var(--q2); color:var(--q2); } .src.srum { border-color:var(--q1); color:var(--q1); } .src.links, .src.tasks, .src.history { border-color:var(--q4); color:var(--q4); }
 .self { margin:10px 0 12px; border:1px dashed var(--line); border-radius:10px; padding:0 14px; max-width:74ch; } .self summary { cursor:pointer; padding:9px 0; font-weight:650; color:var(--accent); } .self[open] { padding-bottom:10px; border-style:solid; }
 .self ul { margin:6px 0 0; padding-left:18px; } .self li { margin:6px 0; } .self small { display:block; color:var(--soft); font-size:13px; overflow-wrap:anywhere; } .self p { margin:0; font-size:14.5px; } .self code { font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; font-size:13px; }
@@ -159,6 +178,35 @@ i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .ev { margin:18px 0 0; max-width:900px; } .ev h3 { font-size:17px; margin:0 0 6px; } .ev ul { list-style:none; margin:0; padding:0; border:1px solid var(--line); border-radius:12px; background:var(--panel); overflow-wrap:anywhere; }
 .ev li { display:grid; grid-template-columns:210px minmax(0,1fr); gap:2px 16px; padding:10px 16px; } .ev li + li { border-top:1px solid var(--line); } .ev li small { grid-column:2; color:var(--soft); font-size:14px; } .ev p { margin:0 0 10px; max-width:74ch; }
 @container list (max-width:640px) { .ev li { grid-template-columns:minmax(0,1fr); } .ev li small { grid-column:1; } }
+/* Evidence: the kinds on the left as question, answer and a pill; the way on to Investigate on the right. */
+.ev-layout { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:8px 28px; align-items:start; } .ev-main > p { margin:0; max-width:74ch; }
+@container list (max-width:1020px) { .ev-layout { grid-template-columns:minmax(0,1fr); } }
+.ev.kinds li { grid-template-columns:minmax(190px,0.8fr) minmax(0,1.3fr) auto; align-items:start; gap:4px 18px; padding:12px 16px; } .ev.kinds li small { grid-column:auto; display:block; }
+.ev-q b { display:block; font-weight:650; } .ev-q small { color:var(--soft); font-size:13.5px; } .ev-a small { margin-top:2px; }
+.ev-pill { justify-self:end; padding:1px 10px; border-radius:20px; font-size:12.5px; font-weight:650; white-space:nowrap; border:1px solid var(--line); color:var(--soft); }
+.ev li.read .ev-pill { border-color:transparent; background:color-mix(in srgb, var(--q2) 16%, transparent); color:var(--q2); } .ev li.absent .ev-pill { border-color:transparent; background:color-mix(in srgb, var(--medium) 18%, transparent); color:var(--q3); }
+.ev li.absent .ev-q b, .ev li.absent .ev-a span { color:var(--soft); }
+.ev-each { margin-top:4px; } .ev-each summary { cursor:pointer; color:var(--accent); font-size:14px; }
+.ev.failed li { grid-template-columns:minmax(0,1fr); }
+@container list (max-width:640px) { .ev.kinds li { grid-template-columns:minmax(0,1fr) auto; } .ev.kinds .ev-a { grid-column:1 / -1; grid-row:2; } }
+.ev-side { display:grid; gap:14px; margin-top:6px; } .ev-side section { border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:14px 16px 16px; } .ev-side h3 { font-size:16px; margin:0 0 6px; } .ev-side p { margin:0 0 10px; font-size:14.5px; line-height:1.5; } .ev-side p.small { margin:10px 0 0; }
+.ev-now { display:grid; gap:2px; justify-items:start; border-radius:14px; padding:16px 18px 18px; background:#14233f; color:#fff; } .ev-now small { font-size:12px; font-weight:650; letter-spacing:.08em; text-transform:uppercase; color:#b9c8e6; }
+.ev-now b { font-size:34px; line-height:1.15; font-variant-numeric:tabular-nums; } .ev-now span { font-size:14px; line-height:1.45; color:#d5def0; }
+.ev-now button { display:inline-flex; align-items:center; gap:7px; margin-top:12px; padding:7px 14px; border-radius:9px; border:0; background:#fff; color:#14233f; font-weight:650; } .ev-now button:hover { background:#e6edf9; } .ev-now svg { width:17px; height:17px; }
+.ev-link { display:inline-block; font-weight:650; color:var(--accent); text-underline-offset:3px; }
+/* The steps in order: a small number before each mode where there are four of them. */
+.mode.numbered { counter-reset:step; } .mode.numbered button { counter-increment:step; } .mode.numbered button::before { content:counter(step); display:grid; place-items:center; width:18px; height:18px; border-radius:50%; font-size:11.5px; font-weight:700; background:var(--line); color:var(--soft); }
+.mode.numbered button[aria-pressed="true"]::before { background:color-mix(in srgb, var(--on-accent) 26%, transparent); color:var(--on-accent); } .mode.numbered .icon { display:none; }
+@media (max-width:560px) { .mode.numbered button::before { display:none; } .mode.numbered button { padding:5px 9px; font-size:14.5px; } }
+/* Report: the report as a sheet of paper, and what there is to download beside it. */
+.report-layout { grid-template-columns:minmax(0,1fr) 340px; } .report-eyebrow { margin:0 0 8px; font-size:12px; font-weight:650; letter-spacing:.08em; text-transform:uppercase; color:var(--soft); }
+.report-sheet { display:block; margin:0; max-width:none; padding:30px 40px 44px; border:1px solid var(--line); border-radius:14px; background:#fff; color:#16202e; box-shadow:0 10px 30px rgb(16 32 64 / .08); min-height:300px; overflow-wrap:anywhere; }
+.report-layout .ev-side { position:sticky; top:8px; }
+.takeaway ul { list-style:none; margin:0; padding:0; } .takeaway li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:center; padding:12px 0; border-top:1px solid var(--line); } .takeaway li:last-child { padding-bottom:0; }
+.takeaway li small { margin-left:8px; color:var(--soft); font-size:12.5px; } .takeaway li span { display:block; font-size:13.5px; line-height:1.45; color:var(--soft); margin-top:2px; }
+.takeaway button { padding:6px 12px; border-radius:9px; border:1px solid var(--line); background:var(--panel); font-size:14px; font-weight:600; } .takeaway button.main-button { border-color:transparent; }
+.ev-side section.plain { background:transparent; }
+@container list (max-width:700px) { .report-sheet { padding:20px 18px 28px; } }
 .inv-hit { fill:transparent; } .inv[data-view="time"] .inv-hit, .inv[data-view="time"] .inv-bars { cursor:crosshair; }
 .inv-brush { fill:color-mix(in srgb, var(--accent) 14%, transparent); stroke:var(--accent); stroke-width:1.5; pointer-events:none; } .inv:not([data-view="time"]) .inv-brush { display:none; }
 .inv-ring { fill:none; stroke:var(--ink); stroke-width:2; pointer-events:none; } .inv-span { fill:var(--c); fill-opacity:.45; pointer-events:none; } .inv-sweep { stroke:var(--accent); stroke-width:2; pointer-events:none; }
@@ -1475,7 +1523,7 @@ window.Explorer = (() => {
     try { localStorage.setItem(OFFERED, "1"); } catch { /* not kept */ }
   };
 
-  function open(root, source, { left = [], right = [], say = () => {}, start = "" } = {}) {
+  function open(root, source, { left = [], right = [], say = () => {}, start = "", report = null } = {}) {
     const key = "explorer" + Date.now() + Math.random();
     let stack = [], pos = -1, turn = 0, here = null, chosen = null, view = "list", by = "files", group = "severity";
     let sort = { by: "severity", desc: true }, reviewer = "", lastPicked = "";
@@ -1580,13 +1628,13 @@ window.Explorer = (() => {
     const mode = (name, ...inside) => {
       const b = el("button", { type: "button", onclick: () => {
         if (name !== "triage") { if (at().place !== name) go({ place: name, folder: at().folder }); }
-        else if (["investigate", "evidence"].includes(at().place)) openFolder(at().folder);
+        else if (["investigate", "evidence", "report"].includes(at().place)) openFolder(at().folder);
       } }, ...inside);
       b.dataset.mode = name;
       return b;
     };
-    const modes = source.findings ? el("div", { className: "choice mode", role: "group", ariaLabel: "What to do with this listing" },
-      ...(source.evidence ? [mode("evidence", "Evidence")] : []), mode("triage", "Triage"), mode("investigate", icon("pulse"), "Investigate")) : "";
+    const modes = source.findings ? el("div", { className: "choice mode" + (source.evidence ? " numbered" : ""), role: "group", ariaLabel: "What to do with this listing" },
+      ...(source.evidence ? [mode("evidence", "Evidence")] : []), mode("triage", "Triage"), mode("investigate", icon("pulse"), "Investigate"), ...(report ? [mode("report", "Report")] : [])) : "";
     const help = menu("Help", "help", [
       ["Take the tour", () => startTour(), "A click-through of each part of this page"],
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
@@ -1668,7 +1716,7 @@ window.Explorer = (() => {
         if (last) b.setAttribute("aria-current", "page");
         return el("span", {}, i ? icon("chevron") : "", b);
       });
-      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low", investigate: "Investigate", evidence: "Evidence" }[place])));
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low", investigate: "Investigate", evidence: "Evidence", report: "Report" }[place])));
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
@@ -1693,7 +1741,7 @@ window.Explorer = (() => {
     }
     function paintViews() {
       for (const b of views.querySelectorAll("button")) b.ariaPressed = String(at().place === "folder" && b.dataset.view === view);
-      const now = at().place, apart = now === "investigate" || now === "evidence";
+      const now = at().place, apart = now === "investigate" || now === "evidence" || now === "report";
       app.classList.toggle("investigating", apart);
       if (modes) for (const b of modes.children) b.ariaPressed = String(b.dataset.mode === (apart ? now : "triage"));
     }
@@ -1816,6 +1864,7 @@ window.Explorer = (() => {
       if (now.place === "index") return labelIndex(mine);
       if (now.place === "investigate") return investigate(mine);
       if (now.place === "evidence") return evidencePage(mine);
+      if (now.place === "report" && report) return reportPage(mine);
       const box = el("div", { className: "view " + view }), parts = [box], f = here.folder;
       if (f.state === "off") parts.unshift(el("p", { className: "notice" }, "This folder is left out of the totals. ", el("button", { type: "button", onclick: guard(async () => { await source.tick(f, true); await ticksChanged(); }) }, "Put it back")));
       if (view === "list" || view === "tiles") {
@@ -2114,7 +2163,7 @@ window.Explorer = (() => {
     // it cannot say, where it lives and how to look at it yourself. One beside each kind, not one on every row,
     // and nothing a person needs is only in the card.
     const LEARN = source.learn || {};
-    const SRC_LEARN = { journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell" };
+    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools" };
     const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
       [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"]];
@@ -2235,7 +2284,7 @@ window.Explorer = (() => {
       const near = el("section", { className: "inv-near", ariaLabel: "Findings in view, in time order", hidden: true });
       let inView = null, nearTimer = 0;
       // Up close: the findings in view and, from a collection, everything else its evidence saw, in the order it happened.
-      const kinds = [["findings", "Findings"], ...(source.events ? [["journal", "Change journal"], ["prefetch", "Prefetch"], ["bin", "Recycle Bin"], ["registry", "Registry"], ["logs", "Event logs"], ["srum", "SRUM"], ["links", "Shortcuts and tasks"]].filter(([k]) => has[k]) : [])];
+      const kinds = [["findings", "Findings"], ...(source.events ? [["journal", "Change journal"], ["prefetch", "Prefetch"], ["bin", "Recycle Bin"], ["registry", "Registry"], ["logs", "Event logs"], ["srum", "SRUM"], ["links", "Shortcuts and tasks"], ["browser", "Browser history"], ["tools", "Tool logs"]].filter(([k]) => has[k]) : [])];
       inv.hide = inv.hide || new Set();
       inv.q = inv.q || "";
       const close = () => inv.view === "time" && !!inView && inView[1] - inView[0] <= 3 * 864e5;
@@ -2248,7 +2297,7 @@ window.Explorer = (() => {
       }));
       const filter = el("input", { type: "search", placeholder: "Filter by name", ariaLabel: "Filter the list by name", value: inv.q, oninput: () => { clearTimeout(typing); typing = setTimeout(() => { inv.q = filter.value.trim(); paintNear(); }, 200); } });
       near.replaceChildren(el("div", { className: "near-top" }, nearTitle, explain("timeline"), ...(kinds.length > 1 ? [chips, filter] : [])), nearRows);
-      const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", logs: "Event log", srum: "SRUM", links: "Shortcut or task" };
+      const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", logs: "Event log", srum: "SRUM", links: "Shortcut or task", browser: "Browser", tools: "Tool log" };
       const openedButton = el("button", { type: "button", className: "link", hidden: true }, "List the files last opened in this period");
       main.replaceChildren(top,
         el("p", {}, `${plural(data.findings.length, "finding")} from ${plural(groups.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC." : "Times are as the listing gives them."}${also.length ? ` Also read: ${also.join(", ").replace(/, ([^,]*)$/, " and $1")}${data.utc ? "" : ", whose times are UTC"}.` : ""}`, explain("timestamps")),
@@ -2330,6 +2379,14 @@ window.Explorer = (() => {
         const tag = seenIn(f);
         const step = (by) => el("button", { type: "button", disabled: !items[it.index + by], onclick: () => choose(it.index + by) }, by < 0 ? "Previous" : "Next");
         const mark = el("button", { type: "button", className: "main-button", ariaPressed: String(done), onclick: () => setCheck(r, !done) }, done ? icon("tick") : "", done ? "Checked" : "Mark as checked");
+        const steps = storyOf(f, r), stamped = steps.map((x) => (x.t ? V.timeOf(x.t) : null)).filter((ms) => ms !== null);
+        // Zoom the time line to the stretch this finding's records cover, with a little room either side.
+        const onLine = stamped.length && chart.hasDates && inv.view === "time" ? el("button", { type: "button", className: "link", onclick: () => {
+          const from = Math.min(...stamped), to = Math.max(...stamped), pad = Math.max(30 * 60e3, (to - from) * 0.1);
+          inv.zoom = "custom";
+          chart.zoom([from - pad, to + pad]);
+          stageBox.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        } }, "See it on the time line") : "";
         finding.replaceChildren(
           el("div", { className: "finding-top" }, el("span", { className: "small" }, `${marks === "marks" ? "Mark" : "Finding"} ${num(it.index + 1)} of ${num(items.length)}, in time order`), el("span", { className: "gap" }), step(-1), step(1)),
           el("p", { className: "finding-q" }, el("i", { className: "dot q" + it.q }), questions[it.q].title, el("span", { className: "weight w" + r.weight }, WEIGHTS[r.weight])),
@@ -2337,8 +2394,6 @@ window.Explorer = (() => {
           el("p", { className: "finding-when" }, ...when, tag ? el("span", { className: "gone-tag" }, tag) : ""),
           f.name ? el("p", { className: "finding-path" }, (journal && f.log && !f.log.known ? "(folder not known)\\" : f.folder ? f.folder + "\\" : "") + f.name, journal || event || record ? "" : el("small", {}, " " + size(f.size))) : "",
           event ? el("p", { className: "finding-said" }, event.what, event.who ? " · " : "", event.who ? el("b", {}, event.who) : "", event.detail ? " · " + event.detail : "") : "",
-          event && event.n > 1 && f.first ? el("p", { className: "small" }, `It happened ${num(event.n)} times. The first was ${clock(f.first)}.`) : "",
-          event && (event.sent || event.received) ? el("p", { className: "small" }, `Sent ${size(event.sent)} in all, and received ${size(event.received)}.`) : "",
           event && event.command ? el("pre", { className: "cmd" }, event.command) : "",
           record ? el("p", { className: "small" }, "The file list does not have this file. The records below still name it, which is how a tool that was deleted is often found.") : "",
           journal ? el("p", { className: "small" }, f.log && f.log.known ? "The file list no longer has this file. The change journal keeps names for longer than the drive does, but not sizes."
@@ -2347,51 +2402,113 @@ window.Explorer = (() => {
           bin ? el("p", { className: "small" }, `This is where the file was before it was deleted. Its record in the Recycle Bin is ${f.binned}, and the file itself is the $R file beside it.`) : "",
           f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
           more > data.catalogue.cap && !r.many ? el("p", { className: "small" }, `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
-          el("dl", {}, el("dt", {}, "Shows"), el("dd", {}, r.shows), el("dt", {}, "Cannot show"), el("dd", {}, r.cannot), el("dt", {}, "Next"), el("dd", {}, r.next)),
-          added(f),
-          yourself(f, r),
-          event || record ? "" : el("table", { className: "times" }, el("tbody", {}, row(times[0], f.created), row(times[1], f.modified), row("Last opened", f.accessed), row("Record changed", f.changed), f.born && f.born !== f.created ? row("Name written here", f.born) : "")),
-          f.flags.includes("b") ? el("p", { className: "small" }, "The created time is earlier than the time the name was written to this folder. That happens when a file is copied or unpacked into place, and when times are changed on purpose.") : "",
-          f.accessed ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date.") : "",
-          el("div", { className: "finding-buttons" }, mark, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
+          el("div", { className: "finding-body" },
+            el("div", { className: "finding-main" },
+              el("p", { className: "finding-shows" }, r.shows),
+              tilesOf(f, steps),
+              steps.length ? el("h4", {}, "What happened, in order") : "",
+              steps.length ? storyList(steps, it) : "",
+              ...extrasOf(f),
+              f.flags.includes("b") ? el("p", { className: "small" }, "The created time is earlier than the time the name was written to this folder. That happens when a file is copied or unpacked into place, and when times are changed on purpose.") : "",
+              f.accessed ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date.") : ""),
+            el("aside", { className: "finding-side" },
+              el("section", { className: "next" }, el("h4", {}, "What to do next"), el("p", {}, r.next), asksOf(f)),
+              el("section", { className: "cannot" }, el("h4", {}, "What this cannot show"), el("p", {}, r.cannot)),
+              yourself(f, r))),
+          el("div", { className: "finding-buttons" }, mark, onLine, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
       }
 
-      // What the evidence adds to a finding: how often a program ran, what the journal saw of the name, and
-      // where to get more when the collection did not have it.
-      function added(f) {
-        const parts = [];
+      // One finding, joined up: every record of it as one story in time order, whichever file it was read from.
+      function storyOf(f, r) {
+        const steps = [], add = (t, text, src, by, small, row) => { if (t || row) steps.push({ t: t || "", text, src, by, small: small || "", row }); };
+        const listed = !f.event && !["record", "journal", "bin"].includes(f.source), times = r.times || ["Created", "Last changed"];
+        if (listed) {
+          add(f.created, times[0], "mft", "File list");
+          if (f.born && f.born !== f.created) add(f.born, "Name written to this folder", "mft", "File list");
+          if (f.modified !== f.created) add(f.modified, times[1], "mft", "File list");
+          if (f.accessed && f.accessed !== f.modified && f.accessed !== f.created) add(f.accessed, "Last opened", "mft", "File list");
+        }
+        if (f.log) for (const [t, what, other] of f.log.events) add(t, what + (other ? (what === "Renamed" ? " from " : " to ") + other : ""), "journal", "Change journal");
+        if (f.ran && f.ran.runs.length) {
+          // Prefetch keeps the last eight runs: the first and last of them, and how many lie between.
+          const runs = [...f.ran.runs].sort(), n = f.ran.count, last = runs.length - 1;
+          if (last > 0) add(runs[0], n > runs.length ? `Ran. This is the earliest of the last ${num(runs.length)} runs, which is all Prefetch keeps` : "Ran for the first time", "prefetch", "Prefetch");
+          if (last > 1) add(runs[1], `Ran ${last - 1 === 1 ? "once more" : num(last - 1) + " more times"} from here to the last run`, "prefetch", "Prefetch");
+          add(runs[last], last ? `Ran for the last time. ${num(n)} times in all` : n > 1 ? `Ran. ${num(n)} times in all, and this is the only time kept` : "Ran once", "prefetch", "Prefetch");
+        }
+        if (f.source === "bin") add(f.when, "Sent to the Recycle Bin", "bin", "Recycle Bin");
+        for (const x of f.said || []) add(x.t, x.what + (x.who ? " \u00b7 " + x.who : ""), x.src, x.by, x.detail, x);
+        return steps.map((x, i) => [x, i]).sort(([a, i], [b, j]) => (a.t && b.t ? (a.t < b.t ? -1 : a.t > b.t ? 1 : i - j) : a.t ? -1 : b.t ? 1 : i - j)).map(([x]) => x);
+      }
+      // The story as a list. A long one shows its start and its end, with the middle one click away. A day is
+      // written once, on the first step of that day.
+      function storyList(steps, it) {
+        const hidden = inv.story !== it.index && steps.length > 10 ? steps.length - 8 : 0, shown = hidden ? [...steps.slice(0, 4), null, ...steps.slice(-4)] : steps;
+        const told = new Set();
+        const help = (x) => { const id = x.row ? (x.row.learn && LEARN[x.row.learn] ? x.row.learn : SRC_LEARN[x.row.src]) : SRC_LEARN[x.src]; if (!LEARN[id] || told.has(id)) return ""; told.add(id); return explain(id); };
+        let day = "";
+        return el("ol", { className: "story" }, ...shown.map((x) => {
+          if (!x) { day = ""; return el("li", { className: "gap" }, el("button", { type: "button", className: "link", onclick: () => { inv.story = it.index; paintFinding(); } }, `Show the ${num(hidden)} steps in between`)); }
+          const ms = x.t ? V.timeOf(x.t) : null, d = ms === null ? "" : V.dayOf(ms), whole = x.t ? clock(x.t) : "No time kept", same = !!d && d === day;
+          if (d) day = d;
+          return el("li", {}, el("span", { className: "when" }, same ? whole.slice(V.sayTime(ms, false).length + 1) : whole),
+            el("div", {}, el("span", { className: "what" }, x.text), " ", el("span", { className: "src " + x.src }, x.by), help(x), x.small ? el("small", {}, x.small) : "",
+              x.row && x.row.command ? el("code", { className: "ran-as" }, x.row.command) : ""));
+        }));
+      }
+      // What the records add up to, as large figures: how often, how much, and in how many kinds of evidence.
+      function tilesOf(f, steps) {
+        if (!source.evidence) return "";
+        const tiles = [], said = f.said || [], sum = (k) => said.reduce((n, x) => n + (x[k] || 0), 0);
+        const counted = f.ran ? f.ran.count : Math.max(0, ...said.filter((x) => x.learn === "userassist").map((x) => x.n || 0));
+        if (f.event && f.event.n > 1) tiles.push(["Happened", plural(f.event.n, "time"), f.first ? "first on " + clock(f.first) : ""]);
+        if (counted) tiles.push(["Ran", plural(counted, "time"), f.ran ? "counted by Prefetch" : "counted by UserAssist"]);
+        const sent = f.event ? f.event.sent : sum("sent"), received = f.event ? f.event.received : sum("received");
+        if (sent || received) tiles.push(["Sent", size(sent), `and received ${size(received)}, counted by SRUM`]);
+        const kinds = [...new Set(steps.map((x) => x.by))];
+        if (!f.event && kinds.length) tiles.push(["Seen in", `${plural(kinds.length, "kind")} of evidence`, kinds.join(", ")]);
+        return tiles.length ? el("div", { className: "figures" }, ...tiles.map(([label, value, small]) => el("div", { className: "figure" }, el("span", {}, label), el("b", {}, value), small ? el("small", {}, small) : ""))) : "";
+      }
+      // The questions a finding raises. Each is answered from a record that was read, or left open with the
+      // file that would answer it, so a person knows what to go and get.
+      function asksOf(f) {
+        if (!source.evidence || f.event) return "";
+        const said = f.said || [], name = f.name || "", program = /\.(exe|com|scr|dll|bat|cmd|ps1|msi)$/i.test(name), fetched = program || /\.(zip|7z|rar|iso|img)$/i.test(name);
+        const asks = [], ask = (q, answer, open, get) => asks.push({ q, answer, open, get });
+        if (program) {
+          const counted = said.find((x) => x.n);
+          ask("How often did it run?", f.ran ? `Prefetch: ${plural(f.ran.count, "time")}.` : counted ? `${counted.by}: ${plural(counted.n, "time")}.` : "",
+            has.prefetch ? "Prefetch has no file for it. Either it never ran, or its Prefetch file was deleted." : "Prefetch counts every run and keeps the last eight times.", has.prefetch ? "" : "Add the Prefetch folder");
+          const who = said.find((x) => x.who && !/^S-1-/i.test(x.who) && (x.learn === "userassist" || x.learn === "bam" || x.kind === "process"));
+          ask("Which account ran it?", who ? `${who.by}: ${who.who}.` : "",
+            has.registry ? "The registry hives that were read do not name it. Check that each profile's NTUSER.DAT was collected." : "UserAssist and BAM, in the registry, name the account that started a program.", has.registry ? "" : "Add the registry hives");
+          const sent = said.reduce((n, x) => n + (x.sent || 0), 0), got = said.reduce((n, x) => n + (x.received || 0), 0);
+          ask("How much did it send?", sent || got ? `SRUM: ${size(sent)} sent, ${size(got)} received.` : "",
+            has.srum ? "SRUM has no record of it using the network." : "SRUM counts the bytes each program sent, hour by hour.", has.srum ? "" : "Add SRUDB.dat");
+        }
+        if (fetched) {
+          const down = said.find((x) => x.kind === "download");
+          ask("Where did it come from?", down ? `${down.by}: ${down.detail}.` : "",
+            has.browser ? "The browser history that was read has no download of this name. It may have arrived another way." : "A browser's history keeps each download with the address it came from.", has.browser ? "" : "Add the browser history");
+        }
+        ask("When did it arrive, and was it deleted?", f.log ? `the change journal: ${f.log.made ? "created " + clock(f.log.made) : "its name is there"}${f.log.gone ? ", deleted " + clock(f.log.gone) : ""}.` : "",
+          has.journal ? "The journal that was read does not go back far enough to have this name." : "The change journal has the minute a name was created, renamed and deleted.", has.journal ? "" : "Add the change journal");
+        return el("ul", { className: "asks" }, ...asks.map((a) => el("li", { className: a.answer ? "done" : "open" }, el("b", {}, a.q), el("span", {}, a.answer ? "Answered from " + a.answer : a.open),
+          a.get && !a.answer ? el("button", { type: "button", className: "link", onclick: () => go({ place: "evidence", folder: at().folder }) }, a.get) : "")));
+      }
+      // What a record says besides its times.
+      function extrasOf(f) {
+        const out = [], note = (...parts) => out.push(el("p", { className: "small" }, ...parts));
         if (f.ran) {
           const from = f.ran.files.map((x) => x.path).filter(Boolean)[0];
-          parts.push(el("dt", {}, "Prefetch", explain("prefetch")), el("dd", {}, `Ran ${plural(f.ran.count, "time")}${f.ran.files.length > 1 ? `, counted in ${num(f.ran.files.length)} Prefetch files` : ""}. `,
-            f.ran.runs.length ? `${f.ran.runs.length > 1 ? `The last ${num(f.ran.runs.length)} runs` : "Last run"}: ${f.ran.runs.map(clock).join(", ")}.` : "",
-            from ? el("span", { className: "more" }, "Ran from ", el("code", {}, from), ".") : "",
-            f.ran.outside.length ? el("span", { className: "more" }, "Loaded as it started, from outside Windows: ", ...f.ran.outside.flatMap((x, i) => [i ? ", " : "", el("code", {}, x)]), f.ran.more ? ` and ${num(f.ran.more)} more.` : ".") : ""));
+          if (f.ran.files.length > 1) note(`Its runs are counted in ${num(f.ran.files.length)} Prefetch files.`);
+          if (from) note("Prefetch says it ran from ", el("code", {}, from), ".");
+          if (f.ran.outside.length) note("Loaded as it started, from outside Windows: ", ...f.ran.outside.flatMap((x, i) => [i ? ", " : "", el("code", {}, x)]), f.ran.more ? ` and ${num(f.ran.more)} more.` : ".");
         }
-        if (f.log) {
-          parts.push(el("dt", {}, "Change journal", explain("journal")), el("dd", {},
-            el("ol", { className: "log" }, ...f.log.events.map(([t, what, other]) => el("li", {}, el("span", { className: "when" }, clock(t)), what + (other ? (what === "Renamed" ? " from " : " to ") + other : "")))),
-            f.log.n > f.log.events.length ? el("span", { className: "more" }, `${num(f.log.n)} records in all. These are the first eight and the newest eight.`) : "",
-            !f.log.known && f.source !== "journal" ? el("span", { className: "more" }, "Matched on the name alone: without a $MFT read with it, the journal does not say which folder each record was in.") : ""));
-        }
-        if (f.said && f.said.length) {
-          // One "?" for each kind of record, beside the first line from it.
-          const told = new Set();
-          const help = (x) => { const id = x.learn && LEARN[x.learn] ? x.learn : SRC_LEARN[x.src]; if (told.has(id)) return ""; told.add(id); return explain(id); };
-          parts.push(el("dt", {}, "Other records"), el("dd", {},
-            el("ol", { className: "log said" }, ...f.said.map((x) => el("li", {}, el("span", { className: "when" }, x.t ? clock(x.t) : "No time kept"), el("span", { className: "src " + x.src }, x.by), help(x),
-              el("span", {}, " " + x.what + (x.who ? " · " + x.who : "")), x.detail ? el("small", {}, x.detail) : ""))),
-            f.saidMore ? el("span", { className: "more" }, `And ${num(f.saidMore)} more that are not listed.`) : ""));
-        }
-        if (source.evidence && !f.event) {
-          const hints = [], program = /\.(exe|com|scr|pf|dll|bat|cmd|ps1)$/i.test(f.name);
-          if (!has.prefetch && /\.(exe|com|scr|pf)$/i.test(f.name)) hints.push("the Prefetch folder (C:\\Windows\\Prefetch) says how many times it ran, and when");
-          if (!has.journal) hints.push("the change journal (C:\\$Extend\\$J) says when this name was created, renamed or deleted");
-          if (!has.registry && program && hints.length < 3) hints.push("the registry hives (SYSTEM, and NTUSER.DAT in each profile) say which account ran it");
-          if (!has.srum && program && hints.length < 3) hints.push("SRUM (C:\\Windows\\System32\\sru\\SRUDB.dat) says how much data it sent");
-          if (hints.length) parts.push(el("dt", {}, "To see more"), el("dd", {}, (f.said || f.ran || f.log ? "" : "This was read from the file list alone. ") + "Opened with it, " + hints.join(", and ") + ". ",
-            el("button", { type: "button", className: "link", onclick: () => go({ place: "evidence", folder: at().folder }) }, "What to add")));
-        }
-        return parts.length ? el("dl", { className: "added" }, ...parts) : "";
+        if (f.log && f.log.n > f.log.events.length) note(`The journal has ${num(f.log.n)} records of this name. These are the first eight and the newest eight.`);
+        if (f.log && !f.log.known && f.source !== "journal") note("The journal's records are matched on the name alone: without a $MFT read with it, the journal does not say which folder each was in.");
+        if (f.saidMore) note(`${num(f.saidMore)} more records name it and are not listed.`);
+        return out;
       }
 
       // "Check this yourself": where each thing on the card was read, and how to look at it by hand. Closed until
@@ -2488,31 +2605,36 @@ window.Explorer = (() => {
 
     // What a collection held besides its file list: what was read, what is known but not read yet, and what
     // would add more. The first three are read by the website; the rest are named so nobody has to guess.
+    // Each kind: the question it answers, what it is called, where it lives, and what it adds.
     const EVIDENCE = [
-      ["journal", "Change journal", "C:\\$Extend\\$J", "Every file created, renamed or deleted over the last days or weeks, with the time. It still has the names of files that are gone from the drive."],
-      ["prefetch", "Prefetch", "C:\\Windows\\Prefetch", "Which programs ran, how many times, and the last eight times each one ran."],
-      ["bin", "Recycle Bin records", "the $I files in C:\\$Recycle.Bin", "What was deleted, when, how big it was and where it had been."],
-      ["registry", "Registry hives", "C:\\Windows\\System32\\config, and NTUSER.DAT in each profile", "USB drives, programs set to start by themselves, Remote Desktop use and the folders someone browsed."],
-      ["srum", "SRUM", "C:\\Windows\\System32\\sru\\SRUDB.dat", "How much data each program sent and received, hour by hour, for the last month or two."],
-      ["logs", "Event logs", "C:\\Windows\\System32\\winevt\\Logs", "Sign-ins, new services and tasks, and logs being cleared."],
-      ["links", "Shortcuts and jump lists", "Recent, in each profile", "Which files, folders and drives were opened."],
-      ["tasks", "Scheduled tasks", "C:\\Windows\\System32\\Tasks", "What is set to run by itself, the command it runs and who set it up."],
-      ["history", "PowerShell history", "ConsoleHost_history.txt, in each profile", "The commands each account typed into PowerShell."],
+      ["journal", "What changed, and what was deleted", "Change journal", "C:\\$Extend\\$J", "Every file created, renamed or deleted over the last days or weeks, with the time. It still has the names of files that are gone from the drive."],
+      ["prefetch", "Programs that ran, and when", "Prefetch", "C:\\Windows\\Prefetch", "Which programs ran, how many times, and the last eight times each one ran."],
+      ["bin", "What was sent to the Recycle Bin", "Recycle Bin records", "the $I files in C:\\$Recycle.Bin", "What was deleted, when, how big it was and where it had been."],
+      ["registry", "Settings, devices and things set to start", "Registry hives", "C:\\Windows\\System32\\config, and NTUSER.DAT and UsrClass.dat in each profile", "USB drives, programs set to start by themselves, which account ran what, Remote Desktop use and the folders someone browsed."],
+      ["srum", "How much data each program sent", "SRUM", "C:\\Windows\\System32\\sru\\SRUDB.dat", "How much data each program sent and received, hour by hour, for the last month or two."],
+      ["logs", "Sign-ins, services and cleared logs", "Event logs", "C:\\Windows\\System32\\winevt\\Logs", "Who signed in and from where, new services, tasks and accounts, PowerShell scripts, and logs being cleared."],
+      ["links", "Files and drives that were opened", "Shortcuts and jump lists", "Recent, in each profile", "Which files, folders and drives were opened, including ones on USB drives and network shares."],
+      ["tasks", "What is set to run by itself", "Scheduled tasks", "C:\\Windows\\System32\\Tasks", "What is set to run by itself, the command it runs and who set it up."],
+      ["history", "Commands that were typed", "PowerShell history", "ConsoleHost_history.txt, in each profile", "The commands each account typed into PowerShell."],
+      ["browser", "What was downloaded and searched for", "Browser history", "the History file in each Chrome or Edge profile, and places.sqlite for Firefox", "What was downloaded and from where, the pages visited and what was searched for."],
+      ["tools", "Remote control sessions, and where copies went", "Remote tool logs and settings", "AnyDesk and TeamViewer logs, rclone.conf, setupapi.dev.log, saved .rdp files and SSH keys", "Remote control sessions, where a copying tool was set up to send to, and USB drives being set up."],
     ];
-    const EVIDENCE_LEARN = { history: "powershell" };
+    const EVIDENCE_LEARN = { history: "powershell", tools: "remote-tools" };
+    const COLLECTOR = "https://github.com/dandwhelan/trawlpiicheck/tree/main/collector";
     async function evidencePage(mine) {
       const data = await source.evidence();
       if (mine !== turn) return;
       const top = el("div", { className: "results-top" }, el("h2", {}, "Evidence"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
       const kind = (k) => (data.ready && data.kinds[k]) || { files: 0, read: 0 }, readable = new Set(["journal", "prefetch", "bin", ...Object.keys((data.ready && data.readers) || {}).filter((k) => data.readers[k])]);
       const more = (data.ready && data.more) || { files: [], machine: [], lists: [] };
-      // What one of the other readers read: each file, how much was in it and how far back it goes.
+      // What one of the other readers read: how many files, and each one's own line for whoever wants it.
       const filesOf = (k) => {
-        const mine = more.files.filter((f) => f.kind === k), n = kind(k).files, shown = mine.slice(0, 12);
-        return el("span", {}, `${num(mine.length)} of ${plural(n, "file")} read.${k === "logs" && n > mine.length ? " The others are logs Trawl does not look in." : ""}`,
-          el("ul", { className: "ev-files" }, ...shown.map((f) => el("li", {}, el("b", {}, f.name.replace(/%4/g, "/")), ` ${f.what !== f.name ? f.what + ". " : ""}${f.records ? plural(f.records, "record") : ""}${f.from && f.to ? `, from ${V.sayTime(V.timeOf(f.from))} to ${V.sayTime(V.timeOf(f.to))}` : ""}${f.events ? `; ${num(f.events)} put on the time line` : ""}.`,
-            ...f.notes.map((note) => el("small", {}, note))))),
-          mine.length > shown.length ? el("small", {}, `And ${num(mine.length - shown.length)} more.`) : "");
+        const mine = more.files.filter((f) => f.kind === k), n = kind(k).files, shown = mine.slice(0, 12), records = mine.reduce((sum, f) => sum + (f.records || 0), 0), onLine = mine.reduce((sum, f) => sum + (f.events || 0), 0);
+        return el("span", {}, `${num(mine.length)} of ${plural(n, "file")} read${records ? ", " + plural(records, "record") : ""}${onLine ? `, ${num(onLine)} on the time line` : ""}.${k === "logs" && n > mine.length ? " The others are logs Trawl does not look in." : ""}`,
+          el("details", { className: "ev-each" }, el("summary", {}, "Each file"),
+            el("ul", { className: "ev-files" }, ...shown.map((f) => el("li", {}, el("b", {}, f.name.replace(/%4/g, "/")), ` ${f.what !== f.name ? f.what + ". " : ""}${f.records ? plural(f.records, "record") : ""}${f.from && f.to ? `, from ${V.sayTime(V.timeOf(f.from))} to ${V.sayTime(V.timeOf(f.to))}` : ""}${f.events ? `; ${num(f.events)} put on the time line` : ""}.`,
+              ...f.notes.map((note) => el("small", {}, note))))),
+            mine.length > shown.length ? el("small", {}, `And ${num(mine.length - shown.length)} more.`) : ""));
       };
       const j = data.ready && data.journal;
       const detail = {
@@ -2520,35 +2642,76 @@ window.Explorer = (() => {
         prefetch: () => `${plural(data.prefetch.programs, "program")}, ${plural(data.prefetch.runs, "run time")}.`,
         bin: () => `${plural(data.bin.records, "record")}.`,
       };
-      const line = (title, words, small, learn) => el("li", {}, el("b", {}, title, explain(learn)), el("span", {}, words), small ? el("small", {}, small) : "");
+      // One row for each kind: the question it answers, what was found, and whether it was read.
+      const row = (state, question, title, words, small, learn) => el("li", { className: state },
+        el("div", { className: "ev-q" }, el("b", {}, question, learn ? explain(learn) : ""), el("small", {}, title)),
+        el("div", { className: "ev-a" }, el("span", {}, words), small ? el("small", {}, small) : ""),
+        el("span", { className: "ev-pill" }, state === "read" ? "Read" : state === "waiting" ? "Not read" : "Not here"));
       const read = [], waiting = [], absent = [];
-      if (data.ready) read.push(line("File list", data.index ? `${data.index}. The files and folders in Triage come from this.` : "There is no $MFT in this collection, so Triage lists only the files that were collected.", "", "mft"));
-      for (const [k, title, where, adds] of EVIDENCE) {
+      if (data.ready) read.push(row(data.index ? "read" : "absent", "Every file on the drive", "File list ($MFT)", data.index ? `${data.index}. The files and folders in Triage come from this.` : "There is no $MFT in this collection, so Triage lists only the files that were collected.", "", "mft"));
+      for (const [k, question, title, where, adds] of EVIDENCE) {
         const n = kind(k).files, got = kind(k).read;
         const learn = EVIDENCE_LEARN[k] || k;
-        if (readable.has(k) && got) read.push(line(title, detail[k] ? detail[k]() : filesOf(k), adds, learn));
-        else if (n && !readable.has(k)) waiting.push(line(title, `${plural(n, "file")}. Investigate lists them by name, but Trawl does not read inside them here.`, adds, learn));
-        else if (n) waiting.push(line(title, `${plural(n, "file")}, none of them one Trawl could read.`, adds, learn));
-        else absent.push(line(title, `Not here. It is ${where}.`, adds, learn));
+        if (readable.has(k) && got) read.push(row("read", question, title, detail[k] ? detail[k]() : filesOf(k), "", learn));
+        else if (n && !readable.has(k)) waiting.push(row("waiting", question, title, `${plural(n, "file")}. Investigate lists them by name, but Trawl does not read inside them here.`, adds, learn));
+        else if (n) waiting.push(row("waiting", question, title, `${plural(n, "file")}, none of them one Trawl could read.`, adds, learn));
+        else absent.push(row("absent", question, title, `Where to find it: ${where}.`, adds, learn));
       }
+      // How much is on the time line, and the way to it.
+      const onLine = data.ready ? (j ? j.kept : 0) + (data.prefetch ? data.prefetch.runs : 0) + (data.bin ? data.bin.records : 0) + more.files.reduce((sum, f) => sum + (f.events || 0), 0) : 0;
+      const now = data.ready ? el("div", { className: "ev-now" }, el("small", {}, "On the time line now"), el("b", {}, num(onLine)), el("span", {}, `${onLine === 1 ? "record" : "records"} from ${plural(read.filter((li) => li.className === "read").length, "kind")} of evidence, beside the file list's own times.`),
+        el("button", { type: "button", onclick: () => go({ place: "investigate", folder: at().folder }) }, icon("pulse"), "Open Investigate")) : "";
       const add = source.addEvidence ? el("button", { type: "button", className: "main-button", onclick: () => source.addEvidence() }, "Add files") : "";
-      main.replaceChildren(top,
-        el("p", {}, data.ready ? `This collection has ${plural(data.files, "file")}. Trawl reads the ones below inside this tab, and puts what they say on the Investigate time line.`
-          : "This is a file list by itself. Open it together with the files below and Trawl reads those too, and puts what they say on the Investigate time line."),
-        more.machine.length ? el("section", { className: "ev machine" }, el("h3", {}, "This machine", explain("registry")),
-          el("dl", {}, ...more.machine.slice(0, 60).flatMap((m) => [el("dt", {}, m.label), el("dd", {}, m.value, m.from ? el("small", {}, m.from) : "")]))) : "",
-        read.length ? el("section", { className: "ev" }, el("h3", {}, "Read", explain("collection")), el("ul", {}, ...read)) : "",
-        more.lists.length ? el("section", { className: "ev typed" }, el("h3", {}, "Typed and opened", explain("mru")),
-          el("p", {}, "Lists Windows keeps in the order things were typed or opened, newest first. Only the list as a whole has a time: when it last changed."),
-          ...more.lists.slice(0, 80).map((l) => el("details", {}, el("summary", {}, el("b", {}, l.title), [l.who, l.t ? "last changed " + V.sayTime(V.timeOf(l.t)) : "", plural(l.rows.length, "line")].filter(Boolean).join(" · "),
-            l.rows.some((row) => row.note) ? el("span", { className: "gone-tag" }, "Worth reading") : ""),
-          el("ol", {}, ...l.rows.map((row) => el("li", { className: row.note ? "marked" : "" }, el("code", {}, row.text), row.note ? el("small", {}, row.note) : ""))), l.from ? el("small", {}, "Read in " + l.from) : ""))) : "",
-        waiting.length ? el("section", { className: "ev" }, el("h3", {}, "In the collection, not read"), el("ul", {}, ...waiting)) : "",
-        absent.length ? el("section", { className: "ev" }, el("h3", {}, "Not in this collection"), el("ul", {}, ...absent)) : "",
-        data.ready && data.failed.length ? el("section", { className: "ev" }, el("h3", {}, "Could not be read"), el("ul", {}, ...data.failed.map((x) => line(x.path, x.why, "")))) : "",
-        add ? el("section", { className: "ev" }, el("h3", {}, "Add more"),
-          el("p", {}, `A collection zip from KAPE, CyLR or Velociraptor has most of these, and can be opened as it is. Loose files work too: the change journal is a file called $J${readable.has("registry") ? ", Prefetch files end in .pf, and the registry hives are SYSTEM, SOFTWARE and NTUSER.DAT" : " and Prefetch files end in .pf"}. What is open now is read again with them.`), add) : "",
-        el("p", { className: "small" }, "These files are records Windows keeps about the machine. Trawl still does not open any document, and it never reads the SECURITY hive or password hashes."));
+      main.replaceChildren(top, el("div", { className: "ev-layout" },
+        el("div", { className: "ev-main" },
+          el("p", {}, data.ready ? `This collection has ${plural(data.files, "file")}. Each kind of record answers a different question. Trawl reads them inside this tab and puts what they say on one time line.`
+            : "This is a file list by itself. Open it together with the files below and Trawl reads those too, and puts what they say on one time line."),
+          el("section", { className: "ev kinds" }, el("h3", {}, data.ready ? "In this collection" : "What a collection adds", explain("collection")), el("ul", {}, ...read, ...waiting, ...absent)),
+          more.machine.length ? el("section", { className: "ev machine" }, el("h3", {}, "This machine", explain("registry")),
+            el("dl", {}, ...more.machine.slice(0, 60).flatMap((m) => [el("dt", {}, m.label), el("dd", {}, m.value, m.from ? el("small", {}, m.from) : "")]))) : "",
+          more.lists.length ? el("section", { className: "ev typed" }, el("h3", {}, "Lists worth reading", explain("mru")),
+            el("p", {}, "Lists that Windows and the programs on it keep: what was typed, opened, searched for, saved or allowed in. Most have a time for the list as a whole only: when it last changed."),
+            ...more.lists.slice(0, 80).map((l) => el("details", {}, el("summary", {}, el("b", {}, l.title), [l.who, l.t ? "last changed " + V.sayTime(V.timeOf(l.t)) : "", plural(l.rows.length, "line")].filter(Boolean).join(" · "),
+              l.rows.some((row) => row.note) ? el("span", { className: "gone-tag" }, "Worth reading") : ""),
+            el("ol", {}, ...l.rows.map((row) => el("li", { className: row.note ? "marked" : "" }, el("code", {}, row.text), row.note ? el("small", {}, row.note) : ""))), l.from ? el("small", {}, "Read in " + l.from) : ""))) : "",
+          data.ready && data.failed.length ? el("section", { className: "ev failed" }, el("h3", {}, "Could not be read"), el("ul", {}, ...data.failed.map((x) => el("li", {}, el("b", {}, x.path), el("span", {}, x.why))))) : ""),
+        el("aside", { className: "ev-side" },
+          now,
+          add ? el("section", {}, el("h3", {}, "Add more"),
+            el("p", {}, `Drop in whatever is marked "Not here" and it is read with what is open now. Loose files work: the change journal is a file called $J${readable.has("registry") ? ", Prefetch files end in .pf, and the registry hives are SYSTEM, SOFTWARE and NTUSER.DAT" : " and Prefetch files end in .pf"}.`), add) : "",
+          el("section", {}, el("h3", {}, "No collection yet?"),
+            el("p", {}, "Run the Trawl collector on the machine as an administrator. It copies these records into one zip and changes nothing else on purpose. Read its page first: it says what it leaves behind."),
+            el("a", { className: "ev-link", href: COLLECTOR, target: "_blank", rel: "noopener noreferrer" }, "Get the collector"),
+            el("p", { className: "small" }, "Already use KAPE, CyLR or Velociraptor? Drop their zip as it is.")),
+          el("p", { className: "small" }, "These files are records Windows keeps about the machine. Trawl still does not open any document, and it never reads the SECURITY hive or password hashes."))));
+    }
+
+    // ------------------------------------------------------------ report
+
+    // The case report, shown as the page it will be, beside everything else there is to take away.
+    async function reportPage(mine) {
+      const top = el("div", { className: "results-top" }, el("h2", {}, "Report"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
+      const sheet = el("div", { className: "report-sheet" });
+      const item = ([title, format, words, run], i) => el("li", {}, el("div", {}, el("b", {}, title), el("small", {}, format), el("span", {}, words)),
+        el("button", { type: "button", className: i ? "" : "main-button", onclick: run }, "Download"));
+      main.replaceChildren(top, el("div", { className: "ev-layout report-layout" },
+        el("div", { className: "ev-main" }, el("p", { className: "report-eyebrow" }, "Report preview"), sheet),
+        el("aside", { className: "ev-side" },
+          el("section", { className: "takeaway" }, el("h3", {}, "Download the case"), el("p", {}, "Made in this browser. Each file opens without Trawl."), el("ul", {}, ...report.items.map(item))),
+          el("section", { className: "plain" }, el("h3", {}, "Treat these like the evidence"), el("p", {}, "They hold file names, account names and times from the machine. Nothing is sent anywhere unless you send it.")),
+          el("p", { className: "small" }, "Tick findings as checked in Investigate and the report says so beside each one."))));
+      try {
+        const html = await (await report.preview()).text();
+        if (mine !== turn) return;
+        // The report is a page of its own. Its styles are kept to this box, with its body's rules put on the box.
+        // Only its body is parsed: a style element in parsed text is one this page's policy turns away.
+        const style = /<style>([\s\S]*?)<\/style>/.exec(html), from = html.indexOf("<body>"), css = new CSSStyleSheet();
+        const doc = new DOMParser().parseFromString(from < 0 ? "" : html.slice(from + 6), "text/html");
+        css.replaceSync((style ? style[1] : "").replace(/(^|\})\s*body\s*\{/g, "$1:host{"));
+        const inside = sheet.attachShadow({ mode: "open" });
+        inside.adoptedStyleSheets = [css];
+        inside.append(...doc.body.childNodes);
+      } catch (e) { if (mine === turn) sheet.replaceChildren(el("p", { className: "notice" }, String((e && e.message) || e))); }
     }
 
     // What counts as High, Medium and Low: every rule, by section and level.
@@ -3330,7 +3493,7 @@ window.JEB_WORKER = function jebWorker() {
     L.examined++;
     if (more.gone) L.goneSeen++;
     const low = name.toLowerCase(), hits = rulesFor(f, folder, low);
-    if (E && !more.gone && (low.endsWith(".lnk") || low === "consolehost_history.txt") && E.lnk.size < 20000) E.lnk.set(folder.toLowerCase() + "\\" + low, [more.created, modified]);
+    if (E && !more.gone && (low.endsWith(".lnk") || low.endsWith(".rdp") || OWN_TIME.has(low)) && E.lnk.size < 20000) E.lnk.set(folder.toLowerCase() + "\\" + low, [more.created, modified]);
     if (!hits) return;
     const path = folder.toLowerCase();
     const { created, changed, born, zero, accessed } = more, gone = more.gone ? 1 : 0;
@@ -4150,10 +4313,12 @@ window.JEB_WORKER = function jebWorker() {
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
     bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(),
-    more: { files: [], machine: [], lists: [], events: [], programs: [], accounts: new Map(), dropped: 0 } });
+    more: { files: [], machine: [], lists: [], events: [], programs: [], accounts: new Map(), dropped: 0, zone: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
   // stored secrets, is left out on purpose and never read.
+  // Small files with no time inside them: a reader is given the file list's times for these.
+  const OWN_TIME = new Set(["consolehost_history.txt", "rclone.conf", ".rclone.conf", "known_hosts", "authorized_keys", "administrators_authorized_keys", "recentservers.xml", "sitemanager.xml", "winscp.ini", "hosts"]);
   const LATER = [
     ["registry", /^(?:system|software|sam)$|(?:^|\\)(?:windows\\system32\\config\\(?:system|software|sam)|ntuser\.dat|usrclass\.dat|amcache\.hve)$/],
     ["srum", /(?:^|\\)srudb\.dat$/],
@@ -4161,6 +4326,8 @@ window.JEB_WORKER = function jebWorker() {
     ["links", /\.(?:lnk|automaticdestinations-ms|customdestinations-ms)$/],
     ["tasks", /(?:^|\\)windows\\system32\\tasks\\[^.]+$/],
     ["history", /(?:^|\\)consolehost_history\.txt$/],
+    ["browser", /(?:^|\\)(?:(?:user data|opera software)\\[^\\]+\\history|places\.sqlite)$|^history$/],
+    ["tools", /(?:^|\\)(?:connection_trace\.txt|ad(?:_svc)?\.trace|connections_incoming\.txt|\.?rclone\.conf|setupapi\.dev(?:\.[0-9_]+)?\.log|known_hosts|(?:administrators_)?authorized_keys|recentservers\.xml|sitemanager\.xml|winscp\.ini|[^\\]+\.rdp)$|(?:^|\\)teamviewer[^\\]*\\connections\.txt$|^connections\.txt$|(?:^|\\)drivers\\etc\\hosts$|^hosts$/],
   ];
 
   // Where a collected file came from, and what kind it is. Collectors keep the path, each under folders of
@@ -4426,11 +4593,11 @@ window.JEB_WORKER = function jebWorker() {
   // the worker as self.TRAWL_READ. A reader gives back plain facts, events and programs. What those mean for
   // Investigate is decided here, in one place, so every reader is held to the same rules.
   const READERS = self.TRAWL_READ || {};
-  const READER_OF = { registry: "registry", srum: "srum", logs: "evtx", links: "links", tasks: "links", history: "links" };
-  const READ_ORDER = ["registry", "logs", "srum", "links", "tasks", "history"];
-  const SAID_BY = { registry: "Registry", srum: "SRUM", logs: "Event log", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history" };
-  const READING = { registry: "the registry", srum: "SRUM", logs: "the event logs", links: "shortcuts and jump lists", tasks: "scheduled tasks", history: "PowerShell history" };
-  const MOST_WHOLE = 768 * 1024 ** 2, MOST_EVENTS = 600000, SAID_A_FINDING = 40, MOST_SMALL = { links: 6000, tasks: 3000, history: 200 };
+  const READER_OF = { registry: "registry", srum: "srum", logs: "evtx", links: "links", tasks: "links", history: "links", browser: "browser", tools: "text" };
+  const READ_ORDER = ["registry", "logs", "srum", "links", "tasks", "history", "browser", "tools"];
+  const SAID_BY = { registry: "Registry", srum: "SRUM", logs: "Event log", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", browser: "Browser history", tools: "Tool logs and settings" };
+  const READING = { registry: "the registry", srum: "SRUM", logs: "the event logs", links: "shortcuts and jump lists", tasks: "scheduled tasks", history: "PowerShell history", browser: "browser history", tools: "tool logs and settings" };
+  const MOST_WHOLE = 768 * 1024 ** 2, MOST_EVENTS = 600000, SAID_A_FINDING = 40, MOST_SMALL = { links: 6000, tasks: 3000, history: 200, browser: 60, tools: 2000 };
   // The logs with something Trawl looks for. The rest are counted and left alone.
   const LOGS_READ = /^(?:security|system|windows powershell|microsoft-windows-(?:powershell|terminalservices-(?:localsessionmanager|remoteconnectionmanager|rdpclient)|windows defender|taskscheduler|bits-client|sysmon)(?:%4|%254|-)operational)\.evtx$/;
 
@@ -4466,6 +4633,7 @@ window.JEB_WORKER = function jebWorker() {
     X.files.push({ kind: s.kind, path: s.path, name: s.name, what: text(got.what || s.name, 120), records: got.records || 0, from: got.from || 0, to: got.to || 0,
       notes: (got.notes || []).slice(0, 8).map((n) => text(n, 400)), counts: (got.counts || []).slice(0, 40), events: (got.events || []).length });
     for (const a of got.accounts || []) if (a && a.sid && (a.name || a.folder)) X.accounts.set(String(a.sid).toUpperCase(), text(a.name || a.folder, 80));
+    if (got.zone && Number.isFinite(got.zone.bias) && Math.abs(got.zone.bias) <= 900) X.zone = { bias: Math.round(got.zone.bias), name: text(got.zone.name, 80) };
     for (const f of got.machine || []) {
       if (X.machine.length >= 300 || !f || X.machine.some((m) => m.label === f.label && m.value === f.value)) continue;
       X.machine.push({ label: text(f.label, 80), value: text(f.value, 300), from: text(f.from, 200) });
@@ -4478,8 +4646,8 @@ window.JEB_WORKER = function jebWorker() {
     for (const e of got.events || []) {
       if (!e || !(e.t > 0) || e.t > 4102444800) continue;
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
-      X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "",
-        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0 });
+      X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "",
+        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120) });
     }
     for (const g of got.programs || []) {
       const p = g && tidy(g.path, g.who && !/^S-1-/i.test(g.who) ? g.who : s.user);
@@ -4500,7 +4668,15 @@ window.JEB_WORKER = function jebWorker() {
   function orderMore() {
     const X = E.more;
     const named = (who) => (/^S-1-/i.test(who) ? X.accounts.get(who.toUpperCase()) || who : who);
-    for (const e of X.events) e.who = named(e.who);
+    for (const e of X.events) {
+      e.who = named(e.who);
+      // A time the machine wrote as its own clock showed it. With the registry's time zone it becomes UTC.
+      if (!e.local) continue;
+      if (X.zone) { e.t += X.zone.bias * 60; e.detail = (e.detail ? e.detail + " " : "") + "Written in the machine's local time and turned into UTC with the time zone in its registry."; }
+      else e.detail = (e.detail ? e.detail + " " : "") + "This is the machine's local time, not UTC: its time zone is not in this collection, so it can be hours out against the other records.";
+      e.detail = e.detail.slice(0, 600);
+      e.local = false;
+    }
     for (const g of X.programs) {
       g.who = named(g.who);
       const ran = BY[g.by] && BY[g.by][1];
@@ -4531,8 +4707,16 @@ window.JEB_WORKER = function jebWorker() {
   const ODD_PLACE = /^(?:users\\|programdata\\|windows\\temp(?:\\|$)|windows\\tasks(?:\\|$)|temp(?:\\|$)|perflogs(?:\\|$)|\$recycle\.bin\\|\\\\)/i;
   const SCRIPTED = /\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl|msiexec)(?:\.exe)?\b/i;
   const odd = (e) => (e.name && ODD_PLACE.test(e.folder + "\\")) || SCRIPTED.test(e.command || e.name);
+  // Windows keeps its own virus protection under ProgramData, and its installer service is msiexec itself.
+  const oddService = (e) => (e.name && ODD_PLACE.test(e.folder + "\\") && !/^programdata\\microsoft\\/i.test(e.folder + "\\")) ||
+    /\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl)(?:\.exe)?\b/i.test(e.command || e.name);
   const PS_WORTH = /-e(?:nc|ncodedcommand)?\s+[a-z0-9+\/=]{20,}|downloadstring|downloadfile|invoke-webrequest|start-bitstransfer|\biwr\b|\biex\b|invoke-expression|frombase64string|add-mppreference|set-mppreference|amsiutils|wevtutil\s+cl|clear-eventlog|vssadmin|shadowcopy|\b(?:rclone|ngrok|plink|mimikatz|rubeus|sharphound|psexec)\b|net1?\s+(?:user|localgroup)\b.*\/add|-windowstyle\s+hidden|bypass/i;
-  const TOOL_NAMES = /\b(?:anydesk|teamviewer|screenconnect|connectwise control|splashtop|atera|rustdesk|logmein|ammyy|netsupport|remote utilities|tightvnc|ultravnc|realvnc|rclone|megasync|megacmd|winscp|filezilla|ngrok|tailscale|zerotier|advanced ip scanner|angry ip scanner|nmap|psexec)\b/i;
+  const TOOLS = "anydesk|teamviewer|screenconnect|connectwise control|splashtop|atera|rustdesk|logmein|ammyy|netsupport|remote utilities|tightvnc|ultravnc|realvnc|rclone|megasync|megacmd|winscp|filezilla|ngrok|tailscale|zerotier|advanced ip scanner|angry ip scanner|nmap|psexec|mimikatz|lazagne|rubeus|sharphound|adfind|procdump|chisel|plink|putty|netscan|softperfect|7z\\d{4}|megatools|restic|cyberduck|freefilesync";
+  const TOOL_NAMES = new RegExp("\\b(?:" + TOOLS + ")\\b", "i");
+  // A downloaded file's name has dots, dashes and underscores where the words end.
+  const toolFile = (e) => TOOL_NAMES.test((e.name + " " + e.host).replace(/[_.\-]+/g, " "));
+  const RUNS_OR_PACKS = /\.(?:exe|msi|msix|dll|scr|com|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|lnk|iso|img|vhd|vhdx|zip|7z|rar|cab|jar|py|appx|appinstaller)$/i;
+  const SHARE_SITES = /(?:^|\.)(?:mega\.nz|mega\.io|transfer\.sh|gofile\.io|file\.io|anonfiles\.com|wetransfer\.com|we\.tl|pastebin\.com|paste\.ee|temp\.sh|catbox\.moe|pixeldrain\.com|sendspace\.com|mediafire\.com|dropmefiles\.com|filebin\.net|ngrok\.io|ngrok-free\.app|trycloudflare\.com)$/i;
   const rdpIn = (e) => e.kind === "rdp-in" || (e.kind === "logon" && /remote desktop/i.test(e.what + " " + e.detail));
   const GB = 1024 ** 3;
   const EV_RULES = [
@@ -4560,12 +4744,22 @@ window.JEB_WORKER = function jebWorker() {
       shows: "An account was made, switched on, had its password reset or was put in a group. Intruders make accounts so they can come back.",
       cannot: "Why. Help desks do the same things every day.",
       next: "Check who did it and whether there is a ticket for it. An account made minutes after a strange sign-in is worth a call.",
-      pick: (e) => (e.kind === "account" || e.kind === "group") && (e.what + " " + e.who + " " + e.detail) },
+      pick: (e) => (e.kind === "account" || e.kind === "group") && e.src !== "registry" && (e.what + " " + e.who + " " + e.detail) },
+    { id: "ev-account-local", question: "persist", weight: 1, needs: "registry", learn: "accounts", title: "A local account on this machine",
+      shows: "The machine's own list of accounts has this one, with when it was made, when its password was last set and when it last signed in.",
+      cannot: "Who made it. Administrator, Guest and a few others are made when Windows is installed. Accounts of a domain are not in this list.",
+      next: "Compare the day each account was made with the day Windows was installed. One made on a day of the break-in comes first.",
+      pick: (e) => e.kind === "account" && e.src === "registry" && e.who },
     { id: "ev-service", question: "persist", weight: 2, needs: "logs", learn: "service-installed", title: "A service was installed",
       shows: "A new service was registered. A service starts by itself and usually runs as SYSTEM, so remote tools and intruders both use them.",
       cannot: "That it is harmful. Software updates install services too.",
       next: "Read the program the service runs and where it lives. One in a user or temporary folder, or with a random name, comes first.",
       pick: (e) => e.kind === "service-installed" && (e.name || e.detail) },
+    { id: "ev-service-odd", question: "persist", weight: 2, needs: "registry", learn: "services", title: "A service runs a script, or a program from an unusual folder",
+      shows: "A service on this machine starts a script host, or a program kept where services do not normally live. A service starts by itself and usually runs as SYSTEM.",
+      cannot: "When it was added. The time is when the service's registry key last changed, and an update changes it too.",
+      next: "Open SYSTEM in Registry Explorer and read the service's ImagePath. Then find the file it names and check when it arrived.",
+      pick: (e) => e.kind === "service" && oddService(e) && (e.folder + "\\" + e.name + " " + e.command.slice(0, 80)) },
     { id: "ev-task", question: "persist", weight: 2, needs: "logs tasks", learn: "tasks", title: "A scheduled task runs a script, or a program from an unusual folder",
       shows: "A task is set to run something by itself: a script host such as PowerShell, or a program kept where programs do not normally live.",
       cannot: "That it is harmful. Updaters for some ordinary software look the same.",
@@ -4580,7 +4774,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Windows Defender's protection was switched off, or a folder, file type or program was put on its list of things not to scan.",
       cannot: "Who did it, from the registry alone. Some software asks for an exclusion when it installs.",
       next: "See what is in the excluded place. Tools are often dropped into a folder right after it is excluded.",
-      pick: (e) => (e.kind === "defender-off" || e.kind === "defender-exclusion") && (e.what + " " + e.detail) },
+      pick: (e) => (e.kind === "defender-off" || e.kind === "defender-exclusion" || e.kind === "service-stopped") && (e.what + " " + e.detail) },
     { id: "ev-defender-found", question: "ran", weight: 3, needs: "logs", learn: "defender", title: "Windows Defender found something",
       shows: "Defender reported a threat by name, with the file it was in.",
       cannot: "That it was stopped, or that it was the only one. A tool that was caught is often followed by one that was not.",
@@ -4591,16 +4785,21 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it worked. The log has what was run, not what came back.",
       next: "Read the whole script in the PowerShell log, event 4104. If it is encoded, decode the Base64 and read that.",
       pick: (e) => e.kind === "powershell" && PS_WORTH.test(e.command || e.detail) && (e.command || e.detail).slice(0, 160) },
-    { id: "ev-usb", question: "devices", weight: 2, needs: "registry", learn: "usb", title: "A USB storage device was plugged in",
+    { id: "ev-usb", question: "devices", weight: 2, needs: "registry tools", learn: "usb", title: "A USB storage device was plugged in",
       shows: "A USB drive was connected to this machine. The registry keeps its make, model and serial number.",
       cannot: "What was copied to or from it. Look for shortcuts and jump lists that point at its drive letter.",
       next: "Match the serial number to a device you can ask about. Check the Recent shortcuts for files opened from a removable drive.",
-      pick: (e) => e.kind === "usb" && (e.detail || e.what) },
+      pick: (e) => e.kind === "usb" && (e.src !== "tools" || e.what.startsWith("USB drive")) && (e.detail || e.what) },
     { id: "ev-rdp-out", question: "remote", weight: 2, needs: "logs registry", learn: "rdp-out", title: "This machine connected out by Remote Desktop",
       shows: "An account on this machine used Remote Desktop to reach another one.",
       cannot: "What was done there. That is in the other machine's records.",
       next: "Collect from the machine it names. Moving from one machine to the next is how an intruder spreads.",
-      pick: (e) => e.kind === "rdp-out" && (e.who + " to " + (e.detail || e.name)) },
+      pick: (e) => e.kind === "rdp-out" && e.src !== "tools" && (e.who + " to " + (e.detail || e.name)) },
+    { id: "ev-rdp-saved", question: "remote", weight: 1, needs: "tools", learn: "rdp-out", title: "A Remote Desktop connection was saved as a file",
+      shows: "Someone saved the settings for a Remote Desktop connection: the machine to reach and often the account to use.",
+      cannot: "That it was used. The time is when the file was last changed.",
+      next: "Check whether the machine it names is one this account should reach. Then look in that machine's own records for a sign-in.",
+      pick: (e) => e.kind === "rdp-out" && e.src === "tools" && (e.who + " " + e.detail) },
     { id: "ev-share", question: "devices", weight: 1, needs: "logs registry", learn: "shares", title: "A network share was used",
       shows: "This account connected to a shared folder on another machine.",
       cannot: "Which files were read or copied.",
@@ -4621,6 +4820,81 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Who installed it or whether it was used. Many are ordinary tools for IT staff.",
       next: "Ask whether IT put it there. Then look for it in Prefetch, UserAssist and SRUM to see if and when it ran.",
       pick: (e) => e.kind === "installed" && TOOL_NAMES.test(e.what + " " + e.detail + " " + e.name) && (e.detail || e.name || e.what) },
+    { id: "ev-process", question: "ran", weight: 2, needs: "logs", learn: "process", title: "A command worth reading was run",
+      shows: "The log of programs starting has a command that downloads, hides what it does, changes virus protection, clears records or names a known tool.",
+      cannot: "That it worked. Windows only writes these records when that kind of logging is turned on, so their absence means nothing.",
+      next: "Read the whole command and the program that started it. Then follow that account through the minutes around it.",
+      pick: (e) => e.kind === "process" && (PS_WORTH.test(e.command) || TOOL_NAMES.test(e.name.replace(/[_.\-]+/g, " "))) && (e.command || e.folder + "\\" + e.name).slice(0, 160) },
+    { id: "ev-bits", question: "ran", weight: 2, needs: "logs", learn: "logs", title: "Windows' background transfer service fetched a file",
+      shows: "BITS, the service Windows uses for its own updates, was given a file to download. bitsadmin and PowerShell can ask it to fetch anything.",
+      cannot: "Who asked, from this record alone. Windows Update, browsers and many updaters use BITS all day.",
+      next: "Read the address. One that is not Microsoft's or a known vendor's is worth following to the file it left.",
+      pick: (e) => e.kind === "download" && e.src === "logs" && !/(?:microsoft|windowsupdate|windows|msedge|office|googleapis|gvt1|google|adobe|mozilla)\.(?:com|net|org)\b/i.test(e.detail + " " + e.host) && (e.detail || e.name) },
+    { id: "ev-startup-link", question: "persist", weight: 2, needs: "links", learn: "links", title: "A shortcut in the Startup folder",
+      shows: "A shortcut in an account's Startup folder runs what it points at every time that account signs in.",
+      cannot: "That it is harmful. Some ordinary programs put a shortcut there when they are installed.",
+      next: "Read what it runs and with which arguments. A script host, or a program in a user or temporary folder, comes first.",
+      pick: (e) => e.kind === "shortcut" && /\\startup(?:$|,|\\)/i.test(e.from) && (e.from + " " + e.folder + "\\" + e.name) },
+    { id: "ev-opened-away", question: "devices", weight: 2, needs: "links", learn: "links", title: "A file was opened from a USB drive or a network share",
+      shows: "A shortcut or jump list on this machine points at a file on a removable drive or on another machine's share.",
+      cannot: "That the file was copied. It shows the file was opened from there, with the drive's label and serial number.",
+      next: "Match the drive's serial number to the USB drives in the registry. Sensitive names on a removable drive are worth a call.",
+      pick: (e) => e.kind === "opened" && (e.src === "links") && /removable drive|network share/i.test(e.detail) && (e.folder + "\\" + e.name).toLowerCase() },
+    { id: "ev-browsed-away", question: "devices", weight: 2, needs: "registry", learn: "shellbags", title: "A folder on a USB drive or a network share was browsed",
+      shows: "File Explorer remembers this account opening a folder that is not on the machine's own drive. It keeps the record after the drive is unplugged.",
+      cannot: "Which files were opened or copied. Only the newest folder in each branch has the time it was opened.",
+      next: "Read the whole list of folders on the Evidence page. Match a drive letter to the USB drives the registry lists.",
+      pick: (e) => e.kind === "browsed" && (/^On drive [abd-z]\b/i.test(e.detail) || e.folder.startsWith("\\\\")) && (e.who + " " + e.detail.slice(0, 12) + " " + e.folder + "\\" + e.name).toLowerCase() },
+    { id: "ev-remote-saved", question: "left", weight: 2, needs: "registry", learn: "ssh", title: "A connection to another server was saved in PuTTY or WinSCP",
+      shows: "This account saved a session in PuTTY or WinSCP: the server to reach and the name to sign in with. WinSCP copies files; PuTTY also opens tunnels.",
+      cannot: "That it was used, or what was sent. The time is when the saved session last changed.",
+      next: "Ask whether the server is one of yours. If it is not, look in SRUM for how much the program sent.",
+      pick: (e) => e.kind === "remote-out" && (e.who + " " + e.what + " " + e.detail) },
+    { id: "ev-remote-in", question: "remote", weight: 3, needs: "tools", learn: "remote-tools", title: "A remote control session came in",
+      shows: "AnyDesk or TeamViewer wrote down a session from another computer to this one, with a number, name or address for the other side.",
+      cannot: "What was done in it, or who was there. The number belongs to the other computer's copy of the tool, not to a person.",
+      next: "Match its times to the files made and opened in the same minutes. Ask the tool's maker, through the proper channel, who the number is registered to.",
+      pick: (e) => e.kind === "remote-session" && /came in|accepted a connection/.test(e.what) && (e.what + " " + e.detail.replace(/, until [^,]+/, "")) },
+    { id: "ev-remote-files", question: "left", weight: 3, needs: "tools", learn: "remote-tools", title: "Files were sent through a remote control tool",
+      shows: "AnyDesk's log has a file transfer starting. Files sent this way leave no copying tool behind: the log is the only record.",
+      cannot: "Which files, or how much. The log names at most the folder they were taken from.",
+      next: "List the files in that folder that were last opened in the same minutes. Check how large the log is against a quiet day.",
+      pick: (e) => e.kind === "remote-session" && /file transfer/.test(e.what) && (e.what + " " + e.folder + "\\" + e.name) },
+    { id: "ev-remote-refused", question: "remote", weight: 2, needs: "tools", learn: "remote-tools", title: "A remote control session was turned away",
+      shows: "Someone tried to connect with a remote control tool and was refused, by a person at the machine or by the tool.",
+      cannot: "Whether the same caller got in another way.",
+      next: "Look for a session from the same number that was accepted, before or after.",
+      pick: (e) => e.kind === "remote-session" && /turned away/.test(e.what) && (e.what + " " + e.detail) },
+    { id: "ev-remote-out", question: "remote", weight: 1, needs: "tools", learn: "remote-tools", title: "A remote control session went out from here",
+      shows: "This machine was used to control another one with AnyDesk or TeamViewer.",
+      cannot: "What was done on the other machine.",
+      next: "If the other machine is yours, collect from it too. Moving from one machine to the next is how an intruder spreads.",
+      pick: (e) => e.kind === "remote-session" && /went out/.test(e.what) && (e.what + " " + e.detail.replace(/, until [^,]+/, "")) },
+    { id: "ev-transfer-setup", question: "left", weight: 3, needs: "tools", learn: "rclone", title: "A copying tool was set up with somewhere to send to",
+      shows: "rclone's settings file names the storage it was set up to copy to. Intruders use rclone a great deal to take files.",
+      cannot: "What was copied, or whether a copy finished. The time is when the settings were last changed.",
+      next: "Note each place it names. Then see how much rclone sent in SRUM, and which folders were opened in the same hours.",
+      pick: (e) => e.kind === "transfer-setup" && (e.who + " " + e.what + " " + e.detail) },
+    { id: "ev-download-tool", question: "ran", weight: 3, needs: "browser", learn: "browser", title: "A remote access, copying or password tool was downloaded",
+      shows: "A browser on this machine downloaded a file with the name of a known tool, or from that tool's own site.",
+      cannot: "That it was run. A download is a file arriving, nothing more. IT staff download these tools too.",
+      next: "Look for the same name in Prefetch and the other records of programs. Then read the pages visited just before the download.",
+      pick: (e) => e.kind === "download" && e.src === "browser" && toolFile(e) && (e.folder + "\\" + e.name).toLowerCase() },
+    { id: "ev-download-flagged", question: "ran", weight: 2, needs: "browser", learn: "browser", title: "The browser warned about a download",
+      shows: "The browser marked a downloaded file as dangerous or uncommon. Its record says whether the person kept it anyway.",
+      cannot: "That the file was harmful, or that it was run.",
+      next: "Find the file on the time line and see what ran in the minutes after it arrived.",
+      pick: (e) => e.kind === "download" && e.src === "browser" && !toolFile(e) && /flagged as/.test(e.detail) && (e.folder + "\\" + e.name).toLowerCase() },
+    { id: "ev-download", question: "ran", weight: 1, needs: "browser", learn: "browser", title: "A program, script or archive was downloaded",
+      shows: "A browser downloaded a file of a kind that can run, or that packs other files inside it.",
+      cannot: "That it was opened or run. Installers and updates are downloaded all the time.",
+      next: "Compare the time with the other findings. One that arrives minutes before a new program first runs is worth following.",
+      pick: (e) => e.kind === "download" && e.src === "browser" && !toolFile(e) && !/flagged as/.test(e.detail) && RUNS_OR_PACKS.test(e.name) && (e.folder + "\\" + e.name).toLowerCase() },
+    { id: "ev-visit-share", question: "left", weight: 2, needs: "browser", learn: "browser", title: "A file sharing or paste site was visited",
+      shows: "A browser on this machine went to a site made for passing files or text to someone else, often with no account.",
+      cannot: "That anything was uploaded. History keeps the address of a page, not what was sent to it.",
+      next: "Read the visits around it. An upload page opened in the hours when files were packed into an archive is worth following.",
+      pick: (e) => e.kind === "visit" && SHARE_SITES.test(e.host) && (e.who + " " + e.host.toLowerCase()) },
   ];
   // The lists a person can read whole: typed commands with something in them worth a look.
   const LIST_RULE = { id: "ev-typed", question: "ran", weight: 2, needs: "history", learn: "powershell", title: "PowerShell commands typed here are worth reading",
@@ -4673,14 +4947,15 @@ window.JEB_WORKER = function jebWorker() {
   function saidRows(row) {
     const out = [];
     for (const it of row.said) {
-      if (it.kind !== undefined) out.push({ by: SAID_BY[it.src], src: it.src, t: stampOf(it.t), what: it.what, who: it.who, detail: it.detail, from: it.from });
+      if (it.kind !== undefined) out.push({ by: SAID_BY[it.src], src: it.src, kind: it.kind, t: stampOf(it.t), what: it.what, who: it.who, detail: it.detail, from: it.from, command: (it.command || "").slice(0, 400) });
       else {
         const parts = [];
         if (it.count) parts.push(`${it.count.toLocaleString("en-GB")} ${it.count === 1 ? "time" : "times"}`);
         if (it.first) parts.push("first " + stampOf(it.first));
         if (it.last && it.first && it.last !== it.first) parts.push("last " + stampOf(it.last));
         for (const f of it.facts) parts.push(f.label + ": " + f.value);
-        out.push({ by: byName(it), src: it.src, learn: it.by, t: stampOf(it.last || it.first), what: BY[it.by] && BY[it.by][1] ? BY[it.by][1] : "Listed, which is not proof it ran", who: it.who, detail: parts.join(", "), from: it.from });
+        out.push({ by: byName(it), src: it.src, learn: it.by, t: stampOf(it.last || it.first), what: BY[it.by] && BY[it.by][1] ? BY[it.by][1] : "Listed, which is not proof it ran", who: it.who, detail: parts.join(", "), from: it.from,
+          n: it.count || 0, first: stampOf(it.first), sent: it.sent || 0, received: it.received || 0 });
       }
     }
     return out.sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
@@ -4736,7 +5011,7 @@ window.JEB_WORKER = function jebWorker() {
     }
 
     // The files with a reader of their own, the registry first: it has the names of the accounts.
-    const given = { links: 0, tasks: 0, history: 0 };
+    const given = { links: 0, tasks: 0, history: 0, browser: 0, tools: 0 };
     let saying = "";
     for (const kind of READ_ORDER) {
       const reader = READERS[READER_OF[kind]];
@@ -4849,7 +5124,7 @@ window.JEB_WORKER = function jebWorker() {
         }
       }
     };
-    for (const e of X.events) if (!e.again) note(e); // ``again`` is a program's own record, said once below
+    for (const e of X.events) if (!e.again && e.kind !== "network-use") note(e); // ``again`` is a program's own record, said once below; so is an hour of SRUM
     for (const g of X.programs) note(g);
     for (const row of L.spots.values()) {
       if (row.source !== "record") continue;
@@ -4883,7 +5158,7 @@ window.JEB_WORKER = function jebWorker() {
     if (!E) return { ready: false };
     const kind = (k) => E.kinds.get(k) || { files: 0, read: 0, bytes: 0 }, j = E.journal;
     return { ready: true, index: FORMATS[E.index] || "", files: [...E.kinds.values()].reduce((n, k) => n + k.files, 0), failed: E.failed,
-      kinds: Object.fromEntries(["index", "journal", "prefetch", "bin", "registry", "srum", "logs", "links", "tasks", "history", "other"].map((k) => [k, kind(k)])),
+      kinds: Object.fromEntries(["index", "journal", "prefetch", "bin", "registry", "srum", "logs", "links", "tasks", "history", "browser", "tools", "other"].map((k) => [k, kind(k)])),
       readers: Object.fromEntries(Object.entries(READER_OF).map(([k, id]) => [k, !!READERS[id]])),
       more: { files: E.more.files.map((f) => ({ ...f, from: stampOf(f.from), to: stampOf(f.to) })), machine: E.more.machine, dropped: E.more.dropped,
         lists: E.more.lists.map((l) => ({ ...l, t: stampOf(l.t) })), events: E.more.events.length, programs: E.more.programs.length },
@@ -5487,7 +5762,7 @@ window.JEB_WORKER = function jebWorker() {
       // What was read besides the file list, and the journal's changes on each day.
       const read = (kind) => E.more.files.some((f) => f.kind === kind);
       const has = E ? { journal: !!E.journal, prefetch: E.prefetch.length > 0, bin: E.bin.length > 0, paths: L.dirs.f.length > 6 || L.dirs.lost.size > 0,
-        registry: read("registry"), logs: read("logs"), srum: read("srum"), links: read("links") || read("tasks"), history: read("history") } : null;
+        registry: read("registry"), logs: read("logs"), srum: read("srum"), links: read("links") || read("tasks"), history: read("history"), browser: read("browser"), tools: read("tools") } : null;
       const changes = E && E.journal ? [...E.journal.days].sort((a, b) => a[0] - b[0]).map(([day, n]) => [stampOf(day * 86400).slice(0, 10), n]) : [];
       L.found = { findings: found, days: sorted(days), opened: sorted(opened), evidence: has, changes,
         totals: { ...Object.fromEntries([...L.spotTotals].sort((a, b) => a[0] - b[0]).map(([i, n]) => [A.rules[i].id, n])), ...extra.totals },
@@ -5646,6 +5921,23 @@ window.JEB_WORKER = function jebWorker() {
       got.utc ? "Every time below is UTC." : "File times are as the listing gives them" + (E ? "; times from other records are UTC." : "."), "</p>\n",
       "<p>Trawl reads names, sizes and times, and the records Windows keeps about a machine. It does not open any document. A name is not proof: each finding says what it shows and what it cannot.</p>\n");
 
+    // In short: what the strongest findings are about, in sentences made from the findings themselves.
+    const strong = got.findings.filter((f) => rules.get(f.rule).weight === 3), spans = strong.filter((f) => f.when).map((f) => f.when).sort();
+    put("<h2>In short</h2>\n");
+    if (!strong.length) put("<p>Nothing here is marked \"Look at first\". ", got.findings.length ? many(got.findings.length, "finding") + " of less weight " + (got.findings.length === 1 ? "is" : "are") + " listed below." : "Trawl found nothing to list.", "</p>\n");
+    else {
+      put("<p>", many(strong.length, "finding"), strong.length === 1 ? " is" : " are", " marked \"Look at first\"", spans.length ? ", dated from " + esc(spans[0].slice(0, 16)) + " to " + esc(spans[spans.length - 1].slice(0, 16)) + zone : "", ". By question:</p>\n<ul>\n");
+      for (const q of got.catalogue.questions) {
+        const titles = [...new Set(strong.filter((f) => rules.get(f.rule).question === q.id).map((f) => rules.get(f.rule).title))];
+        if (titles.length) put("<li><b>", esc(q.title), ".</b> ", esc(titles.slice(0, 4).join("; ")), titles.length > 4 ? "; and " + n(titles.length - 4) + " more" : "", ".</li>\n");
+      }
+      put("</ul>\n");
+      const sender = got.findings.filter((f) => f.event && f.event.sent > 0 && f.name).sort((a, b) => b.event.sent - a.event.sent)[0];
+      if (sender) put("<p>The program that sent the most data was <span class=\"p\">", esc(sender.name), "</span>: ", bytes(sender.event.sent), ", counted by SRUM.</p>\n");
+    }
+    const ticked = Object.keys(got.checked || {}).filter((id) => got.checked[id]).length, kindsFound = new Set(got.findings.map((f) => f.rule)).size;
+    put("<p class=\"sub\">", n(ticked), " of ", many(kindsFound, "kind"), " of finding ", ticked === 1 ? "is" : "are", " ticked as checked. A name or a record is a lead, not proof: each finding below says what it cannot show.</p>\n");
+
     put("<h2>What was read</h2>\n<table><tr><th>Record</th><th>What Trawl read</th></tr>\n");
     put("<tr><td>File list</td><td>", esc(FORMATS[L.format] || ""), ". ", many(got.examined, "file"), " looked at", got.gone ? ", " + n(got.gone) + " of them deleted records" : "", ".</td></tr>\n");
     if (ev) {
@@ -5716,7 +6008,7 @@ window.JEB_WORKER = function jebWorker() {
       if (ev.journal) kinds.push("journal");
       if (ev.prefetch.programs) kinds.push("prefetch");
       if (ev.bin.records) kinds.push("bin");
-      for (const f of ev.more.files) kinds.push({ registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell" }[f.kind] || f.kind);
+      for (const f of ev.more.files) kinds.push({ registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", tools: "remote-tools" }[f.kind] || f.kind);
     }
     for (const id of byRule.keys()) if (rules.get(id).learn) kinds.push(rules.get(id).learn);
     const cards = [...new Set(kinds)].map((id) => learn[id]).filter((x) => x && typeof x.name === "string");

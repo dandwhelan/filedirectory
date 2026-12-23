@@ -259,16 +259,37 @@ The browser-only version also takes a collection: a zip, or a dropped folder,
 from KAPE, CyLR or Velociraptor. It finds these by their names and reads them
 inside the tab, beside the file list:
 
-| File | Where it is | What it adds |
-| ---- | ----------- | ------------ |
+| Record | Where it is | What it adds |
+| ------ | ----------- | ------------ |
 | Change journal | `C:\$Extend\$J` | Every file created, renamed or deleted over the last days or weeks, with the time, including files that are gone from the drive |
 | Prefetch | `C:\Windows\Prefetch\*.pf` | Which programs ran, how many times, and the last eight times each ran |
 | Recycle Bin records | `$I` files in `C:\$Recycle.Bin` | What was deleted, when, how big it was and where it had been |
+| Registry hives | `SYSTEM`, `SOFTWARE`, `SAM`, `Amcache.hve`, and `NTUSER.DAT` and `UsrClass.dat` in each profile | Services, USB drives, programs set to start by themselves, which account ran what (UserAssist, BAM, ShimCache, Amcache), Remote Desktop use, folders opened (shellbags), file dialog history, typed addresses, the time zone, and saved PuTTY and WinSCP connections |
+| SRUM | `C:\Windows\System32\sru\SRUDB.dat` | How much data each program sent and received, hour by hour, and under which account |
+| Event logs | `C:\Windows\System32\winevt\Logs\*.evtx` | Sign-ins and failed sign-ins, new accounts, services and tasks, PowerShell scripts, Remote Desktop, Defender finding or being turned off, BITS downloads, and logs being cleared |
+| Shortcuts and jump lists | `Recent` in each profile | Files, folders and drives that were opened, including ones on USB drives and network shares |
+| Scheduled tasks | `C:\Windows\System32\Tasks` | What is set to run by itself, its command, and who set it up |
+| PowerShell history | `ConsoleHost_history.txt` in each profile | The commands each account typed |
+| Browser history | `History` in a Chrome or Edge profile, `places.sqlite` for Firefox | Downloads and where they came from, pages visited, searches |
+| Remote tool logs and settings | AnyDesk and TeamViewer logs, `rclone.conf`, `setupapi.dev.log`, `.rdp` files, SSH `known_hosts` and `authorized_keys`, FileZilla and WinSCP settings, `hosts` | Remote control sessions, where a copying tool was set up to send to, USB drives being set up, and saved connections |
 
-**Evidence**, at the top beside Triage and Investigate, lists what was read,
-what the collection holds that is not read yet (registry hives, SRUM, event
-logs, shortcuts) and what is missing, with where each one lives. **Add files**
-reads what is open again together with more.
+Trawl never reads the `SECURITY` hive or password hashes, and never shows a
+password or key from a settings file such as `rclone.conf`: it says one is
+there.
+
+The four steps run across the top: **Evidence**, **Triage**, **Investigate**
+and **Report**. Evidence asks one question for each kind of record ("How much
+data each program sent"), says what was read, and marks what is missing as
+**Not here** with where to find it. **Add files** reads what is open again
+together with more. It also lists what the registry says about the machine,
+and the lists worth reading: typed commands, opened folders, searches, saved
+connections.
+
+No collection yet? [`collector/`](collector/README.md) has a PowerShell script
+and a small Go program that copy these records from a Windows machine into one
+zip. Both need to run as an administrator. Read that page first: it says what
+they leave behind, and that the raw-volume copy has not been run on a live
+machine yet.
 
 What they say lands on the Investigate time line:
 
@@ -282,12 +303,19 @@ What they say lands on the Investigate time line:
   everything in view in the order it happened, not just the findings: each
   file created, renamed or deleted, each program run. It can be filtered by
   name and by where it came from.
-- **Download** has three more files: the time line as a CSV in the columns
-  Timesketch reads (`datetime`, `timestamp_desc`, `message`), the findings
-  with the checklist, and a **case report**: one HTML page to keep or print,
-  with what was read, the stronger findings in the order they happened, and
-  every finding under its question with what it shows, what it cannot show and
-  what to do next.
+- A finding is one joined-up story: figures at the top (ran 9 times, sent
+  14 GB, seen in 3 kinds of evidence), then **What happened, in order**, with
+  each step tagged by the record that says so. Beside it, **What to do next**
+  lists the questions an investigator asks (how often did it run, which
+  account, how much did it send, where did it come from) as answered, or as
+  open with the file to add to answer it.
+- **Report** shows the case report as it will be saved, beside four
+  downloads: the report (one HTML page to keep or print: in short, what was
+  read, the stronger findings in the order they happened, and every finding
+  under its question with what it shows, what it cannot show and what to do
+  next), the time line as a CSV in the columns Timesketch reads (`datetime`,
+  `timestamp_desc`, `message`), the findings with the checklist, and the
+  offline copy.
 
 A small **?** sits beside the name of each kind of record: Prefetch, the change
 journal, the Recycle Bin, event logs and the rest. It opens a short card: what
@@ -306,9 +334,21 @@ were in. A zip with a password, and a `.tar.gz` or `.7z` collection, has to be
 unpacked first. The browser keeps the newest 4.9 million journal changes.
 
 The local server does not read evidence yet: this is the browser-only version
-only. The Prefetch and journal readers are tested against made-up files in the
-real formats, and the Prefetch decompressor against data compressed by Windows
-itself, but not yet against a collection from a live machine.
+only. Each reader is a file in `docs/evidence/`, written for this and with no
+library behind it. How far each has been checked:
+
+| Reader | Checked against | Not checked |
+| ------ | --------------- | ----------- |
+| Change journal, Prefetch, Recycle Bin | Made-up files in the real formats; the Prefetch decompressor against data Windows compressed | A collection from a live machine |
+| Registry | Windows' own offline registry library, on hives it wrote and on real hives (key and value counts) | A real `SYSTEM`, `SOFTWARE`, `SAM` or `Amcache.hve`; network folders in shellbags |
+| Event logs | `Get-WinEvent`, on two real exported logs and on made-up ones: the same events | Logs from a break-in |
+| SRUM | Windows' own database engine: every row the same, on databases it built | A real `SRUDB.dat`; its log files are not read |
+| Shortcuts, jump lists, tasks | Made-up files in the real formats | Files from a live machine |
+| Browser history | Python's `sqlite3`: the same rows | A real profile; a history with unsaved changes in its `-wal` file |
+| Remote tool logs | Made-up logs in each tool's format | A real log from any of the tools |
+
+A reader that cannot make sense of a file says so on the Evidence page and
+reads the rest. Check anything that matters with the tool the **?** card names.
 
 ### Browser-only version
 

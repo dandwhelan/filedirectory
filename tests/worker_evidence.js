@@ -13,6 +13,8 @@ for (const name of ["patterns.js", "worker.js", "sample.js"]) require(path.join(
 const evidence = path.join(root, "docs", "evidence");
 if (process.env.TRAWL_READERS_FROM) require(path.resolve(process.env.TRAWL_READERS_FROM));
 else for (const f of fs.readdirSync(evidence).sort()) if (f.endsWith(".js") && !f.endsWith(".make.js") && f !== "learn.js") require(path.join(evidence, f));
+// The writers of made-up evidence, which the demo's collection uses when they are there.
+for (const f of fs.readdirSync(evidence).sort()) if (f.endsWith(".make.js")) require(path.join(evidence, f));
 global.TRAWL_READ = {};
 for (const [kind, reader] of Object.entries(window.TRAWL_READERS || {})) global.TRAWL_READ[kind] = new Function("return (" + reader.toString() + ")()")();
 const R = window.JEB_RULES, on = new Set(R.defaultRegions), keep = (x) => !x.region || on.has(x.region);
