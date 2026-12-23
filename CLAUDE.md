@@ -323,7 +323,17 @@ Frontend (`frontend/src/`):
 - The demo's collection is `collection(id)` in `docs/sample.js`: the listing
   with a line for every folder, and a journal, Prefetch files and `$I` files
   written in the real formats. Every second deleted tool is left out of the
-  listing, so only the journal has it.
+  listing, so only the journal has it. With the makers loaded it also writes
+  each story's hives, event logs, SRUM, shortcuts, tasks, PowerShell and
+  browser history and tool logs, so the same story is told by every record;
+  without them it leaves those out. Keep what it writes harmless: no shortcut
+  or task that would run a shell with arguments, because antivirus removes
+  them from a tester's disk.
+- Events are put in one order whatever order their files were read in
+  (`orderMore`), so a zip and loose files give the same answer; a test compares
+  them. An event rule can also have `lead(e)` (which event the finding is named
+  after: the sign-in, not the sign-out), `total` (the headline is the sum sent)
+  and `names` (say how many accounts when there are several).
 - Confidence is worked out at import by `Classifier.classify` from five answers
   (`backend/confidence.py` has the table) and stored as `listing_files.confidence`
   (points plus one, 0 for no match or not worked out) and `.why` (the answers,

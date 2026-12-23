@@ -742,6 +742,12 @@ window.Visuals = (() => {
       },
       show, zoom,
       closer: () => scale(0.5), wider: () => scale(2),
+      // Show ``length`` of time around ``mid`` (the middle of what is in view when not given), kept inside the whole stretch.
+      span(length, mid) {
+        if (!full || view !== "time") return;
+        const next = Math.max(CLOSEST, Math.min(full[1] - full[0], length));
+        move((mid === undefined || mid === null ? (domain[0] + domain[1]) / 2 : mid) - next / 2, next, true);
+      },
       series(name) { series = name; if (view === "time") draw(false); },
       // A finding outside the stretch in view: move along to it, as close as before, unless ``follow`` is off.
       pick(i, follow = true) {

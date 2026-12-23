@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cjHdAy7lERPwXKKnTNrv8D04gxGwBpsiH5Q9w2mr6XA=' 'sha256-7jxeqh++Xete9bZj5j9GizM4K1w6pb80Wx8jT0hKkok=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-yKxkW002EEtHrt4S4elH6pYEfelprugYFBJPVpJaq5I=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-f0q+5OQzSfpy2Kc/c22igSIKcD0X9T4Zwsn/Dn+js20='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-YknhOAU0lp8I8OsGWzQy56MbkuGyYXgBNHCgvbZbGHk=' 'sha256-DugnUNneUEGNBG8WMM7U0MzwFlE48qJXbgb9MJItqMc=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-amWfhf/XS2W7VqTi4xZ4fH79i142d6HAHXx+XOR4FNg=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-NAuFAMaGqyGWg56eqEqlmsIOGGKHyIBBOXzWhxc8lhQ='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -112,6 +112,7 @@ i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .investigating .panes { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); } .investigating .main { grid-area:1/1; }
 .inv-layout { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:24px; align-items:start; margin:6px 0 18px; }
 @container list (max-width:980px) { .inv-layout { grid-template-columns:minmax(0,1fr); } .explorer .inv-list { position:static; max-height:none; } }
+.inv-crumbs { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; margin:0 0 2px; font-size:15px; } .inv-crumbs span { color:var(--soft); } .inv-crumbs b { font-weight:650; } .inv-crumbs button { font-size:inherit; }
 .inv-range { display:flex; flex-wrap:wrap; gap:2px 12px; align-items:baseline; margin:0 0 8px; min-height:22px; }
 .inv-stage { border:1px solid var(--line); border-radius:12px; overflow:hidden; background:var(--panel); }
 .inv { display:block; width:100%; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
@@ -1120,6 +1121,12 @@ window.Visuals = (() => {
       },
       show, zoom,
       closer: () => scale(0.5), wider: () => scale(2),
+      // Show ``length`` of time around ``mid`` (the middle of what is in view when not given), kept inside the whole stretch.
+      span(length, mid) {
+        if (!full || view !== "time") return;
+        const next = Math.max(CLOSEST, Math.min(full[1] - full[0], length));
+        move((mid === undefined || mid === null ? (domain[0] + domain[1]) / 2 : mid) - next / 2, next, true);
+      },
       series(name) { series = name; if (view === "time") draw(false); },
       // A finding outside the stretch in view: move along to it, as close as before, unless ``follow`` is off.
       pick(i, follow = true) {
@@ -2256,6 +2263,7 @@ window.Explorer = (() => {
     }
     // A time as it is written, with seconds, or the listing's own words where it is not a date we can read.
     const clock = (text) => { const ms = V.timeOf(text); return ms === null ? text : V.sayTime(ms) + (text.length >= 19 ? text.slice(16, 19) : ""); };
+    const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const press = (box, keys, key) => [...box.children].forEach((b, i) => { b.ariaPressed = String(keys[i] === key); });
 
     async function investigate(mine) {
@@ -2299,10 +2307,11 @@ window.Explorer = (() => {
       near.replaceChildren(el("div", { className: "near-top" }, nearTitle, explain("timeline"), ...(kinds.length > 1 ? [chips, filter] : [])), nearRows);
       const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", logs: "Event log", srum: "SRUM", links: "Shortcut or task", browser: "Browser", tools: "Tool log" };
       const openedButton = el("button", { type: "button", className: "link", hidden: true }, "List the files last opened in this period");
+      const crumbs = el("nav", { className: "inv-crumbs", ariaLabel: "Where on the time line" });
       main.replaceChildren(top,
         el("p", {}, `${plural(data.findings.length, "finding")} from ${plural(groups.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC." : "Times are as the listing gives them."}${also.length ? ` Also read: ${also.join(", ").replace(/, ([^,]*)$/, " and $1")}${data.utc ? "" : ", whose times are UTC"}.` : ""}`, explain("timestamps")),
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "",
-        el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, el("p", { className: "inv-range small" }, range, openedButton), stageBox, near, finding), list), about);
+        el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, crumbs, el("p", { className: "inv-range small" }, range, openedButton), stageBox, near, finding), list), about);
 
       const chart = V.investigate(stageBox, {
         questions, cells, days: data.days, opened: data.opened, changes: data.changes || [],
@@ -2314,6 +2323,16 @@ window.Explorer = (() => {
         brushed: (zoom) => { inv.zoom = zoom; },
         range(from, to, all, shown, closest) {
           press(zooms, ["all", "week", "day"], all ? "all" : inv.zoom);
+          const length = to - from, at = (unit) => length > unit * 0.5 && length <= unit * 1.5;
+          press(levels, LEVEL_KEYS, at(30 * 864e5) ? "month" : at(864e5) ? "day" : at(36e5) ? "hour" : length <= 9e4 ? "minute" : "");
+          // Where this is: all dates, then the month, the day and the hours, each a way back out.
+          const a = new Date(from), b = new Date(to - 1), y = a.getUTCFullYear(), m = a.getUTCMonth(), oneMonth = !all && y === b.getUTCFullYear() && m === b.getUTCMonth(), oneDay = oneMonth && a.getUTCDate() === b.getUTCDate();
+          const hop = (stretch) => () => { inv.zoom = "custom"; chart.zoom(stretch); }, clockOf = (ms) => new Date(ms).toISOString().slice(11, length < 6e5 ? 19 : 16);
+          const trail = [["All dates", all ? null : () => { inv.zoom = "all"; chart.zoom("all"); }]];
+          if (oneMonth) trail.push([`${MONTH_NAMES[m]} ${y}`, hop([Date.UTC(y, m, 1), Date.UTC(y, m + 1, 1)])]);
+          if (oneDay) trail.push([`${DAY_NAMES[a.getUTCDay()]} ${a.getUTCDate()} ${MONTH_NAMES[m].slice(0, 3)}`, hop([Date.UTC(y, m, a.getUTCDate()), Date.UTC(y, m, a.getUTCDate() + 1)])]);
+          if (oneDay && length < 864e5 * 0.98) trail.push([`${clockOf(from)} to ${clockOf(to)}`, null]);
+          crumbs.replaceChildren(...trail.flatMap(([text, run], i) => [i ? el("span", { ariaHidden: "true" }, "\u203a") : "", i === trail.length - 1 || !run ? el("b", {}, text) : el("button", { type: "button", className: "link", onclick: run }, text)]));
           wider.disabled = all;
           closer.disabled = closest;
           const seconds = (ms) => (to - from < 6e5 ? ":" + String(new Date(ms).getUTCSeconds()).padStart(2, "0") : "");
@@ -2338,11 +2357,18 @@ window.Explorer = (() => {
       const wider = el("button", { type: "button", ariaLabel: "Zoom out", title: "Zoom out", onclick: () => chart.wider() }, "\u2212");
       const closer = el("button", { type: "button", ariaLabel: "Zoom in", title: "Zoom in", onclick: () => chart.closer() }, "+");
       const steps = el("div", { className: "choice inv-zoom", role: "group", ariaLabel: "Zoom the time line" }, wider, closer);
+      // How close to look, around the finding that is open when it is in view.
+      const LEVEL_KEYS = ["month", "day", "hour", "minute"], LEVEL_LENGTH = { month: 30 * 864e5, day: 864e5, hour: 36e5, minute: 6e4 };
+      const levels = V.choice("How close to look", [["month", "Month"], ["day", "Day"], ["hour", "Hour"], ["minute", "Minute"]], "", (k) => {
+        const open = items[inv.picked], mid = open && open.t !== null && inView && open.t >= inView[0] && open.t <= inView[1] ? open.t : undefined;
+        inv.zoom = "custom";
+        chart.span(LEVEL_LENGTH[k], mid);
+      });
       const counts = [["days", "Files changed"], ...(data.changes?.length ? [["changes", "Journal changes"]] : []), ...(data.opened.length ? [["opened", "Sensitive files opened"]] : [])];
       if (!counts.some(([k]) => k === inv.series)) inv.series = "days";
       const under = V.choice("What to count underneath", counts, inv.series, (k) => { inv.series = k; chart.series(k); });
-      const tools = () => { zooms.hidden = steps.hidden = under.hidden = inv.view !== "time"; if (counts.length < 2) under.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = near.hidden = true; } };
-      options.append(...(chart.hasDates ? [V.choice("How to arrange the findings", [["time", "By time"], ["question", "By question"]], inv.view, (k) => { inv.view = k; tools(); chart.show(k); })] : []), zooms, steps, under);
+      const tools = () => { zooms.hidden = steps.hidden = levels.hidden = under.hidden = crumbs.hidden = inv.view !== "time"; if (counts.length < 2) under.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = near.hidden = true; } };
+      options.append(...(chart.hasDates ? [V.choice("How to arrange the findings", [["time", "By time"], ["question", "By question"]], inv.view, (k) => { inv.view = k; tools(); chart.show(k); })] : []), zooms, steps, levels, under);
       tools();
       chart.series(inv.series);
       if (inv.zoom !== "all") chart.zoom(inv.zoom, false);
@@ -2379,7 +2405,7 @@ window.Explorer = (() => {
         const tag = seenIn(f);
         const step = (by) => el("button", { type: "button", disabled: !items[it.index + by], onclick: () => choose(it.index + by) }, by < 0 ? "Previous" : "Next");
         const mark = el("button", { type: "button", className: "main-button", ariaPressed: String(done), onclick: () => setCheck(r, !done) }, done ? icon("tick") : "", done ? "Checked" : "Mark as checked");
-        const steps = storyOf(f, r), stamped = steps.map((x) => (x.t ? V.timeOf(x.t) : null)).filter((ms) => ms !== null);
+        const all = wholeOf(f), steps = storyOf(all, r), stamped = steps.map((x) => (x.t ? V.timeOf(x.t) : null)).filter((ms) => ms !== null);
         // Zoom the time line to the stretch this finding's records cover, with a little room either side.
         const onLine = stamped.length && chart.hasDates && inv.view === "time" ? el("button", { type: "button", className: "link", onclick: () => {
           const from = Math.min(...stamped), to = Math.max(...stamped), pad = Math.max(30 * 60e3, (to - from) * 0.1);
@@ -2405,28 +2431,39 @@ window.Explorer = (() => {
           el("div", { className: "finding-body" },
             el("div", { className: "finding-main" },
               el("p", { className: "finding-shows" }, r.shows),
-              tilesOf(f, steps),
+              tilesOf(all, steps),
               steps.length ? el("h4", {}, "What happened, in order") : "",
               steps.length ? storyList(steps, it) : "",
-              ...extrasOf(f),
+              ...extrasOf(all),
               f.flags.includes("b") ? el("p", { className: "small" }, "The created time is earlier than the time the name was written to this folder. That happens when a file is copied or unpacked into place, and when times are changed on purpose.") : "",
               f.accessed ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date.") : ""),
             el("aside", { className: "finding-side" },
-              el("section", { className: "next" }, el("h4", {}, "What to do next"), el("p", {}, r.next), asksOf(f)),
+              el("section", { className: "next" }, el("h4", {}, "What to do next"), el("p", {}, r.next), asksOf(all)),
               el("section", { className: "cannot" }, el("h4", {}, "What this cannot show"), el("p", {}, r.cannot)),
               yourself(f, r))),
           el("div", { className: "finding-buttons" }, mark, onLine, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
       }
 
       // One finding, joined up: every record of it as one story in time order, whichever file it was read from.
+      // The same file can be found more than once: in the file list, in the Recycle Bin, by a second rule. Its
+      // story is all of them together, whichever one is open.
+      function wholeOf(f) {
+        if (f.event || !f.name) return f;
+        const path = (x) => (x.folder + "\\" + x.name).toLowerCase(), mine = path(f), twins = data.findings.filter((x) => x !== f && !x.event && x.name && path(x) === mine);
+        if (!twins.length) return f;
+        const both = [f, ...twins], sign = (x) => [x.t, x.by, x.what, x.who, x.detail].join("|"), seen = new Set(), said = [];
+        for (const x of both) for (const row of x.said || []) if (!seen.has(sign(row))) { seen.add(sign(row)); said.push(row); }
+        const first = (k) => (both.find((x) => x[k]) || {})[k], binned = both.find((x) => x.source === "bin");
+        return { ...f, said, log: first("log"), ran: first("ran"), listed: both.find((x) => !x.source), binnedAt: binned ? binned.when : "", saidMore: Math.max(...both.map((x) => x.saidMore || 0)) };
+      }
       function storyOf(f, r) {
         const steps = [], add = (t, text, src, by, small, row) => { if (t || row) steps.push({ t: t || "", text, src, by, small: small || "", row }); };
-        const listed = !f.event && !["record", "journal", "bin"].includes(f.source), times = r.times || ["Created", "Last changed"];
-        if (listed) {
-          add(f.created, times[0], "mft", "File list");
-          if (f.born && f.born !== f.created) add(f.born, "Name written to this folder", "mft", "File list");
-          if (f.modified !== f.created) add(f.modified, times[1], "mft", "File list");
-          if (f.accessed && f.accessed !== f.modified && f.accessed !== f.created) add(f.accessed, "Last opened", "mft", "File list");
+        const own = f.listed || (!f.event && !["record", "journal", "bin"].includes(f.source) ? f : null), times = r.times || ["Created", "Last changed"];
+        if (own) {
+          add(own.created, times[0], "mft", "File list");
+          if (own.born && own.born !== own.created) add(own.born, "Name written to this folder", "mft", "File list");
+          if (own.modified !== own.created) add(own.modified, times[1], "mft", "File list");
+          if (own.accessed && own.accessed !== own.modified && own.accessed !== own.created) add(own.accessed, "Last opened", "mft", "File list");
         }
         if (f.log) for (const [t, what, other] of f.log.events) add(t, what + (other ? (what === "Renamed" ? " from " : " to ") + other : ""), "journal", "Change journal");
         if (f.ran && f.ran.runs.length) {
@@ -2436,7 +2473,7 @@ window.Explorer = (() => {
           if (last > 1) add(runs[1], `Ran ${last - 1 === 1 ? "once more" : num(last - 1) + " more times"} from here to the last run`, "prefetch", "Prefetch");
           add(runs[last], last ? `Ran for the last time. ${num(n)} times in all` : n > 1 ? `Ran. ${num(n)} times in all, and this is the only time kept` : "Ran once", "prefetch", "Prefetch");
         }
-        if (f.source === "bin") add(f.when, "Sent to the Recycle Bin", "bin", "Recycle Bin");
+        if (f.source === "bin" || f.binnedAt) add(f.binnedAt || f.when, "Sent to the Recycle Bin", "bin", "Recycle Bin");
         for (const x of f.said || []) add(x.t, x.what + (x.who ? " \u00b7 " + x.who : ""), x.src, x.by, x.detail, x);
         return steps.map((x, i) => [x, i]).sort(([a, i], [b, j]) => (a.t && b.t ? (a.t < b.t ? -1 : a.t > b.t ? 1 : i - j) : a.t ? -1 : b.t ? 1 : i - j)).map(([x]) => x);
       }
@@ -4630,13 +4667,14 @@ window.JEB_WORKER = function jebWorker() {
   // Keeps what one reader said of one file.
   function take(s, got, where) {
     const X = E.more, text = (v, most) => String(v === undefined || v === null ? "" : v).slice(0, most);
-    X.files.push({ kind: s.kind, path: s.path, name: s.name, what: text(got.what || s.name, 120), records: got.records || 0, from: got.from || 0, to: got.to || 0,
+    const at = ((where.folder || "") + "\\" + (where.name || s.name)).toLowerCase();
+    X.files.push({ at, kind: s.kind, path: s.path, name: s.name, what: text(got.what || s.name, 120), records: got.records || 0, from: got.from || 0, to: got.to || 0,
       notes: (got.notes || []).slice(0, 8).map((n) => text(n, 400)), counts: (got.counts || []).slice(0, 40), events: (got.events || []).length });
     for (const a of got.accounts || []) if (a && a.sid && (a.name || a.folder)) X.accounts.set(String(a.sid).toUpperCase(), text(a.name || a.folder, 80));
     if (got.zone && Number.isFinite(got.zone.bias) && Math.abs(got.zone.bias) <= 900) X.zone = { bias: Math.round(got.zone.bias), name: text(got.zone.name, 80) };
     for (const f of got.machine || []) {
       if (X.machine.length >= 300 || !f || X.machine.some((m) => m.label === f.label && m.value === f.value)) continue;
-      X.machine.push({ label: text(f.label, 80), value: text(f.value, 300), from: text(f.from, 200) });
+      X.machine.push({ at, i: X.machine.length, label: text(f.label, 80), value: text(f.value, 300), from: text(f.from, 200) });
     }
     for (const l of got.lists || []) {
       if (X.lists.length >= 400 || !l || !(l.rows || []).length) continue;
@@ -4659,7 +4697,7 @@ window.JEB_WORKER = function jebWorker() {
   }
 
   // What a record of a program is called, and whether its last time is a time the program ran.
-  const BY = { userassist: ["UserAssist", "Started by this account"], bam: ["BAM", "Ran"], shimcache: ["ShimCache", ""], amcache: ["Amcache", ""], srum: ["SRUM", ""],
+  const BY = { userassist: ["UserAssist", "Started by this account"], bam: ["BAM", "Ran"], shimcache: ["ShimCache", ""], amcache: ["Amcache", ""], srum: ["SRUM", "Counted using the network or the disk"],
     muicache: ["MuiCache", ""], task: ["Scheduled task", ""] };
   const byName = (g) => (BY[g.by] ? BY[g.by][0] : g.by || SAID_BY[g.src]);
 
@@ -4667,13 +4705,15 @@ window.JEB_WORKER = function jebWorker() {
   // events go in time order.
   function orderMore() {
     const X = E.more;
-    const named = (who) => (/^S-1-/i.test(who) ? X.accounts.get(who.toUpperCase()) || who : who);
+    const KNOWN = { "S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE" };
+    const named = (who) => (/^S-1-/i.test(who) ? X.accounts.get(who.toUpperCase()) || KNOWN[who.toUpperCase()] || who : who);
+    const ended = (words) => (words ? words.replace(/[.\s]*$/, ". ") : "");
     for (const e of X.events) {
       e.who = named(e.who);
       // A time the machine wrote as its own clock showed it. With the registry's time zone it becomes UTC.
       if (!e.local) continue;
-      if (X.zone) { e.t += X.zone.bias * 60; e.detail = (e.detail ? e.detail + " " : "") + "Written in the machine's local time and turned into UTC with the time zone in its registry."; }
-      else e.detail = (e.detail ? e.detail + " " : "") + "This is the machine's local time, not UTC: its time zone is not in this collection, so it can be hours out against the other records.";
+      if (X.zone) { e.t += X.zone.bias * 60; e.detail = ended(e.detail) + "Written in the machine's local time and turned into UTC with the time zone in its registry."; }
+      else e.detail = ended(e.detail) + "This is the machine's local time, not UTC: its time zone is not in this collection, so it can be hours out against the other records.";
       e.detail = e.detail.slice(0, 600);
       e.local = false;
     }
@@ -4685,7 +4725,14 @@ window.JEB_WORKER = function jebWorker() {
       if (g.by === "amcache" && g.first) X.events.push({ t: g.first, src: g.src, kind: "seen", what: "Recorded by Windows as a program", who: "", folder: g.folder, name: g.name, detail: "Amcache. The time is when the entry was written, usually soon after the program first ran or was installed.",
         from: g.from, command: "", sent: 0, received: 0, again: true });
     }
-    X.events.sort((a, b) => a.t - b.t);
+    const side = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    // The same order whichever order the files came in: by kind, then by where each file was on the machine.
+    const HIVES = ["system", "software", "sam", "amcache.hve", "ntuser.dat", "usrclass.dat"], hive = (m) => { const i = HIVES.indexOf(m.at.slice(m.at.lastIndexOf("\\") + 1)); return i < 0 ? HIVES.length : i; };
+    X.files.sort((a, b) => READ_ORDER.indexOf(a.kind) - READ_ORDER.indexOf(b.kind) || hive(a) - hive(b) || side(a.at, b.at));
+    X.machine.sort((a, b) => hive(a) - hive(b) || side(a.at, b.at) || a.i - b.i);
+    for (const x of [...X.files, ...X.machine]) { delete x.at; delete x.i; }
+    X.events.sort((a, b) => a.t - b.t || side(a.kind, b.kind) || side(a.what, b.what) || side(a.name, b.name) || side(a.who, b.who) || side(a.detail, b.detail) || side(a.src, b.src));
+    X.programs.sort((a, b) => a.last - b.last || side(a.by, b.by) || side(a.name, b.name) || side(a.folder, b.folder) || side(a.who, b.who));
     if (X.events.length > MOST_EVENTS) { X.dropped = X.events.length - MOST_EVENTS; X.events = X.events.slice(X.dropped); }
     X.lists.sort((a, b) => b.t - a.t);
   }
@@ -4719,6 +4766,8 @@ window.JEB_WORKER = function jebWorker() {
   const SHARE_SITES = /(?:^|\.)(?:mega\.nz|mega\.io|transfer\.sh|gofile\.io|file\.io|anonfiles\.com|wetransfer\.com|we\.tl|pastebin\.com|paste\.ee|temp\.sh|catbox\.moe|pixeldrain\.com|sendspace\.com|mediafire\.com|dropmefiles\.com|filebin\.net|ngrok\.io|ngrok-free\.app|trycloudflare\.com)$/i;
   const rdpIn = (e) => e.kind === "rdp-in" || (e.kind === "logon" && /remote desktop/i.test(e.what + " " + e.detail));
   const GB = 1024 ** 3;
+  const sizeText = (v) => { const units = ["bytes", "KB", "MB", "GB", "TB"]; let i = 0, x = v || 0; while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; } return (i ? x.toFixed(1) : String(x)) + " " + units[i]; };
+  const signedIn = (e) => !/disconnect|signed out|logged off|ended|over\b/i.test(e.what), LOOPBACK = /^(?:127\.|::1$)/, BUILT_IN = /^(?:Guest|DefaultAccount|WDAGUtilityAccount)$/i;
   const EV_RULES = [
     { id: "ev-log-cleared", question: "traces", weight: 3, needs: "logs", learn: "log-cleared", title: "An event log was cleared",
       shows: "Someone emptied an event log. Windows writes one last record of it: which log, when, and the account that did it.",
@@ -4729,17 +4778,22 @@ window.JEB_WORKER = function jebWorker() {
       shows: "An account signed in to this machine by Remote Desktop, and the other end was a public internet address.",
       cannot: "Who was at the other end. Behind a VPN or a gateway the address is that device, not the person.",
       next: "Look the address up. Check the same account and address for failed sign-ins before it, and for what ran in the session after it.",
-      pick: (e) => rdpIn(e) && outside(e) && (e.who + " from " + addressOf(e.detail)) },
+      pick: (e) => rdpIn(e) && outside(e) && (e.who + " from " + addressOf(e.detail)), lead: signedIn },
+    { id: "ev-rdp-tunnel", question: "remote", weight: 3, needs: "logs", learn: "rdp-in", title: "Remote Desktop sign-in from the machine itself",
+      shows: "A Remote Desktop session came from this machine's own loopback address. That is what a tunnel looks like: ngrok, plink, chisel or a similar tool brings the connection in and hands it on.",
+      cannot: "Where the person really was. The tunnel hides the address. A few management tools do this on purpose.",
+      next: "Find the tunnelling program: look at what ran just before, at services and tasks, and at what SRUM says was using the network at that time.",
+      pick: (e) => rdpIn(e) && LOOPBACK.test(addressOf(e.detail)) && (e.who + " from " + addressOf(e.detail)), lead: signedIn },
     { id: "ev-rdp-in", question: "remote", weight: 2, needs: "logs", learn: "rdp-in", title: "Signed in by Remote Desktop",
       shows: "An account signed in to this machine by Remote Desktop from an address inside the network, or one the log does not give.",
       cannot: "That the person was who the account says. An intruder already inside moves between machines this way.",
       next: "Ask whether this account is expected to use Remote Desktop here, and from that machine. Then look at the machine it came from.",
-      pick: (e) => rdpIn(e) && !outside(e) && (e.who + " from " + (addressOf(e.detail) || "an address not given")) },
+      pick: (e) => rdpIn(e) && !outside(e) && !LOOPBACK.test(addressOf(e.detail)) && (e.who + " from " + (addressOf(e.detail) || "an address not given")), lead: signedIn },
     { id: "ev-logon-failed", question: "remote", weight: 2, needs: "logs", learn: "logon", title: "Many failed sign-ins",
       shows: "Twenty or more sign-ins failed from the same place. That is what guessing passwords looks like.",
       cannot: "Whether any guess worked. A service with an old password fails over and over too.",
       next: "Look for a sign-in that worked from the same address, or for the same account, soon after the failures stop.",
-      pick: (e) => e.kind === "logon-failed" && ("from " + (addressOf(e.detail) || "this machine or an address not given")), keep: (g) => g.n >= 20 },
+      pick: (e) => e.kind === "logon-failed" && ("from " + (addressOf(e.detail) || "this machine or an address not given")), keep: (g) => g.n >= 20, names: true },
     { id: "ev-account", question: "persist", weight: 3, needs: "logs registry", learn: "accounts", title: "An account was created or changed",
       shows: "An account was made, switched on, had its password reset or was put in a group. Intruders make accounts so they can come back.",
       cannot: "Why. Help desks do the same things every day.",
@@ -4749,7 +4803,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "The machine's own list of accounts has this one, with when it was made, when its password was last set and when it last signed in.",
       cannot: "Who made it. Administrator, Guest and a few others are made when Windows is installed. Accounts of a domain are not in this list.",
       next: "Compare the day each account was made with the day Windows was installed. One made on a day of the break-in comes first.",
-      pick: (e) => e.kind === "account" && e.src === "registry" && e.who },
+      pick: (e) => e.kind === "account" && e.src === "registry" && e.who, keep: (g) => g.n > 1 || !BUILT_IN.test(g.e.who) },
     { id: "ev-service", question: "persist", weight: 2, needs: "logs", learn: "service-installed", title: "A service was installed",
       shows: "A new service was registered. A service starts by itself and usually runs as SYSTEM, so remote tools and intruders both use them.",
       cannot: "That it is harmful. Software updates install services too.",
@@ -4764,7 +4818,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A task is set to run something by itself: a script host such as PowerShell, or a program kept where programs do not normally live.",
       cannot: "That it is harmful. Updaters for some ordinary software look the same.",
       next: "Open the task's file in Windows\\System32\\Tasks and read the whole command. Check who made it and when.",
-      pick: (e) => e.kind === "task" && odd(e) && (e.folder + "\\" + e.name + " " + e.command.slice(0, 80)) },
+      pick: (e) => e.kind === "task" && odd(e) && (e.folder + "\\" + e.name + " " + (/\s/.test(e.command.trim()) ? e.command.slice(0, 80) : "")).toLowerCase() },
     { id: "ev-autostart", question: "persist", weight: 2, needs: "registry", learn: "autostart", title: "Starts by itself, from an unusual folder or through a script",
       shows: "The registry tells Windows to start this at sign-in or start-up, and it is a script host or lives where programs do not normally live.",
       cannot: "When it was added. The time is the registry key's, which every entry in that key shares.",
@@ -4809,12 +4863,12 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Windows counted 5 GB or more leaving this machine through one program.",
       cannot: "Where it went or what it was. Backups, sync tools and video calls send a lot too.",
       next: "Read the hours it happened in. If the program is a copying tool, look for its settings file: rclone.conf names where the data went.",
-      pick: (e) => e.kind === "network-use" && e.name && (e.folder + "\\" + e.name).toLowerCase(), keep: (g) => g.sent >= 5 * GB },
+      pick: (e) => e.kind === "network-use" && e.name && (e.folder + "\\" + e.name).toLowerCase(), keep: (g) => g.sent >= 5 * GB, total: true },
     { id: "ev-sent", question: "left", weight: 2, needs: "srum", learn: "srum", title: "A program sent a lot of data",
       shows: "Windows counted between 500 MB and 5 GB leaving this machine through one program.",
       cannot: "Where it went or what it was. Browsers and sync tools reach this in ordinary use.",
       next: "Ask whether this program should be sending that much. Compare the hours with the other findings.",
-      pick: (e) => e.kind === "network-use" && e.name && (e.folder + "\\" + e.name).toLowerCase(), keep: (g) => g.sent >= 0.5 * GB && g.sent < 5 * GB },
+      pick: (e) => e.kind === "network-use" && e.name && (e.folder + "\\" + e.name).toLowerCase(), keep: (g) => g.sent >= 0.5 * GB && g.sent < 5 * GB, total: true },
     { id: "ev-installed", question: "remote", weight: 2, needs: "registry", learn: "registry", title: "A remote access, copying or scanning program was installed",
       shows: "The list of installed programs has one that gives remote control, copies files away or scans a network.",
       cannot: "Who installed it or whether it was used. Many are ordinary tools for IT staff.",
@@ -4914,18 +4968,23 @@ window.JEB_WORKER = function jebWorker() {
         const key = r.pick(e);
         if (!key) continue;
         let g = groups.get(key);
-        if (!g) groups.set(key, g = { n: 0, first: e.t, last: e.t, sent: 0, received: 0, e });
+        if (!g) groups.set(key, g = { n: 0, first: e.t, last: e.t, sent: 0, received: 0, e, head: null, who: new Set() });
         g.n++; g.sent += e.sent; g.received += e.received;
         if (e.t >= g.last) { g.last = e.t; g.e = e; }
+        // The event a finding is named after: the newest one the rule leads with, such as the sign-in and not the sign-out.
+        if (r.lead && r.lead(e)) g.head = e;
+        if (r.names && e.who && g.who.size < 200) g.who.add(e.who);
       }
       const kept = [...groups.values()].filter((g) => !r.keep || r.keep(g)).sort((a, b) => b.last - a.last);
       if (!kept.length) continue;
       totals[r.id] = kept.length;
       for (const g of kept.slice(0, R.artefacts.cap)) {
-        const e = g.e;
+        const e = g.head || g.e, names = [...g.who].sort();
+        const what = r.total ? `Sent ${sizeText(g.sent)}, received ${sizeText(g.received)}, over ${g.n.toLocaleString("en-GB")} ${g.n === 1 ? "hour" : "hours"}` : e.what;
+        const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
         found.push({ id: startId + found.length, rule: r.id, folder: e.folder, name: e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
-          when: stampOf(g.last), files: 1, first: g.n > 1 ? stampOf(g.first) : "", source: "event",
-          event: { by: SAID_BY[e.src], src: e.src, what: e.what, who: e.who, detail: e.detail, from: e.from, command: e.command.slice(0, 1200), n: g.n, sent: g.sent, received: g.received } });
+          when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 ? stampOf(g.first) : "", source: "event",
+          event: { by: SAID_BY[e.src], src: e.src, what, who, detail: e.detail, from: e.from, command: e.command.slice(0, 1200), n: g.n, sent: g.sent, received: g.received } });
       }
     }
     if (have.has("history")) {

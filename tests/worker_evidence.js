@@ -2,6 +2,7 @@
 // given, as JSON. tests/test_evidence.py reads it. Everything in a collection here is made up.
 // Usage: node worker_evidence.js <repo> story:<id> [folder to write its files to]
 //        node worker_evidence.js <repo> files <file on disk>=<path in the collection> ...
+//        node worker_evidence.js <repo> files @<a file with one such pair on each line>
 const path = require("path"), fs = require("fs");
 const [root, what, ...rest] = process.argv.slice(2);
 if (typeof File === "undefined") process.exit(3); // needs Node 20 or later
@@ -44,6 +45,6 @@ window.JEB_WORKER();
   if (what.startsWith("story:")) {
     files = window.JEB_SAMPLE.collection(what.slice(6));
     if (rest[0]) for (const { file, path: as } of files) { const to = path.join(rest[0], as.replace(/[:*?"<>|]/g, "")); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, Buffer.from(await file.arrayBuffer())); }
-  } else files = rest.map((pair) => { const cut = pair.indexOf("="); return { file: new File([fs.readFileSync(pair.slice(0, cut))], path.basename(pair.slice(0, cut))), path: pair.slice(cut + 1) }; });
+  } else files = (rest.length === 1 && rest[0].startsWith("@") ? fs.readFileSync(rest[0].slice(1), "utf8").split(/\r?\n/).filter(Boolean) : rest).map((pair) => { const cut = pair.indexOf("="); return { file: new File([fs.readFileSync(pair.slice(0, cut))], path.basename(pair.slice(0, cut))), path: pair.slice(cut + 1) }; });
   global.onmessage({ data: { type: "load", files, rules, includeDeleted: false } });
 })();

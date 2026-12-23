@@ -68,7 +68,12 @@ class EvidenceTests(unittest.TestCase):
         env = dict(os.environ)
         if readers:
             env["TRAWL_READERS_FROM"] = str(ROOT / "tests" / readers)
-        done = subprocess.run(["node", str(ROOT / "tests" / "worker_evidence.js"), str(ROOT), *args], capture_output=True, text=True, encoding="utf-8", env=env)
+        # A story has more files than a Windows command line can name, so the list goes in a file.
+        with tempfile.TemporaryDirectory() as listed:
+            if args and args[0] == "files":
+                (Path(listed) / "files.txt").write_text("\n".join(args[1:]), encoding="utf-8", newline="\n")
+                args = ("files", "@" + str(Path(listed) / "files.txt"))
+            done = subprocess.run(["node", str(ROOT / "tests" / "worker_evidence.js"), str(ROOT), *args], capture_output=True, text=True, encoding="utf-8", env=env)
         if done.returncode == 3:
             self.skipTest("Node is older than 20")
         if fails:
@@ -89,7 +94,19 @@ class EvidenceTests(unittest.TestCase):
         evidence = got["evidence"]
         self.assertTrue(got["summary"]["evidence"])
         self.assertEqual(evidence["index"], "MFTECmd $MFT CSV")
-        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True, "registry": False, "logs": False, "srum": False, "links": False, "history": False, "browser": False, "tools": False})
+        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True, "registry": True, "logs": True, "srum": True, "links": True, "history": True, "browser": True, "tools": True})
+        # Every other kind of evidence in the story is read by its own reader, and what they say becomes findings.
+        self.assertEqual(evidence["failed"], [])
+        for kind in ("registry", "srum", "logs", "links", "tasks", "history", "browser", "tools"):
+            self.assertGreater(evidence["kinds"][kind]["files"], 0, kind)
+            self.assertEqual(evidence["kinds"][kind]["read"], evidence["kinds"][kind]["files"], kind)
+        fired = {f["rule"] for f in got["findings"]}
+        for rule in ("ev-log-cleared", "ev-rdp-tunnel", "ev-sent-most", "ev-service-odd", "ev-defender-off", "ev-remote-in", "ev-transfer-setup",
+                     "ev-download-tool", "ev-usb", "ev-startup-link", "ev-typed"):
+            self.assertIn(rule, fired)
+        sent = next(f["event"] for f in got["findings"] if f["rule"] == "ev-sent-most")
+        self.assertTrue(sent["what"].startswith("Sent 6.6 GB"), sent["what"])  # the whole of it, not the last hour
+        self.assertEqual(sent["who"], "j.example")  # an account's number is given its name
         self.assertGreater(evidence["journal"]["kept"], 1000)
         self.assertLess(evidence["journal"]["kept"], evidence["journal"]["seen"])  # only the closing record of each change
         self.assertEqual(evidence["kinds"]["prefetch"]["read"], evidence["kinds"]["prefetch"]["files"])
@@ -120,7 +137,7 @@ class EvidenceTests(unittest.TestCase):
         times = [row["t"] for row in got["events"]["rows"]]
         self.assertEqual(times, sorted(times))
         self.assertEqual(got["events"]["total"], len(times))
-        self.assertEqual({row["source"] for row in got["events"]["rows"]}, {"journal", "prefetch", "bin"})
+        self.assertEqual({row["source"] for row in got["events"]["rows"]}, {"journal", "prefetch", "bin", "registry", "logs", "srum", "links", "browser", "tools"})
         renamed = [row for row in got["events"]["rows"] if row["what"] == "Renamed"]
         self.assertEqual(len(renamed), 1)
         self.assertEqual(renamed[0]["other"], renamed[0]["name"] + ".tmp")
@@ -150,6 +167,10 @@ class EvidenceTests(unittest.TestCase):
                 for path in sorted(p for p in out.rglob("*") if p.is_file()):
                     z.write(path, named(path))
             zipped = self.run_worker("files", f"{packed}=collection.zip")
+        # A file's own path is as the collection names it, so that is the one thing that differs.
+        for got in (zipped, loose):
+            for f in got["evidence"]["more"]["files"]:
+                del f["path"]
         for key in ("evidence", "has", "findings", "events", "timeline", "list"):
             self.assertEqual(zipped[key], loose[key], key)
         self.assertEqual(zipped["summary"]["files"], loose["summary"]["files"])
@@ -240,15 +261,18 @@ class EvidenceTests(unittest.TestCase):
                  "rows": [{"text": "rclone copy D:\\Finance remote:x", "note": "A known copying tool"}, "dir", "whoami"]}]}
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "files"
-            before = self.run_worker("story:full", str(out))
-            args = ["files"] + [f"{p}={p.relative_to(out).as_posix()}" for p in sorted(out.rglob("*")) if p.is_file()]
+            self.run_worker("story:full", str(out))
+            # Only the listing, the journal, Prefetch and the Recycle Bin of the story: the stand-ins are all the other evidence.
+            plain = lambda rel: rel.count("/") < 2 or rel.endswith("$Extend/$J") or "/Windows/Prefetch/" in rel or "/$Recycle.Bin/" in rel
+            args = ["files"] + [f"{p}={p.relative_to(out).as_posix()}" for p in sorted(out.rglob("*")) if p.is_file() and plain(p.relative_to(out).as_posix())]
+            before = self.run_worker(*args)
             for i, (path, result) in enumerate({"C/Windows/System32/config/SYSTEM": hive, "C/Windows/System32/winevt/Logs/Security.evtx": log,
                                                "C/Windows/System32/winevt/Logs/Other.evtx": log, "C/Windows/System32/config/SECURITY": hive,
                                                "C/Windows/System32/sru/SRUDB.dat": srum, "C/Users/s.sample/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt": typed}.items()):
                 (Path(tmp) / f"r{i}.json").write_text(json.dumps(result), encoding="utf-8")
                 args.append(f"{Path(tmp) / f'r{i}.json'}={path}")
             got = self.run_worker(*args, readers="evidence_stub.js")
-        self.assertEqual(self.run_worker("story:rdp")["rules"], before["rules"])  # a collection with none of these has no new rules
+        self.assertFalse([r for r in before["rules"] if r.startswith("ev-")])  # a collection with none of these has no new rules
         evidence, by_rule = got["evidence"], {}
         for f in got["findings"]:
             by_rule.setdefault(f["rule"], []).append(f)
