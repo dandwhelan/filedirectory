@@ -701,6 +701,8 @@ window.Explorer = (() => {
     const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
       [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"]];
+    // Places to read more, and the tools that open the record. Each opens in a new tab.
+    const readMore = (x) => (x.more || []).flatMap(([label, href], i) => [i ? " · " : "", el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label)]);
     const learnOf = (rule) => rule.learn || (RULE_LEARN.find(([rx]) => rx.test(rule.id)) || [])[1] || "";
     let aboutOpen = null;
     function closeAbout() {
@@ -726,7 +728,8 @@ window.Explorer = (() => {
           el("div", { className: "about-top" }, el("b", {}, x.name), shut),
           el("p", {}, x.what),
           el("dl", {}, el("dt", {}, "Why it matters"), el("dd", {}, x.why), el("dt", {}, "What it cannot tell you"), el("dd", {}, x.cannot),
-            el("dt", {}, "Where it lives"), el("dd", {}, el("code", {}, x.where)), el("dt", {}, "Look for yourself"), el("dd", {}, x.look)));
+            el("dt", {}, "Where it lives"), el("dd", {}, el("code", {}, x.where)), el("dt", {}, "Look for yourself"), el("dd", {}, x.look),
+            ...(x.more && x.more.length ? [el("dt", {}, "Read more, and the tools"), el("dd", { className: "more-links" }, ...readMore(x))] : [])));
         card.onclick = (ev) => ev.stopPropagation();
         card.onkeydown = (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); shut.click(); } };
         root.append(card);
@@ -989,7 +992,8 @@ window.Explorer = (() => {
         const read = [...new Set([f.event && f.event.from, ...(f.said || []).map((x) => x.from)].filter(Boolean))].slice(0, 6);
         return el("details", { className: "self" }, el("summary", {}, "Check this yourself"),
           read.length ? el("p", {}, "Trawl read this in: ", ...read.flatMap((x, i) => [i ? "; " : "", el("code", {}, x)]), ".") : "",
-          el("ul", {}, ...ids.slice(0, 5).map((id) => el("li", {}, el("b", {}, LEARN[id].name + ". "), LEARN[id].look, el("small", {}, LEARN[id].where)))));
+          el("ul", {}, ...ids.slice(0, 5).map((id) => el("li", {}, el("b", {}, LEARN[id].name + ". "), LEARN[id].look, el("small", {}, LEARN[id].where),
+            LEARN[id].more && LEARN[id].more.length ? el("small", { className: "more-links" }, ...readMore(LEARN[id])) : ""))));
       }
 
       async function fetchNear() {

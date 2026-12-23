@@ -32,7 +32,7 @@ global.postMessage = async (data) => {
     process.stdout.write(JSON.stringify({ summary: data.summary, evidence, has: got.evidence, changes: got.changes,
       findings: got.findings.map((f) => ({ rule: f.rule, folder: f.folder, name: f.name, when: f.when, first: f.first, gone: f.gone, source: f.source, log: f.log, ran: f.ran, binned: f.binned, said: f.said, event: f.event })),
       totals: got.totals, rules: got.catalogue.rules.map((r) => r.id),
-      events: all, timeline: await csv("timeline"), list: await csv("findings"), report: await (await ask("report", { name: "A <made-up> case" })).text() }));
+      events: all, timeline: await csv("timeline"), list: await csv("findings"), report: await (await ask("report", { name: "A <made-up> case", learn: { prefetch: { name: "Prefetch", what: "w", where: "C:\\Windows\\Prefetch", look: "l", cannot: "c", more: [["PECmd", "https://example.com/pecmd"], ["bad", "javascript:alert(1)"]] } } })).text() }));
     process.exit(0);
   } catch (e) { stop(String(e && e.stack || e)); }
 };

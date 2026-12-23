@@ -196,7 +196,7 @@
 
   async function report(name) {
     say("");
-    try { saveAs(await ask("report", { name }), "trawl-case-report.html"); }
+    try { saveAs(await ask("report", { name, learn: window.TRAWL_LEARN || {} }), "trawl-case-report.html"); }
     catch (e) { if (e.message !== "Stopped") say(e.message); }
   }
 

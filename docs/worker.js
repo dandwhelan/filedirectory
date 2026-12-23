@@ -2703,7 +2703,7 @@ window.JEB_WORKER = function jebWorker() {
   // One page of HTML to keep or print: what was read, the machine, and every finding by question with what
   // it shows, what it cannot show and what to do next. Nothing in it runs, and every name is escaped, because
   // a file name is whatever somebody chose to call a file.
-  function report({ name }) {
+  function report({ name, learn = {} }) {
     const got = findings();
     if (!got.ready) throw new ListingError(got.why);
     const esc = (v) => String(v === undefined || v === null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -2721,7 +2721,7 @@ window.JEB_WORKER = function jebWorker() {
       "h1,h2,h3{font-family:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;letter-spacing:-.01em;line-height:1.25}h1{font-size:30px;margin:0}h2{font-size:22px;margin:48px 0 6px;padding-top:18px;border-top:2px solid #16202e}",
       "h3{font-size:17px;margin:22px 0 4px}.sub{color:#506076;margin:2px 0 0}table{border-collapse:collapse;width:100%;margin:10px 0}th,td{text-align:left;vertical-align:top;padding:8px 14px 8px 0;border-bottom:1px solid #e3e9f2}",
       "th{font-size:13px;color:#506076;font-weight:600}code,.p{font-family:'Cascadia Mono',Consolas,ui-monospace,monospace;font-size:13.5px;overflow-wrap:anywhere}",
-      ".tag{display:inline-block;border:1px solid #8a97aa;border-radius:20px;padding:1px 9px;font-size:12.5px;line-height:1.5;margin-left:8px;white-space:nowrap;vertical-align:1px;font-weight:400;letter-spacing:0}",
+      "a{color:#1d4ed8;text-underline-offset:2px}.tag{display:inline-block;border:1px solid #8a97aa;border-radius:20px;padding:1px 9px;font-size:12.5px;line-height:1.5;margin-left:8px;white-space:nowrap;vertical-align:1px;font-weight:400;letter-spacing:0}",
       ".w3{border-color:#b4231f;color:#b4231f}.w2{border-color:#a35600;color:#a35600}",
       // The time line: a heading for each day, a rail down the side, and a dot for each finding.
       ".day{font-size:14px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:#506076;margin:30px 0 6px;font-family:inherit}",
@@ -2799,6 +2799,25 @@ window.JEB_WORKER = function jebWorker() {
     if (lists.length) {
       put("<h2>Typed commands worth reading</h2>\n");
       for (const l of lists.slice(0, 20)) put("<h3>", esc(l.title), l.who ? ", " + esc(l.who) : "", "</h3>\n<ul>", l.rows.filter((row) => row.note).slice(0, 40).map((row) => "<li><code>" + esc(row.text) + "</code> <small>" + esc(row.note) + "</small></li>").join(""), "</ul>\n");
+    }
+    // How to check each kind of record by hand, with the tools that open it: the words of the "?" cards.
+    const kinds = ["mft"];
+    if (ev) {
+      if (ev.journal) kinds.push("journal");
+      if (ev.prefetch.programs) kinds.push("prefetch");
+      if (ev.bin.records) kinds.push("bin");
+      for (const f of ev.more.files) kinds.push({ registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell" }[f.kind] || f.kind);
+    }
+    for (const id of byRule.keys()) if (rules.get(id).learn) kinds.push(rules.get(id).learn);
+    const cards = [...new Set(kinds)].map((id) => learn[id]).filter((x) => x && typeof x.name === "string");
+    if (cards.length) {
+      put("<h2>Check it yourself</h2>\n<p class=\"sub\">Where each kind of record lives, how to look at it by hand, and the tools that open it.</p>\n");
+      for (const x of cards) {
+        const links = (Array.isArray(x.more) ? x.more : []).filter((l) => Array.isArray(l) && /^https:\/\//.test(String(l[1])));
+        put("<div class=\"rule how\"><h3>", esc(x.name), "</h3>\n<p>", esc(x.what), "</p>\n<dl><dt>Where it lives</dt><dd><code>", esc(x.where), "</code></dd><dt>Look for yourself</dt><dd>", esc(x.look),
+          "</dd><dt>What it cannot tell you</dt><dd>", esc(x.cannot), "</dd>", links.length ? "<dt>Read more, and the tools</dt><dd>" + links.map((l) => "<a href=\"" + esc(l[1]) + "\" rel=\"noopener noreferrer\">" + esc(l[0]) + "</a>").join(" · ") + "</dd>" : "",
+          "</dl></div>\n");
+      }
     }
     put("<h2>Not found</h2>\n<p>Trawl looked for ", many(got.catalogue.rules.length, "kind"), " of file or event and found ", n(byRule.size), ". Not finding one is not proof it was never there: files are renamed and deleted, and logs roll over.</p>\n</body>\n</html>\n");
     return new Blob(out, { type: "text/html" });

@@ -308,6 +308,8 @@ class EvidenceTests(unittest.TestCase):
         # Every kind of finding is in it, under its question.
         self.assertEqual(page.count('<div class="rule">'), len({f["rule"] for f in got["findings"]}))
         self.assertIn("rclone.exe", page)
+        self.assertIn('<a href="https://example.com/pecmd" rel="noopener noreferrer">PECmd</a>', page)  # the tools to check with
+        self.assertNotIn("javascript:", page)
 
     def test_the_collector_scripts_layout(self):
         # Collect-Trawl.ps1 has no $MFT: its file list is Live\files.csv, among other tables.
