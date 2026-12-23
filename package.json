@@ -1,5 +1,5 @@
 {
-  "name": "json-export-browser",
+  "name": "trawl",
   "private": true,
   "scripts": {
     "dev": "concurrently --names backend,frontend --prefix-colors blue,green \"python3 app.py\" \"npm run dev --prefix frontend\"",

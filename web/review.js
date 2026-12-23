@@ -93,7 +93,7 @@ async function openListing(id) {
   const l = all.listing;
   explorer = Explorer.open($("browser"), sourceFor(all.status_names, copied), {
     say,
-    left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "File listing review"), el("label", {}, "Listing", which), has.size > 1 || copied ? el("label", {}, "Show", show) : ""],
+    left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "Trawl"), el("label", {}, "Listing", which), has.size > 1 || copied ? el("label", {}, "Show", show) : ""],
     right: [
       el("button", { type: "button", onclick: showImport }, icon("add"), "Import"),
       Explorer.menu("Download", "download", [

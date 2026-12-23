@@ -42,7 +42,7 @@ function Shell() {
               <ShieldCheck size={18} className="text-primary-foreground" />
             </div>
             <span className="text-base font-semibold tracking-tight">
-              JSON Export Browser
+              Trawl
             </span>
           </Link>
           <div className="flex items-center gap-1">
@@ -94,8 +94,8 @@ function Shell() {
       </main>
 
       <footer className="border-t border-border py-4 text-center text-xs text-muted-foreground print:hidden">
-        JSON Export Browser &mdash; PII detection is heuristic, not a
-        compliance guarantee.
+        Trawl &mdash; personal data triage for file listings. Detection is
+        heuristic, not a compliance guarantee.
       </footer>
 
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />

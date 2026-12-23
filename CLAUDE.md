@@ -4,7 +4,8 @@ Guidance for Claude Code (and other AI agents) working in this repo.
 
 ## Project summary
 
-**JSON Export Browser** — a single-command local web app for importing, browsing,
+**Trawl** (personal data triage for file listings; formerly "JSON Export
+Browser") — a single-command local web app for importing, browsing,
 and analyzing nested JSON file-directory exports with built-in PII risk
 detection. Backend is Python stdlib + SQLite; frontend is React 19 + Vite +
 Tailwind v4. Runs entirely on `127.0.0.1` with no external services.
@@ -183,6 +184,9 @@ Frontend (`frontend/src/`):
   changes still require wiping `db/exports.db`.
 - **`app.py` is kept** as a tiny shim so existing docs and `dev.py` keep
   working. New code should import from `backend.*`.
+- **The old name lives on in identifiers.** The `JEB_` environment variables,
+  `window.JEB_RULES` / `JEB_WORKER` and the `jeb-countries` localStorage key
+  keep their names so existing set-ups and saved choices keep working.
 - **Host/port are env-driven.** `backend/config.py` reads `JEB_HOST` /
   `JEB_PORT` with loopback defaults. Don't hardcode bindings — set the env
   vars in the deploy unit instead. `JEB_TOKEN` is the only auth; exposing

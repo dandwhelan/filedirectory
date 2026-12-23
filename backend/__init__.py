@@ -1,1 +1,1 @@
-"""JSON Export Browser backend package."""
+"""Trawl backend package."""
