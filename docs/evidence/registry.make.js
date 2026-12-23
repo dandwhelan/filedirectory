@@ -28,7 +28,30 @@
 //   samRid(rid)                                   the value under SAM ... Names\<name>: nothing but a type
 //   samMachine(a, b, c)                           the Account key's V value, ending with the machine's SID
 //   fileTime(when)  wide(text)  expand(text)      a FILETIME, UTF-16 text ending in a zero, REG_EXPAND_SZ
-// Times are Unix seconds.
+//
+// The places File Explorer writes down, as "shell items". An item is one of
+//   "This PC", "Network", "Home", "Desktop", "Documents", "Downloads", "Control Panel", "Libraries", "OneDrive", "User folder"
+//   "E:\\"  "\\\\FS01"  "\\\\FS01\\Finance"            a drive, a server, a share
+//   "Payroll"                                       a folder, with no times
+//   { name: "Payroll 2026", created, modified, accessed, file: true, size, short: "PAYROL~1", version }
+//                                                   a folder or file; all but the name may be left out. version is the
+//                                                   layout: 9 (Windows 10 and 11, the usual), 8, 7 or 3 (Windows XP)
+//   a Uint8Array                                    any other item, as it is, without its length
+// and the functions that take them are
+//   shellItem(item)                                 one item: a value of a BagMRU key
+//   shellItems([item, item, ...])                   a path as a list of items: a value under OpenSavePidlMRU
+//   lastVisited("notepad.exe", [item, ...])         a value of LastVisitedPidlMRU
+//   newestFirst([bytes, bytes, ...])                the values of a list kept in order: MRUListEx, 0, 1, ...
+//   bag([{ items: [item, ...], t }], place)         a whole BagMRU tree, as keys for `hive`. Each entry is a folder by its
+//                                                   path and when it was opened; the folders above it are made too, and
+//                                                   the key times and orders are what Windows would leave. place is
+//                                                   "UsrClass.dat" (the usual), "NTUSER.DAT" or a key's path
+// So a USB drive's folder opened at 23:50 is
+//   make.hive({ keys: { ...make.bag([{ items: ["This PC", "E:\\", { name: "Payroll", modified: 1773300000 }], t: 1773359400 }]) } })
+// typedUrls([{ url, t }]) gives the two keys of Internet Explorer's typed addresses, newest first. PuTTY and WinSCP
+// sessions and the time zone are plain values: see tests/evidence_registry.js for all of them in use.
+//
+// Times are Unix seconds. A shell item keeps its times to two seconds.
 (function (root) {
   "use strict";
   function maker() {
@@ -250,7 +273,73 @@
     const samRid = (rid) => ({ type: rid, data: new Uint8Array(0) });
     const samMachine = (a, b, c) => join(new Uint8Array(64), bytesOf("010400000000000515000000"), le(a, 4), le(b, 4), le(c, 4));
 
-    return { hive, fileTime, wide, expand, rot13, userAssist, bam, usbTime, shimCache, officeItem, systemTime, mruList, recentDoc, samUser, samRid, samMachine };
+    // ---- shell items
+    const GUIDS = { "This PC": ["20D04FE0-3AEA-1069-A2D8-08002B30309D", 0x50], Network: ["F02C1A0D-BE21-4350-88B0-7367FC96EF3C", 0x58], Home: ["F874310E-B6B7-47DC-BC84-B9E6B38F5903", 0x40],
+      Desktop: ["B4BFCC3A-DB2C-424C-B029-7FE99A87C641", 0x48], Documents: ["D3162B92-9365-467A-956B-92703ACA08AF", 0x48], Downloads: ["088E3905-0323-4B02-9826-5D99428E115F", 0x48],
+      "Control Panel": ["26EE0668-A00A-44D7-9371-BEB064C98683", 0x70], Libraries: ["031E4825-7B94-4DC3-B131-E946B44C8DD5", 0x42], OneDrive: ["018D5C66-4533-4307-9B53-224DE2ED1FE6", 0x48],
+      "User folder": ["59031A47-3F72-44A7-89C5-5595FE6B30EE", 0x49] };
+    const guid = (text) => { const b = bytesOf(text.replace(/-/g, "")); return join(b.slice(0, 4).reverse(), b.slice(4, 6).reverse(), b.slice(6, 8).reverse(), b.slice(8)); };
+    // One byte a letter, with "_" for a letter that has none, ending in a zero.
+    const narrow = (text) => Uint8Array.from(text + "\0", (c) => (c.charCodeAt(0) < 128 ? c.charCodeAt(0) : 95));
+    function fatTime(when) {
+      if (!when) return new Uint8Array(4);
+      const d = new Date(when * 1000);
+      return join(le(((d.getUTCFullYear() - 1980) << 9) | ((d.getUTCMonth() + 1) << 5) | d.getUTCDate(), 2), le((d.getUTCHours() << 11) | (d.getUTCMinutes() << 5) | (d.getUTCSeconds() >> 1), 2));
+    }
+    const shortName = (name) => {
+      const cut = name.lastIndexOf("."), plain = (s) => s.toUpperCase().replace(/[^A-Z0-9_-]/g, ""), ending = cut > 0 ? plain(name.slice(cut + 1)).slice(0, 3) : "", start = plain(cut > 0 ? name.slice(0, cut) : name);
+      return /^[\w-]{1,8}(?:\.\w{1,3})?$/.test(name) ? name : (start.slice(0, 6) || "FOLDER") + "~1" + (ending ? "." + ending : "");
+    };
+    const sized = (body) => join(le(body.length + 2, 2), body);
+    function item(one) {
+      if (one instanceof Uint8Array) return sized(one);
+      if (typeof one === "string") {
+        if (GUIDS[one]) return sized(join(Uint8Array.of(0x1f, GUIDS[one][1]), guid(GUIDS[one][0])));
+        if (/^[A-Za-z]:\\$/.test(one)) return sized(join(Uint8Array.of(0x2f), narrow(one), new Uint8Array(18)));
+        if (/^\\\\[^\\]+$/.test(one)) return sized(join(Uint8Array.of(0x42, 0, 0), narrow(one), new Uint8Array(2)));
+        if (/^\\\\[^\\]+\\[^\\]+$/.test(one)) return sized(join(Uint8Array.of(0xc3, 1, 0x81), narrow(one), narrow("Microsoft Network"), new Uint8Array(2)));
+        return item({ name: one });
+      }
+      const { name, short = shortName(name), created = 0, modified = 0, accessed = 0, file = false, size = 0, version = 9 } = one, first = narrow(short);
+      const head = join(Uint8Array.of(file ? 0x32 : 0x31, 0), le(size, 4), fatTime(modified), le(file ? 0x20 : 0x10, 2), first, new Uint8Array(first.length & 1));
+      // The block marked BEEF0004: two more times, the long name, and last how far into the item the block starts.
+      const middle = version < 7 ? le(0, 2) : join(le(0, 2), new Uint8Array(16), le(0, 2), new Uint8Array(version >= 9 ? 8 : version === 8 ? 4 : 0));
+      const block = join(le(version, 2), le(0xbeef0004, 4), fatTime(created), fatTime(accessed), le({ 3: 0x14, 7: 0x26, 8: 0x2a }[version] || 0x2e, 2), middle, wide(name), le(head.length + 2, 2));
+      return sized(join(head, le(block.length + 2, 2), block));
+    }
+    const END = new Uint8Array(2);
+    const shellItem = (one) => join(item(one), END);
+    const shellItems = (list) => join(...list.map(item), END);
+    const lastVisited = (program, list) => join(wide(program), shellItems(list));
+    const newestFirst = (list) => ({ MRUListEx: mruList(list.map((unused, i) => i)), ...Object.fromEntries(list.map((one, i) => [i, one])) });
+    function bag(visits, place = "UsrClass.dat") {
+      const at = { "UsrClass.dat": "Local Settings\\Software\\Microsoft\\Windows\\Shell\\BagMRU", "NTUSER.DAT": "Software\\Microsoft\\Windows\\Shell\\BagMRU" }[place] || place, keys = {};
+      const top = { kids: new Map(), t: 0 };
+      for (const { items, t = 0 } of visits) {
+        let here = top;
+        for (const one of items) {
+          const called = one instanceof Uint8Array ? one.join() : (one.name || one).toLowerCase();
+          if (!here.kids.has(called)) here.kids.set(called, { item: one, kids: new Map(), t: 0 });
+          const next = here.kids.get(called);
+          if (typeof one === "object") next.item = one; // the fuller of two ways of giving the same folder
+          next.t = Math.max(next.t, t);
+          here = next;
+        }
+      }
+      // A folder's number is its place in the order they were first given; the newest opened comes first in MRUListEx.
+      (function write(node, path, t) {
+        const kids = [...node.kids.values()], order = kids.map((unused, i) => i).sort((a, b) => kids[b].t - kids[a].t);
+        keys[path] = { t: kids.length ? kids[order[0]].t : t, values: { MRUListEx: mruList(order), ...Object.fromEntries(kids.map((kid, i) => [i, shellItem(kid.item)])) } };
+        kids.forEach((kid, i) => write(kid, path + "\\" + i, kid.t));
+      })(top, at, 0);
+      return keys;
+    }
+    function typedUrls(list) {
+      const under = "Software\\Microsoft\\Internet Explorer\\", t = Math.max(0, ...list.map((one) => one.t || 0)), each = (fn) => Object.fromEntries(list.map((one, i) => ["url" + (i + 1), fn(one)]));
+      return { [under + "TypedURLs"]: { t, values: each((one) => one.url) }, [under + "TypedURLsTime"]: { t, values: each((one) => fileTime(one.t || 0)) } };
+    }
+
+    return { shellItem, shellItems, lastVisited, newestFirst, bag, typedUrls, hive, fileTime, wide, expand, rot13, userAssist, bam, usbTime, shimCache, officeItem, systemTime, mruList, recentDoc, samUser, samRid, samMachine };
   }
   (root.TRAWL_MAKERS || (root.TRAWL_MAKERS = {})).registry = maker;
 })(typeof window !== "undefined" ? window : globalThis);

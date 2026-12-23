@@ -352,7 +352,8 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(got["what"], "NTUSER.DAT registry hive")
         self.assertTrue(all(e["who"] == "j.example" for e in got["events"]))
         soft = "NTUSER.DAT, Software\\Microsoft\\"
-        by_kind = {kind: [(e["t"], e["what"], e["path"], e["from"]) for e in self.events(got, kind)] for kind in ("autostart", "installed", "rdp-out", "share", "opened")}
+        by_kind = {kind: [(e["t"], e["what"], e["path"], e["from"]) for e in self.events(got, kind)] for kind in ("autostart", "installed", "rdp-out", "share")}
+        by_kind["opened"] = [(e["t"], e["what"], e["path"], e["from"]) for e in self.events(got, "opened") if e["what"].startswith("Opened in")]
         self.assertEqual(by_kind["autostart"], [
             (at("2026-03-12 23:56:00"), "Set to start at every sign-in", "C:\\Users\\j.example\\AppData\\Local\\od\\sync.exe", soft + "Windows\\CurrentVersion\\Run, Sync"),
             (at("2026-03-12 23:57:00"), "Windows shell changed from the usual", "C:\\Users\\j.example\\AppData\\Roaming\\shell.exe", soft + "Windows NT\\CurrentVersion\\Winlogon, Shell")])
@@ -366,7 +367,7 @@ class RegistryTests(unittest.TestCase):
             (at("2026-03-12 23:51:00"), "Opened in Excel", "\\\\fs02.example.org\\finance\\payroll 2026.xlsx", soft + "Office\\16.0\\Excel\\User MRU\\ADAL_0123456789ABCDEF\\File MRU, Item 1"),
             (at("2026-03-10 11:00:00"), "Opened in Excel", "https://example.org/sites/finance/budget.xlsx", soft + "Office\\16.0\\Excel\\User MRU\\ADAL_0123456789ABCDEF\\File MRU, Item 2"),
             (at("2026-03-12 16:20:00"), "Opened in Word", "C:\\Users\\j.example\\Documents\\board minutes.docx", soft + "Office\\16.0\\Word\\File MRU, Item 1")])
-        self.assertEqual(len(got["events"]), 8)
+        self.assertEqual(len(got["events"]), 8 + 2 + 2 + 2 + 3)  # and two each through dialogs, typed and saved sessions, and three folders
 
         # UserAssist: names in ROOT13, a folder written as a number, both lists, and one that was only ever in front.
         ran = [(p["path"], p["count"], p["last"], p["first"], p["who"], {f["label"]: f["value"] for f in p["facts"]}) for p in got["programs"]]
@@ -379,7 +380,8 @@ class RegistryTests(unittest.TestCase):
              {"Started from": "a shortcut", "Written in the hive as": "{0139D44E-6AFE-49F2-8690-3DAFCAE6FFB8}\\Accessories\\Notepad.lnk"})])
         self.assertTrue(got["programs"][1]["from"].endswith("\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count, P:\\Hfref\\Choyvp\\epybar.rkr"))
 
-        lists = {entry["title"]: entry for entry in got["lists"]}
+        new = ("Typed into the address bar", "Opened or saved through a file dialog", "Folders last used by each program's file dialog", "Folders opened in File Explorer")
+        lists = {entry["title"]: entry for entry in got["lists"] if entry["title"] not in new}
         self.assertTrue(all(entry["who"] == "j.example" and entry["from"].startswith("NTUSER.DAT, Software\\") and len(entry["rows"]) <= 200 for entry in got["lists"]))
         self.assertEqual({title: entry["rows"] for title, entry in lists.items()}, {
             "Typed into the Run box": ["\\\\fs02.example.org\\c$", "cmd", "powershell -ep bypass"],  # in the order MRUList gives: c, a, b
@@ -397,6 +399,59 @@ class RegistryTests(unittest.TestCase):
             "WinSCP: saved connections": [{"text": "deploy@files.example.org", "note": "deploy@files.example.org, port 2222; last changed 2026-03-12 23:59:30 UTC"}]})
         self.assertEqual(lists["Typed into the Run box"]["t"], at("2026-03-12 23:49:00"))
         self.assertNotIn("NEVER-READ", json.dumps(got))  # the password WinSCP saved
+
+    def test_folders_opened_in_file_explorer(self):
+        got = self.read("UsrClass.dat")
+        bag = "UsrClass.dat, Local Settings\\Software\\Microsoft\\Windows\\Shell\\BagMRU"
+        self.assertTrue(all((e["kind"], e["what"], e["who"]) == ("browsed", "Folder opened in File Explorer", "j.example") for e in got["events"]))
+        # Only the newest folder of each key has the time of a visit. The rest have their own times, or no event.
+        self.assertEqual([(e["path"], e["t"], e["visit"], e["from"]) for e in got["events"]], [
+            ("This PC", at("2026-03-12 23:50:00"), True, bag + ", 0"),
+            ("E:\\", at("2026-03-12 23:50:00"), True, bag + "\\0, 0"),
+            ("E:\\Payroll and pensions", at("2026-03-12 23:50:00"), True, bag + "\\0\\0, 1"),
+            ("E:\\Payroll and pensions\\2026", at("2026-03-12 23:50:00"), True, bag + "\\0\\0\\1, 0"),
+            ("E:\\Old backups", at("2026-03-12 22:10:00"), False, bag + "\\0\\0, 0"),
+            ("C:\\Users", at("2026-03-09 08:00:00"), True, bag + "\\0\\1, 0"),
+            ("C:\\Users\\Public", at("2026-03-09 08:00:00"), True, bag + "\\0\\1\\0, 0"),
+            ("\\\\FS01\\Finance", at("2026-03-12 23:48:00"), True, bag + "\\1, 0"),
+            ("\\\\FS01\\Finance\\Bank", at("2026-03-12 23:48:00"), True, bag + "\\1\\0, 0")])
+        details = {e["path"]: e["detail"] for e in got["events"]}
+        self.assertEqual(details["E:\\Payroll and pensions"], "On drive E. The folder opened most recently in E:\\. The time is when Windows last wrote that down")
+        self.assertEqual(details["E:\\Old backups"], "On drive E. Not the time of a visit: it is when the folder itself was last accessed, as noted here. When it was opened was not kept")
+        self.assertEqual(got["counts"], [["Folders opened in File Explorer", 11], ["Folders that could not be named", 0]])
+        away = "On a removable or network drive"
+        self.assertEqual(got["lists"], [{"title": "Folders opened in File Explorer", "who": "j.example", "from": bag, "t": at("2026-03-12 23:50:00"), "rows": [
+            {"text": "This PC", "note": ""}, {"text": "E:\\", "note": away}, {"text": "E:\\Payroll and pensions", "note": away}, {"text": "E:\\Payroll and pensions\\2026", "note": away},
+            {"text": "\\\\FS01\\Finance", "note": away}, {"text": "\\\\FS01\\Finance\\Bank", "note": away}, {"text": "C:\\Users", "note": ""}, {"text": "C:\\Users\\Public", "note": ""},
+            {"text": "E:\\Old backups", "note": away}, {"text": "C:\\", "note": ""}, {"text": "Network", "note": ""}]}])
+
+    def test_file_dialogs_typed_addresses_and_saved_sessions(self):
+        got = self.read("NTUSER.DAT")
+        lists = {entry["title"]: entry["rows"] for entry in got["lists"]}
+        book = "\\\\FS01\\Finance\\Bank\\Überweisungen März 2026.xlsx"
+        self.assertEqual(lists["Opened or saved through a file dialog"], ["E:\\Payroll and pensions\\readme", book, "Documents\\budget.xlsx"])
+        self.assertEqual(lists["Folders last used by each program's file dialog"], [{"text": "E:\\Payroll and pensions", "note": "notepad.exe"}, {"text": "\\\\FS01\\Finance\\Bank", "note": "EXCEL.EXE"}])
+        chosen = [(e["t"], e["path"], e["from"].rsplit("\\", 1)[1]) for e in self.events(got, "opened") if e["what"] == "Opened or saved through a file dialog"]
+        self.assertEqual(chosen, [(at("2026-03-12 23:43:00"), "E:\\Payroll and pensions\\readme", "*, 0"), (at("2026-03-12 23:42:00"), book, "xlsx, 1")])
+        self.assertEqual(lists["Typed into the address bar"], ["ftp://deploy@files.example.com/in", "C:\\Users\\Public", "http://203.0.113.20/tools"])
+        self.assertEqual([(e["t"], e["detail"], e["path"]) for e in self.events(got, "typed")], [
+            (at("2026-03-12 23:20:00"), "ftp://deploy@files.example.com/in", ""), (at("2026-03-11 09:00:00"), "C:\\Users\\Public", "C:\\Users\\Public")])
+        after = ". The time is when the session was last changed, which need not be when it was used"
+        self.assertEqual([(e["t"], e["what"], e["host"], e["detail"]) for e in self.events(got, "remote-out")], [
+            (at("2026-02-20 08:00:00"), "PuTTY session saved", "jump.example.org", "To jump.example.org as deploy, port 22, by ssh" + after),
+            (at("2026-03-12 23:59:30"), "WinSCP session saved", "files.example.org", "To files.example.org as deploy, port 2222" + after)])
+        self.assertEqual([(e["path"], e["t"], e["visit"]) for e in self.events(got, "browsed")], [
+            ("Desktop", at("2026-03-05 10:00:00"), True), ("Desktop\\Договоры 2026", at("2026-03-05 10:00:00"), True), ("Desktop\\handover", at("2026-02-28 12:00:00"), False)])
+        self.assertEqual(self.read("SYSTEM")["zone"], {"bias": -60, "name": "GMT Standard Time"})
+
+    def test_unusual_shell_items(self):
+        got = self.damaged()
+        for name, (wanted, path, notes, leaked) in got["items"].items():
+            self.assertEqual(path, wanted, name)
+            self.assertFalse(leaked, name)  # the password an FTP item holds
+            self.assertEqual(len(notes), 1 if name == "nothing" else 0, name)
+        self.assertEqual(got["once"], ["Documents\\a.docx"])
+        self.assertEqual(got["round"][0], ["Folders opened in File Explorer", 20000])
 
     def test_local_accounts_and_never_a_password_hash(self):
         got = self.read("SAM")
@@ -430,7 +485,7 @@ class RegistryTests(unittest.TestCase):
              "from": "UsrClass.dat, Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache"},
             {"path": "C:\\Program Files\\Example Suite\\app.exe", "by": "muicache", "who": "j.example", "first": 0, "last": 0, "count": 0,
              "facts": [{"label": "Name", "value": "Example App"}], "from": "UsrClass.dat, Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache"}])
-        self.assertNotIn("events", got)
+        self.assertEqual({e["kind"] for e in got["events"]}, {"browsed"})
 
         got = self.read("Amcache.hve")
         self.assertEqual(got["what"], "Amcache.hve registry hive")
@@ -527,7 +582,7 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(theirs[name]["read"], ours[name]["read"], name)
             self.assertEqual(theirs[name]["read"].get("notes", []), [], name)
             # And it is the made-up machine that was read, not two empty answers that agree.
-            for part in ("machine", "accounts", "programs", "lists"):
+            for part in ("machine", "accounts", "programs", "lists", "counts"):
                 self.assertEqual(len(theirs[name]["read"].get(part, [])), len(self.made["hives"][name]["read"].get(part, [])), f"{name}, {part}")
             self.assertEqual(sorted(e["what"] for e in theirs[name]["read"].get("events", [])), sorted(e["what"] for e in self.made["hives"][name]["read"].get("events", [])), name)
 

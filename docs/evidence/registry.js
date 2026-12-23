@@ -9,6 +9,10 @@
 // Only the keys named below are opened, so a large hive reads quickly. What is taken from each hive is in the
 // tables and the short functions after `parse`: to read more, add a row to a table or a function to a hive's
 // list in HIVES. Password hashes are never read: of an account, only the F value (times and counts) is opened.
+//
+// Besides the usual parts, a result can have `accounts` (account numbers and names), `zone` ({ bias, name }: UTC is
+// local time plus `bias` minutes) and `counts` (pairs of words and a number). A "browsed" event has `visit`: true
+// when its time is when the folder was opened, false when it is only the folder's own time.
 (function (root) {
   "use strict";
   function reader() {
@@ -16,7 +20,7 @@
     const SZ = 1, EXPAND_SZ = 2, BINARY = 3, DWORD = 4, DWORD_BE = 5, MULTI_SZ = 7, QWORD = 11;
     // Nothing is followed further than this, however long a damaged hive says it is.
     const MOST = { cells: 1e7, subkeys: 200000, values: 20000, data: 16 * 1024 ** 2, copied: 256 * 1024 ** 2,
-      services: 5000, devices: 2000, keys: 5000, programs: 50000, entries: 5000, rows: 200, events: 200000 };
+      services: 5000, devices: 2000, folders: 20000, deep: 64, item: 4096, keys: 5000, programs: 50000, entries: 5000, rows: 200, events: 200000 };
     const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
     const u16 = (b, o) => b[o] | (b[o + 1] << 8);
     const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
@@ -212,6 +216,176 @@
     };
     const folders = (name) => name.replace(/^\{[0-9A-F-]{36}\}(?=\\)/i, (id) => FOLDERS[id.toUpperCase()] || id);
 
+    // ---- shell items
+    // File Explorer writes down a place as a list of "shell items", one for each step: This PC, then a drive, then
+    // a folder. An item is its length in two bytes, a byte for its sort, and then what that sort needs. A list of
+    // them ends with a length of zero.
+    const ansi = new TextDecoder("windows-1252");
+    const PLACES = {
+      "{20D04FE0-3AEA-1069-A2D8-08002B30309D}": "This PC", "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}": "Network", "{208D2C60-3AEA-1069-A2D7-08002B30309D}": "Network",
+      "{F874310E-B6B7-47DC-BC84-B9E6B38F5903}": "Home", "{679F85CB-0220-4080-B29B-5540CC05AAB6}": "Quick access", "{59031A47-3F72-44A7-89C5-5595FE6B30EE}": "User folder",
+      "{645FF040-5081-101B-9F08-00AA002F954E}": "Recycle Bin", "{871C5380-42A0-1069-A2EA-08002B30309D}": "Internet Explorer", "{4336A54D-038B-4685-AB02-99BB52D3FB8B}": "Public",
+      "{26EE0668-A00A-44D7-9371-BEB064C98683}": "Control Panel", "{21EC2020-3AEA-1069-A2DD-08002B30309D}": "Control Panel", "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}": "Control Panel",
+      "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}": "Desktop", "{754AC886-DF64-4CBA-86B5-F7FBF4FBCEF5}": "Desktop",
+      "{D3162B92-9365-467A-956B-92703ACA08AF}": "Documents", "{A8CDFF1C-4878-43BE-B5FD-F8091C1C60D0}": "Documents", "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}": "Documents", "{450D8FBA-AD25-11D0-98A8-0800361B1103}": "Documents",
+      "{088E3905-0323-4B02-9826-5D99428E115F}": "Downloads", "{374DE290-123F-4565-9164-39C4925E467B}": "Downloads", "{885A186E-A440-4ADA-812B-DB871B942259}": "Downloads",
+      "{24AD3AD4-A569-4530-98E1-AB02F9417AA8}": "Pictures", "{3ADD1653-EB32-4CB0-BBD7-DFA0ABB5ACCA}": "Pictures", "{33E28130-4E1E-4676-835A-98395C3BC3BB}": "Pictures",
+      "{3DFDF296-DBEC-4FB4-81D1-6A3438BCF4DE}": "Music", "{1CF1260C-4DD0-4EBB-811F-33C572699FDE}": "Music", "{4BD8D571-6D19-48D3-BE97-422220080E43}": "Music",
+      "{F86FA3AB-70D2-4FC7-9C99-FCBF05467F3A}": "Videos", "{A0953C92-50DC-43BF-BE83-3742FED03C9C}": "Videos", "{18989B1D-99B5-455B-841C-AB7C74E4DDFC}": "Videos",
+      "{7D83EE9B-2244-4E70-B1F5-5393042AF1E4}": "Downloads", "{F42EE2D3-909F-4907-8871-4C22FC0BF756}": "Documents", "{0DDD015D-B06C-45D5-8C4C-F59713854639}": "Pictures",
+      "{A0C69A99-21C8-4671-8703-7934162FCF1D}": "Music", "{35286A68-3C57-41A1-BBB1-0EAE73D76C95}": "Videos",
+      "{0DB7E03F-FC29-4DC6-9020-FF41B59E513A}": "3D Objects", "{018D5C66-4533-4307-9B53-224DE2ED1FE6}": "OneDrive", "{A52BBA46-E9E1-435F-B3D9-28DAA648C0F6}": "OneDrive",
+      "{031E4825-7B94-4DC3-B131-E946B44C8DD5}": "Libraries", "{7B0DB17D-9CD2-4A93-9733-46CC89022E7C}": "Documents library", "{2112AB0A-C86A-4FFE-A368-0DE96E47012E}": "Music library",
+      "{A990AE9F-A03B-4E80-94BC-9912D7504104}": "Pictures library", "{491E922F-5643-4AF4-A7EB-4E7A138D8174}": "Videos library",
+      "{323CA680-C24D-4099-B94D-446DD2D7249E}": "Favorites", "{22877A6D-37A1-461A-91B0-DBDA5AAEBC99}": "Recent places", "{8E908FC9-BECC-40F6-915B-F4CA0E70D03D}": "Network and Sharing Center",
+      "{7007ACC7-3202-11D1-AAD2-00805FC1270E}": "Network Connections", "{2227A280-3AEA-1069-A2DE-08002B30309D}": "Printers", "{A8A91A66-3A7D-4424-8D24-04E180695C7A}": "Devices and Printers",
+      "{7B81BE6A-CE2B-4676-A29E-EB907A5126C5}": "Programs and Features", "{BB06C0E4-D293-4F75-8A90-CB05B6477EEE}": "System", "{D20EA4E1-3957-11D2-A40B-0C5020524153}": "Administrative Tools",
+      "{60632754-C523-4B62-B45C-4172DA012619}": "User Accounts",
+    };
+    const PANELS = ["All Control Panel Items", "Appearance and Personalization", "Hardware and Sound", "Network and Internet", "Sound, Speech and Audio Devices", "System and Security",
+      "Clock and Region", "Ease of Access", "Programs", "User Accounts"];
+    const NAMELESS = "an item Trawl cannot name";
+    const clean = (s) => s.replace(/[\x00-\x1f\x7f]/g, "").trim();
+    // A web or FTP address can carry a password, "ftp://name:password@host": it is taken out before anything is kept.
+    const noPassword = (s) => s.replace(/^([a-z][a-z0-9+.-]*:\/\/[^/?#:@]*):[^/?#]*@/i, "$1@");
+    function guid(b, o) {
+      const x = (from, to) => { let s = ""; for (let i = from; i < to; i++) s += b[o + i].toString(16).padStart(2, "0"); return s; };
+      const back = (from, to) => { let s = ""; for (let i = to - 1; i >= from; i--) s += b[o + i].toString(16).padStart(2, "0"); return s; };
+      return `{${back(0, 4)}-${back(4, 6)}-${back(6, 8)}-${x(8, 10)}-${x(10, 16)}}`.toUpperCase();
+    }
+    // Text up to its closing zero, or to the end of the item: one byte a letter, or two.
+    const narrowAt = (b, o, end) => { let to = o; while (to < end && b[to]) to++; return clean(ansi.decode(b.subarray(o, to))); };
+    const wideAt = (b, o, end) => { let to = o; while (to + 1 < end && (b[to] || b[to + 1])) to += 2; return to > o ? clean(wide(b, o, to)) : ""; };
+    // A date and time as FAT keeps them, two bytes each: to the nearest two seconds, and in UTC here.
+    function fatTime(b, o) {
+      const d = u16(b, o), c = u16(b, o + 2), mo = (d >> 5) & 15, day = d & 31, h = c >> 11, mi = (c >> 5) & 63, s = (c & 31) * 2;
+      if (mo < 1 || mo > 12 || day < 1 || h > 23 || mi > 59 || s > 59) return 0;
+      const t = Date.UTC(1980 + (d >> 9), mo - 1, day, h, mi, s) / 1000;
+      return sane(t) ? t : 0;
+    }
+    // The longest text in an item of a sort that is not known, leaving out dates, numbers of things and device names.
+    function longest(b, from, end) {
+      const raw = String.fromCharCode.apply(null, b.subarray(from, Math.min(end, from + MOST.item)));
+      const good = (s) => /[\p{L}\p{N}]{3}/u.test(s) && /^[\p{L}\p{N}\p{P}\p{S}\p{Zs}]+$/u.test(s) && !/^(?:\{?[0-9a-f]{8}-|::\{|\\\\[?.]\\|@|SID-|1SPS|CFSF|\d{1,4}[/.-]\d)/i.test(s);
+      const most = (all) => all.map(clean).filter(good).reduce((best, s) => s.length > best.length ? s : best, "");
+      const two = (raw.match(/(?:[\x20-\x7e\xa0-\xff]\x00|[\x00-\xff][\x01-\x05]){3,}/g) || []).map((s) => utf16.decode(Uint8Array.from(s, (c) => c.charCodeAt(0))));
+      return most(two) || most(raw.match(/[\x20-\x7e]{4,}/g) || []);
+    }
+    // One item, from its length to its end: { name, whole, place, onDisk, made, changed, opened }. `whole` is a name that
+    // is a full path by itself (a drive or a share), `place` one of the named places, `onDisk` a file or folder.
+    function shellItem(b, from, end) {
+      const n = end - from, type = n > 2 ? b[from + 2] : 0, sort = type & 0x70, mark = n >= 10 ? u32(b, from + 6) : 0;
+      const drive = (o) => { const m = o + 2 <= end ? /^[A-Za-z]:/.exec(narrowAt(b, o, Math.min(end, o + 4))) : null; return m ? { name: m[0].toUpperCase() + "\\", whole: true } : null; };
+      const named = (o) => { const id = o + 16 <= end ? guid(b, o) : "", name = PLACES[id] || FOLDERS[id] || ""; return name ? { name, place: true } : null; };
+      const unknown = () => ({ name: noPassword(longest(b, from + 3, end)) });
+      // Inside a zip file, whatever its sort: a date in words (or "N/A") at 36, later the lengths of the name and of the
+      // folder it is in, then the name. Newer Windows has them eight bytes further on.
+      if (n > 90 && /^(?:N\/A|\d.*\d.*)$/.test(wideAt(b, from + 36, Math.min(end, from + 76)))) for (const at of [84, 76]) {
+        const name = n > at + 10 ? wideAt(b, from + at + 8, end) : "";
+        if (name && u32(b, from + at) === name.length) return { name };
+      }
+      if (type === 0x1f) {
+        if (mark === 0xf5a6b710) return drive(from + 13) || unknown(); // a drive shown beside This PC and not in it
+        if (mark === 0x23a3dfd5) return { name: "Search results", place: true };
+        return named(from + 4) || { name: "" };
+      }
+      if (sort === 0x20) return drive(from + 3) || named(from + 4) || unknown();
+      if ((sort === 0x30 && n > 16) || (type === 0x74 && n > 26 && mark === 0x46534643)) { // "CFSF": the same, wrapped in another
+        const at = from + (type === 0x74 ? 12 : 2), out = { name: "", onDisk: true, made: 0, changed: fatTime(b, at + 6), opened: 0 };
+        // The long name and two more times are in a block marked BEEF0004 after the short name.
+        for (let p = at + 16, stop = Math.min(end, from + MOST.item); p + 14 <= stop; p += 2) {
+          if (u32(b, p) !== 0xbeef0004) continue;
+          const version = u16(b, p - 2);
+          out.made = fatTime(b, p + 4);
+          out.opened = fatTime(b, p + 8);
+          out.name = wideAt(b, p - 4 + (version >= 9 ? 46 : version === 8 ? 42 : version === 7 ? 38 : 20), end);
+          break;
+        }
+        if (!out.name) out.name = b[at] & 4 ? wideAt(b, at + 12, end) : narrowAt(b, at + 12, end);
+        return out;
+      }
+      if (sort === 0x40) {
+        const name = n > 5 ? narrowAt(b, from + 5, end) : "";
+        return name ? { name, whole: name.startsWith("\\\\") } : unknown();
+      }
+      // An FTP site: its host, account and password one after another, so only the host's own place is looked at.
+      if (type === 0x61) {
+        const long = n > 46 ? u32(b, from + 42) : 0, to = Math.min(end, from + 46 + long), two = b[from + 3] & 0x80;
+        const host = long && long < 1024 ? noPassword(two ? wideAt(b, from + 46, to) : narrowAt(b, from + 46, to)) : "";
+        return { name: host, whole: !!host };
+      }
+      if (type === 0x71) return named(from + 14) || { name: "" };
+      if (type < 2 && n >= 12 && u32(b, from + 4) === 0x39de2184) return { name: u32(b, from + 8) ? PANELS[u32(b, from + 8)] || "" : PANELS[0] };
+      if (mark === 0x23febbee) return named(from + 14) || { name: "" };
+      return unknown();
+    }
+    // The path once a step is added to it. A drive or a share starts it again, and so does a named place in This PC.
+    function step(path, item) {
+      const name = item.name || NAMELESS;
+      if (item.whole || (item.place && path === "This PC")) return name;
+      if (!path) return item.onDisk ? "Desktop\\" + name : name; // the list starts at the desktop
+      return path.replace(/\\$/, "") + "\\" + name;
+    }
+    // A list of items as a path, "" when there are none.
+    function placeOf(b, from, x) {
+      let path = "";
+      for (let o = from, i = 0; i < MOST.deep && o + 3 <= b.length; i++) {
+        const n = u16(b, o);
+        if (n < 3 || o + n > b.length) break;
+        const item = shellItem(b, o, o + n);
+        if (!item.name) x.nameless++;
+        path = step(path, item);
+        o += n;
+      }
+      return path;
+    }
+    const away = (path) => /^\\\\/.test(path) || (/^[a-z]:/i.test(path) && !/^c:/i.test(path));
+    // The names of a key's numbered values, newest first by MRUListEx, then any it leaves out. `first` is how many it gave.
+    function newestFirst(h, v) {
+      const order = h.raw(v, "MRUListEx") || [], seen = new Set();
+      for (let o = 0; o + 4 <= order.length && u32(order, o) !== NONE; o += 4) { const name = String(u32(order, o)); if (v.has(name)) seen.add(name); }
+      const first = seen.size;
+      for (const name of v.keys()) if (/^\d+$/.test(name)) seen.add(name);
+      return { names: [...seen], first };
+    }
+
+    // ShellBags: the folders an account opened in File Explorer. A key is a folder, each of its numbered values an item
+    // in it, and the subkey of the same number that item's own folder. A key is written when the newest of its items
+    // changes, so its time is that item's; for the others Windows keeps no time of a visit.
+    function bags(x) {
+      const h = x.h, base = x.hive === "UsrClass.dat" ? "Local Settings\\Software\\Microsoft\\Windows\\" : "Software\\Microsoft\\Windows\\", rows = [];
+      let seen = 0, nameless = 0, from = null;
+      function walk(k, path, depth) {
+        const v = h.values(k), { names, first } = newestFirst(h, v), kids = new Map();
+        for (const kid of h.subkeys(k, MOST.keys)) kids.set(kid.name, kid);
+        names.forEach((name, i) => {
+          const d = seen < MOST.folders ? h.raw(v, name) : null, n = d && d.length > 2 ? u16(d, 0) : 0;
+          if (n < 3) return;
+          const item = shellItem(d, 0, Math.min(n, d.length)), here = step(path, item), newest = first > 0 && i === 0, drive = away(here) && here[0] !== "\\" ? `On drive ${here[0]}. ` : "";
+          seen++;
+          if (!item.name) nameless++;
+          const own = item.opened || item.changed || 0, t = newest && k.t ? k.t : own;
+          x.event({ t, kind: "browsed", what: "Folder opened in File Explorer", who: x.who, path: here, from: x.from(k, name), visit: newest && !!k.t,
+            detail: drive + (newest && k.t ? `The folder opened most recently ${path ? "in " + path : "at the top level"}. The time is when Windows last wrote that down`
+              : `Not the time of a visit: it is when the folder itself was last ${item.opened ? "accessed" : "modified"}, as noted here. When it was opened was not kept`) });
+          rows.push({ t: newest ? k.t : 0, text: here, note: away(here) ? "On a removable or network drive" : "" });
+          const kid = kids.get(name);
+          if (kid && depth < MOST.deep) walk(kid, here, depth + 1);
+        });
+      }
+      for (const place of ["Shell\\BagMRU", "ShellNoRoam\\BagMRU"]) {
+        const k = h.key(base + place);
+        if (k) { from = from || k; walk(k, "", 0); }
+      }
+      if (!seen) return;
+      if (seen >= MOST.folders) x.note(`Only the first ${thousands(MOST.folders)} folders opened in File Explorer were read: the hive has more.`);
+      if (nameless) x.note(`${thousands(nameless)} of the ${thousands(seen)} folders opened in File Explorer could not be named: Windows wrote them in a way Trawl does not know.`);
+      x.out.counts = [["Folders opened in File Explorer", seen], ["Folders that could not be named", nameless]];
+      const once = new Map();
+      for (const row of rows.sort((a, b) => b.t - a.t)) if (!once.has(row.text)) once.set(row.text, { text: row.text, note: row.note });
+      x.out.lists.push({ title: "Folders opened in File Explorer", who: x.who, from: x.from(from), t: rows[0].t, rows: [...once.values()].slice(0, MOST.rows) });
+    }
+
     // ---- SYSTEM
     // Most of SYSTEM is under a control set, and Select\Current says which one the machine last ran with.
     function controlSet(x) {
@@ -220,6 +394,12 @@
       x.ccs = said && h.key(said) ? said : ["ControlSet001", "ControlSet002", "ControlSet003"].find((name) => h.key(name)) || "";
       if (x.ccs && x.ccs === said) x.fact("Current control set", said, x.from(select, "Current"));
       else if (x.ccs) x.note(`The hive does not say which control set is the current one, so ${x.ccs} was read.`);
+    }
+
+    // Minutes to add to the machine's clock time to get UTC, as it stood when the machine last ran.
+    function zone(x) {
+      const h = x.h, v = h.values(h.key(x.ccs + "\\Control\\TimeZoneInformation")), bias = h.int(v, "ActiveTimeBias");
+      if (x.ccs && bias !== null) x.out.zone = { bias: bias | 0, name: h.text(v, "TimeZoneKeyName") || h.text(v, "StandardName") };
     }
 
     const offset = (bias) => "UTC" + (bias > 0 ? "-" : "+") + String(Math.floor(Math.abs(bias) / 60)).padStart(2, "0") + ":" + String(Math.abs(bias) % 60).padStart(2, "0");
@@ -543,6 +723,63 @@
       }
     }
 
+    // What was typed into Internet Explorer's address bar, newest first. Later versions keep a time for each beside it.
+    function typed(x) {
+      const h = x.h, k = h.key("Software\\Microsoft\\Internet Explorer\\TypedURLs"), v = h.values(k), when = h.values(h.key("Software\\Microsoft\\Internet Explorer\\TypedURLsTime"));
+      const rows = [...v.values()].map((one) => [/^url(\d+)$/i.exec(one.name), one]).filter(([m]) => m).sort((a, b) => a[0][1] - b[0][1])
+        .map(([, one]) => ({ one, text: noPassword(h.str(one)) })).filter((row) => row.text);
+      for (const { one, text } of rows) {
+        const d = h.raw(when, one.name), t = d && d.length >= 8 ? fileTime(d, 0) : 0;
+        if (t) x.event({ t, kind: "typed", what: "Typed into Internet Explorer's address bar", who: x.who, path: /^(?:[a-z]:\\|\\\\)/i.test(text) ? text : "", detail: text, from: x.from(k, one.name) });
+      }
+      if (rows.length) x.out.lists.push({ title: "Typed into the address bar", who: x.who, from: x.from(k), t: k.t, rows: rows.slice(0, MOST.rows).map((row) => row.text) });
+    }
+
+    // Files chosen in the Open and Save As boxes: a key for each ending, and "*" for every file whatever its ending.
+    // Each value is a list of shell items. LastVisitedPidlMRU has the program's name first, then the folder it used.
+    function dialogs(x) {
+      const h = x.h, base = "Software\\" + EXPLORER + "ComDlg32\\", files = new Set(), told = new Set(), all = h.key(base + "OpenSavePidlMRU"), last = h.key(base + "LastVisitedPidlMRU"), rows = [];
+      const star = (k) => (k.name === "*" ? 1 : 0);
+      let newest = 0;
+      x.nameless = 0;
+      for (const k of h.subkeys(all, MOST.keys).sort((a, b) => star(b) - star(a) || b.t - a.t)) {
+        const v = h.values(k), { names, first } = newestFirst(h, v);
+        newest = Math.max(newest, k.t);
+        names.slice(0, MOST.entries).forEach((name, i) => {
+          const d = h.raw(v, name), path = d ? placeOf(d, 0, x) : "";
+          if (!path) return;
+          if (files.size < MOST.rows) files.add(path);
+          // The same file is in "*" and under its own ending, written at the same moment: that is one event.
+          if (i || !first || told.has(k.t + path)) return;
+          told.add(k.t + path);
+          x.event({ t: k.t, kind: "opened", what: "Opened or saved through a file dialog", who: x.who, path,
+            detail: `The newest ${star(k) ? "file of any kind" : `.${k.name} file`} chosen in an Open or Save As box. The time is when that list last changed`, from: x.from(k, name) });
+        });
+      }
+      if (files.size) x.out.lists.push({ title: "Opened or saved through a file dialog", who: x.who, from: x.from(all), t: newest, rows: [...files] });
+      const v = h.values(last);
+      for (const name of newestFirst(h, v).names.slice(0, MOST.rows)) {
+        const d = h.raw(v, name);
+        let end = 0;
+        while (d && end + 1 < d.length && (d[end] || d[end + 1])) end += 2;
+        const program = d ? clean(wide(d, 0, end)) : "", path = d ? placeOf(d, end + 2, x) : "";
+        if (program && path) rows.push({ text: path, note: program });
+      }
+      if (rows.length) x.out.lists.push({ title: "Folders last used by each program's file dialog", who: x.who, from: x.from(last), t: last.t, rows });
+      if (x.nameless) x.note(`${thousands(x.nameless)} steps in the paths chosen through file dialogs could not be named.`);
+    }
+
+    // PuTTY's and WinSCP's saved sessions: where each goes and as whom. A saved password is never opened.
+    const REMOTE = [["PuTTY session saved", "SimonTatham\\PuTTY\\Sessions"], ["WinSCP session saved", "Martin Prikryl\\WinSCP 2\\Sessions"]];
+    function remotes(x) {
+      const h = x.h;
+      for (const [what, place] of REMOTE) for (const k of h.subkeys(h.key("Software\\" + place), MOST.entries)) {
+        const v = h.values(k), host = noPassword(h.text(v, "HostName")), user = h.text(v, "UserName"), port = h.int(v, "PortNumber"), how = h.text(v, "Protocol");
+        if (host) x.event({ t: k.t, kind: "remote-out", what, who: x.who, host, from: x.from(k),
+          detail: `To ${host}${user ? " as " + user : ""}${port ? ", port " + port : ""}${how ? ", by " + how : ""}. The time is when the session was last changed, which need not be when it was used` });
+      }
+    }
+
     // Office keeps its recent documents as "[F00000000][T01DCB2764D5A1E00][O00000000]*C:\a\b.docx": T is a FILETIME.
     function office(x) {
       const h = x.h;
@@ -626,14 +863,14 @@
     const has = (...paths) => (h) => paths.some((path) => h.key(path));
     const account = (h) => h.key("Software\\Microsoft") && ["Control Panel", "Environment", "AppEvents", "Console", "Keyboard Layout"].some((name) => h.key(name));
     const HIVES = [
-      { id: "SYSTEM", is: has("ControlSet001\\Control", "ControlSet001\\Services", "ControlSet002\\Control", "Select"), read: [controlSet, facts, services, usb, bam, shimCache] },
+      { id: "SYSTEM", is: has("ControlSet001\\Control", "ControlSet001\\Services", "ControlSet002\\Control", "Select"), read: [controlSet, facts, zone, services, usb, bam, shimCache] },
       { id: "SAM", is: has("SAM\\Domains\\Account"), read: [accounts] },
       { id: "SECURITY", is: has("Policy\\PolAdtEv", "Policy\\Secrets") },
       { id: "Amcache.hve", is: has("Root\\InventoryApplicationFile", "Root\\InventoryApplication", "Root\\File", "Root\\Programs"), read: [amcacheFiles, amcacheApps] },
       { id: "SOFTWARE", is: (h) => h.key(CURRENT + "\\ProfileList") || (!account(h) && has(CURRENT, "Microsoft\\Windows\\CurrentVersion")(h)), soft: "",
         read: [facts, profiles, autostarts, winlogon, debuggers, installed, defender, networks] },
-      { id: "NTUSER.DAT", is: (h) => account(h) || has("Software\\Microsoft", "Software\\Classes")(h), soft: "Software\\", user: true, read: [autostarts, winlogon, installed, userAssist, rdpOut, shares, lists, office] },
-      { id: "UsrClass.dat", is: has("Local Settings"), user: true, read: [muiCache] },
+      { id: "NTUSER.DAT", is: (h) => account(h) || has("Software\\Microsoft", "Software\\Classes")(h), soft: "Software\\", user: true, read: [autostarts, winlogon, installed, userAssist, rdpOut, shares, lists, office, typed, dialogs, remotes, bags] },
+      { id: "UsrClass.dat", is: has("Local Settings"), user: true, read: [muiCache, bags] },
       { id: "BCD", is: (h) => h.key("Objects") && h.key("Description") },
     ];
 

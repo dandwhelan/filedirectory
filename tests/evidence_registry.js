@@ -115,6 +115,15 @@ function scenario() {
     [U + "Martin Prikryl\\WinSCP 2\\Sessions\\deploy@files.example.org"]: { t: at("2026-03-12 23:59:30"), values: { HostName: "files.example.org", UserName: "deploy", PortNumber: 2222, Password: "A35C4A5B2F0E-NEVER-READ" } },
   };
 
+  // The folders and files j.example went through: a USB drive, a share, and the file dialogs of two programs.
+  const PAY = { name: "Payroll and pensions", created: at("2025-12-01 09:00:00"), modified: at("2026-03-02 17:30:00"), accessed: at("2026-03-12 22:10:00") };
+  const book = { name: "Überweisungen März 2026.xlsx", file: true, size: 48213, modified: at("2026-03-12 16:00:00") };
+  Object.assign(NTUSER, M.bag([{ items: ["Desktop", "Договоры 2026"], t: at("2026-03-05 10:00:00") }, { items: [{ name: "handover", modified: at("2026-02-28 12:00:00") }], t: at("2026-03-01 10:00:00") }], "NTUSER.DAT"), M.typedUrls([
+    { url: "ftp://deploy:NEVER-READ@files.example.com/in", t: at("2026-03-12 23:20:00") }, { url: "C:\\Users\\Public", t: at("2026-03-11 09:00:00") }, { url: "http://203.0.113.20/tools" }]), {
+    [EX + "ComDlg32\\OpenSavePidlMRU\\*"]: { t: at("2026-03-12 23:43:00"), values: M.newestFirst([M.shellItems(["This PC", "E:\\", PAY, "readme"]), M.shellItems(["Network", "\\\\FS01\\Finance", "Bank", book])]) },
+    [EX + "ComDlg32\\OpenSavePidlMRU\\xlsx"]: { t: at("2026-03-12 23:42:00"), values: { MRUListEx: M.mruList([1, 0]), 0: M.shellItems(["Documents", { name: "budget.xlsx", file: true }]), 1: M.shellItems(["Network", "\\\\FS01\\Finance", "Bank", book]) } },
+    [EX + "ComDlg32\\LastVisitedPidlMRU"]: { t: at("2026-03-12 23:43:00"), values: M.newestFirst([M.lastVisited("notepad.exe", ["This PC", "E:\\", PAY]), M.lastVisited("EXCEL.EXE", ["Network", "\\\\FS01\\Finance", "Bank"])]) } });
+
   const USERS = "SAM\\Domains\\Account\\Users\\";
   const SAM = {
     "SAM\\Domains\\Account": { values: { F: new Uint8Array(240).fill(7), V: M.samMachine(1111111111, 2222222222, 3333333333) } },
@@ -130,6 +139,8 @@ function scenario() {
     "Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache": { values: { LangID: Uint8Array.of(9, 8), "C:\\Users\\Public\\rclone.exe.FriendlyAppName": "Rsync for cloud storage",
       "C:\\Users\\Public\\rclone.exe.ApplicationCompany": "https://rclone.example", "@C:\\Windows\\system32\\shell32.dll,-1234.FriendlyAppName": "Something", "C:\\Program Files\\Example Suite\\app.exe.FriendlyAppName": "Example App" } },
     ".txt": { values: { "": "txtfile" } },
+    ...M.bag([{ items: ["This PC", "E:\\", { ...PAY, name: "Old backups" }], t: at("2026-03-10 11:00:00") }, { items: ["This PC", "E:\\", PAY, "2026"], t: at("2026-03-12 23:50:00") },
+      { items: ["Network", "\\\\FS01\\Finance", "Bank"], t: at("2026-03-12 23:48:00") }, { items: ["This PC", "C:\\", { name: "Users", version: 8 }, { name: "Public", version: 7 }], t: at("2026-03-09 08:00:00") }]),
   };
 
   const FILES = "Root\\InventoryApplicationFile\\", APPS = "Root\\InventoryApplication\\";
@@ -225,8 +236,8 @@ function damaged(times) {
   }
   // Loops. Every subkey list, value list and data offset of a SYSTEM hive pointed back at the first key or at itself.
   const system = M.hive({ keys: made.SYSTEM.keys });
-  for (const target of [0x20, "self", "list"]) {
-    const b = system.slice(), dv = new DataView(b.buffer), first = 4096 + 0x20, list = dv.getUint32(first + 4 + 0x1c, true);
+  for (const name of ["SYSTEM", "UsrClass.dat", "NTUSER.DAT"]) for (const target of [0x20, "self", "list"]) {
+    const b = M.hive({ keys: made[name].keys }), dv = new DataView(b.buffer), first = 4096 + 0x20, list = dv.getUint32(first + 4 + 0x1c, true);
     for (let p = 4096; p < b.length; p += 4096) {
       if (dv.getUint32(p, true) !== 0x6e696268) continue;
       for (let c = p + 32; c + 8 <= b.length;) {
@@ -239,8 +250,49 @@ function damaged(times) {
       }
       p += dv.getUint32(p + 8, true) - 4096;
     }
-    attempt(`SYSTEM with everything pointing at ${target}`, b, made.SYSTEM.where);
+    attempt(`${name} with everything pointing at ${target}`, b, made[name].where);
   }
+  // The tree of folders alone, with every subkey list in it pointed back at the top of the tree.
+  const TREE = "Local Settings\\Software\\Microsoft\\Windows\\Shell\\BagMRU", loop = M.hive({ keys: made["UsrClass.dat"].keys }), lv = new DataView(loop.buffer), tops = [];
+  for (let c = 4128; c + 0x60 < loop.length; c += 8) if (lv.getUint16(c + 4, true) === 0x6b6e && /^(?:BagMRU|\d)$/.test(Buffer.from(loop.subarray(c + 0x50, c + 0x50 + lv.getUint16(c + 0x4c, true))).toString("latin1"))) tops.push(c + 4);
+  const whole = tops.find((c) => lv.getUint16(c + 0x48, true) === 6);
+  for (const c of tops) for (const o of [0x14, 0x1c, 0x24, 0x28]) lv.setUint32(c + o, lv.getUint32(whole + o, true), true);
+  attempt("a tree of folders that goes round", loop, made["UsrClass.dat"].where);
+  tally.round = R.read(loop, made["UsrClass.dat"].where).counts;
+
+  // Shell items one at a time, through both places they are read: whole, cut short, scrambled, and noise.
+  const DIALOG = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\", raw = (...parts) => Uint8Array.from(parts.flatMap((p) => (typeof p === "number" ? [p] : [...p]))), zeros = (n) => new Uint8Array(n);
+  const text = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0)), word = (n) => [n & 255, n >> 8, 0, 0], sites = text("files.example.com\0"), pass = text("NEVER-READ\0");
+  const unusual = {
+    zip: ["report", raw(0, zeros(33), M.wide("N/A"), zeros(40), word(6), word(5), M.wide("report"), M.wide("2026/"))],
+    phone: ["Internal storage", raw(0, zeros(3), 5, 0x20, 0x31, 0x10, zeros(20), M.wide("Internal storage"), M.wide("{0a1b2c3d-0000-4000-8000-00000000f001}"))],
+    ftp: ["files.example.com", raw(0x61, 0, 60, 0, zeros(36), word(sites.length), sites, word(7), text("deploy\0"), word(pass.length), pass)],
+    panel: ["System and Security", raw(1, 0, 0x84, 0x21, 0xde, 0x39, word(5))],
+    beside: ["F:\\", raw(0x1f, 0, 0x2f, 0, 0x10, 0xb7, 0xa6, 0xf5, 0x19, 0, 0x2f, text("F:\\\0"), zeros(40))],
+    nothing: ["an item Trawl cannot name", raw(0x1f, 0, zeros(16).fill(0xee))],
+  };
+  const bagOf = (one) => M.hive({ keys: { [TREE]: { t: at("2026-03-12 23:50:00"), values: M.newestFirst([one]) } } });
+  const dialogOf = (one) => M.hive({ keys: { "Control Panel": {}, [DIALOG + "OpenSavePidlMRU\\*"]: { values: M.newestFirst([one]) }, [DIALOG + "LastVisitedPidlMRU"]: { values: M.newestFirst([raw(M.wide("a.exe"), one)]) } } });
+  tally.items = Object.fromEntries(Object.entries(unusual).map(([name, [want, bytes]]) => { const got = R.read(bagOf(M.shellItem(bytes))); return [name, [want, got.events[0].path, got.notes || [], JSON.stringify(got).includes("NEVER-READ")]]; }));
+  const usual = ["This PC", "C:\\", "\\\\FS01", "\\\\FS01\\Finance", { name: "a longer name than eight.xlsx", file: true, modified: 1773300000, accessed: 1773300000 }, { name: "x", version: 3 }, ...Object.values(unusual).map(([, bytes]) => bytes)];
+  for (const one of usual) {
+    const good = M.shellItem(one);
+    for (let cut = 0; cut < good.length; cut++) {
+      const short = good.slice(0, cut), told = short.slice(); // cut short, with its length as it was and then put right
+      if (cut > 1) { told[0] = cut & 255; told[1] = cut >> 8; }
+      for (const bytes of [short, told]) { attempt(`item ${usual.indexOf(one)} cut to ${cut}`, bagOf(bytes), {}); attempt(`item ${usual.indexOf(one)} cut to ${cut}, in a list`, dialogOf(bytes), {}); }
+    }
+    for (let i = 0; i < 60 * times; i++) { const bytes = good.slice(); for (let n = 1 + roll(6); n > 0; n--) bytes[roll(bytes.length)] = roll(256); attempt(`item ${usual.indexOf(one)} scrambled ${i}`, i & 1 ? bagOf(bytes) : dialogOf(bytes), {}); }
+  }
+  for (let i = 0; i < 400 * times; i++) {
+    const n = 3 + roll(i % 50 ? 300 : 65000), bytes = Uint8Array.from({ length: n }, () => roll(256));
+    bytes[0] = n & 255; bytes[1] = n >> 8;
+    if (i & 1) bytes[2] = [0x1f, 0x2f, 0x31, 0x32, 0xb1, 0x74, 0x42, 0xc3, 0x61, 0x71, 0, 1][roll(12)];
+    attempt(`noise as an item ${i}`, i & 2 ? bagOf(bytes) : dialogOf(bytes), {});
+  }
+  // The same file written in "*" and under its own ending at the same moment is told once.
+  const same = M.newestFirst([M.shellItems(["Documents", { name: "a.docx", file: true }])]);
+  tally.once = R.read(M.hive({ keys: { "Control Panel": {}, [DIALOG + "OpenSavePidlMRU\\*"]: { values: same }, [DIALOG + "OpenSavePidlMRU\\docx"]: { values: same } } })).events.map((e) => e.path);
   // More than is kept: 5,300 services are 5,000 events, and a value of 70,000 bytes in the older format is one cell.
   const lots = { Select: { values: { Current: 1 } } };
   for (let i = 0; i < 5300; i++) lots["ControlSet001\\Services\\s" + i] = { values: { ImagePath: "C:\\s" + i + ".exe" } };
