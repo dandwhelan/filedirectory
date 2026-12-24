@@ -247,12 +247,23 @@ there, placed at the time it ran. One with no date at all is kept and counted.
 The browser-only version's report covers the same dates and says how many
 findings it leaves out.
 
-**Not relevant.** Press it on a finding you can explain, with a reason if you
-like. It moves to a list of its own, from which it can be put back, and the
-browser-only version's report lists it apart with your reason, so nothing
-disappears without a trace.
-The server keeps these with the listing's name, as it does the ticks.
-The browser-only version keeps them until the tab is closed.
+**Relevant and Not relevant.** Press **Relevant** on a finding that is part of
+what happened, with a note if you like. Press **Not relevant** on one you can
+explain. It moves to a list of its own, from which it can be put back. The
+browser-only version's report lists the relevant ones first, whatever dates are
+chosen, and those set aside apart with your reason, so nothing disappears
+without a trace. The server keeps the marks with the listing's name, as it does
+the ticks. The browser-only version keeps them until the tab is closed, or in a
+file:
+
+**Save review.** In the browser-only version this saves what you did by hand as
+one small file: folders ticked, kinds checked, findings marked, notes and the
+chosen dates. **Load review** puts it all back when the same listing or
+collection is open, on this computer or a colleague's. If something else is
+open, it says so and asks first. Nothing already marked is lost: where both have
+a mark on the same finding, the later one stays, so two people can each take a
+part and put them together. The file holds the listing's name and your notes,
+and no file names, so keep it with the case.
 
 A `$MFT`, raw or as an MFTECmd CSV, gives the most: created, last changed,
 record changed and last opened times, the time the name was written, and
@@ -351,8 +362,8 @@ file again there and your place comes back. Made-up data comes back by itself.
 
 **Opened before.** The start page lists the last ten listings and collections you
 opened, in any tab, for seven days. Press one to go back to where you left it.
-What you ticked and what you set aside come back too. What you typed, into a
-search or as a reason, is not kept on the list. **Forget all** clears it, which is worth doing on a shared machine.
+What you ticked and marked comes back too. What you typed, into a search or as a
+note, is not kept on the list: Save review keeps your notes. **Forget all** clears it, which is worth doing on a shared machine.
 
 **Toolkit** opens each kind of record as a tool of its own: Prefetch, Amcache,
 the change journal, sign-ins, browser history, data sent, USB drives, web logs,

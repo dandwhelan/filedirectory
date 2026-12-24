@@ -147,9 +147,9 @@ Frontend (`frontend/src/`):
 | `POST` | `/api/listings?name=&file=` | Import a listing (raw file as the body) |
 | `GET`  | `/api/listing/<id>/{summary,folders,hot-folders,files,reviews,export.csv}` | Query a listing |
 | `GET`  | `/api/listing/<id>/confidence` | Matches by their points (0 to 6) and where the bar is. Every listing query takes `confidence=N` |
-| `GET`  | `/api/listing/<id>/findings` | What Investigate found, the catalogue, the ticked checks and what was set aside |
+| `GET`  | `/api/listing/<id>/findings` | What Investigate found, the catalogue, the ticked checks and the marked findings |
 | `POST` | `/api/listing/<id>/check` | Tick or untick one kind of file on the checklist (`{rule, on}`) |
-| `POST` | `/api/listing/<id>/aside` | Set one finding aside as not relevant, or put it back (`{key, on, why}`) |
+| `POST` | `/api/listing/<id>/mark` | Mark one finding `relevant` or `aside` (not relevant), with a note, or take its mark off (`{key, as, why}`) |
 | `GET`  | `/api/listing/<id>/package.html` | Download the ticked folders as an offline copy |
 | `POST` | `/api/listing/<id>/ticks` | Set the ticked folders (`{ticks: {path: bool}}` or `{only_copied: true}`) |
 | `POST` | `/api/listing/<id>/review` | Record a folder decision (append-only) |
@@ -240,8 +240,8 @@ Frontend (`frontend/src/`):
   (`listing_findings`, `listing_forensics`), so a listing from before needs
   importing again. A deleted record is shown to the `Spotter` but only listed as
   a file when deleted records were asked for. Checks are kept by listing name in
-  `listing_checks`, and findings set aside in `listing_asides`; the website
-  keeps both in memory.
+  `listing_checks`, and marked findings, relevant or not, in `listing_asides`;
+  the website keeps both in memory, and in the file Save review makes.
 - The Investigate page is `investigate` in `web/explorer.js` and its drawing is
   `V.investigate` in `web/visuals.js`. The switch is only there when the source
   has `findings`, so an offline copy has none. Each question has a colour,
@@ -380,14 +380,20 @@ Frontend (`frontend/src/`):
   listing (`plainly` turns an open file's path into a number and drops filters
   that are names). New state worth keeping goes in
   `snapshot()` and `putBack()` in `web/explorer.js`. `tests/test_remember.py`.
-- The dates and "Not relevant" in Investigate are `arrange`, `placeOf` and
-  `setAside` in `web/explorer.js`. `data.findings` is always everything;
+- The dates and the "Relevant" and "Not relevant" marks in Investigate are
+  `arrange`, `placeOf` and `setMark` in `web/explorer.js`. `data.findings` is always everything;
   `data.items` is what the chosen dates leave, so anything that says what was
-  *not* found has to count from `data.findings`. A finding set aside is known by
+  *not* found has to count from `data.findings`. A marked finding is known by
   its `key`, a number made from its rule, folder, name and date (`findingKey` in
   the worker, `_finding_key` in `backend/listings.py`: keep them the same). The
   report and the findings CSV get the dates as `scope`, from
   `explorer.scope()`. `tests/test_choices.py`.
+- Save review and Load review (website only) are `review` and `restore` in the
+  worker, `saveReview` and `putReview` in `docs/app.js`. The file has folders and
+  findings as numbers, never names, so a new choice worth saving goes in as a
+  number too. It can come from anywhere: `restore` takes only what has the right
+  shape, and a change to that shape needs a new `v`. The `key` of a finding
+  must not change between versions, or saved reviews stop fitting.
 - "Opened before" on the start page is `Remember.recent` (IndexedDB, ten
   entries, a week) and `drawList` in `docs/app.js`. It outlives the tab, so
   `Remember.trim` keeps one step and drops everything typed. A new field in the

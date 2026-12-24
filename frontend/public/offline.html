@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+sL+/HKuFkWoE4S53J8rkp2m37ZsX/cVp6asfI8L3d0=' 'sha256-iKyefLGzbF7YNjL19+2Ud0KvNnoqbzXyWLxyNJPkfJo=' 'sha256-Gkvku41FqQEcEGgZyCxIsgFA+AuH+LvZXeNEN7sWTeg=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-JWfF4amJuL4zi67HM5YVbNgBX3EM6e5cCyD6J2b2pDE=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-NX+I/0x8vFnNLv4ZfFqCwoQKtGlI/CZHvGeypklJs30='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+sL+/HKuFkWoE4S53J8rkp2m37ZsX/cVp6asfI8L3d0=' 'sha256-iKyefLGzbF7YNjL19+2Ud0KvNnoqbzXyWLxyNJPkfJo=' 'sha256-D9pg6j4M0EfRQ05jdUU1Xu7+WNpagzIGEf25WxmmsSs=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-yRWRarNcR7WVL4exJYaPnKzSGXpxMv21GZttgk+1CB4=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-KORk/Vjw3GKgX9q+3VT/5W1pgiBk9rTGsxF7u37ErBA='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -169,8 +169,10 @@ i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 @container list (max-width:640px) { .inv-from { flex-wrap:nowrap; overflow-x:auto; padding-bottom:6px; scrollbar-width:thin; } .inv-from > * { flex:none; } .inv-from .calm { margin-left:0; } }
 .inv-from button.none:not([aria-pressed="true"]) { background:none; color:var(--soft); }
 .inv-dates { margin-top:-2px; } .inv-dates label { display:inline-flex; align-items:center; gap:6px; margin-left:6px; } .inv-dates input { padding:3px 8px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); font:inherit; font-size:14px; } .inv-dates .small { margin-left:6px; }
-.set-aside { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; margin:0 0 12px; padding:8px 12px; border:1px dashed var(--line); border-radius:10px; background:var(--side); font-size:14px; } .finding-top + .set-aside { margin-top:12px; } .set-aside p { margin:0; flex:1 1 320px; } .set-aside .why { display:inline-flex; align-items:center; gap:8px; color:var(--soft); }
+.set-aside { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; margin:0 0 12px; padding:8px 12px; border:1px dashed var(--line); border-radius:10px; background:var(--side); font-size:14px; } .finding-top + .set-aside { margin-top:12px; } .set-aside p { margin:0; flex:1 1 320px; } .set-aside .why { display:inline-flex; flex-wrap:wrap; align-items:center; gap:8px; color:var(--soft); }
 .set-aside input { width:min(260px, 60vw); padding:4px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); font:inherit; } .set-aside > button { padding:4px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel); font-size:14px; } .set-aside > button:hover { background:var(--hover); }
+.set-aside.kept { border-style:solid; border-color:var(--accent); background:var(--pick); } .explorer .finding-top button.mark-relevant[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+.review-links { display:flex; flex-wrap:wrap; gap:4px 14px; margin:8px 0 0; } .review-links .link { padding:0; font-size:14px; } .review-buttons { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; } dialog .review-buttons button { padding:8px 16px; border:1px solid var(--line); border-radius:9px; background:var(--panel); color:var(--ink); font-weight:600; } dialog .review-buttons .main-button { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
 .finding-dates { margin:4px 0 0; padding:4px 10px; border-left:3px solid var(--accent); background:var(--pick); border-radius:0 8px 8px 0; width:fit-content; max-width:100%; font-size:14.5px; } .story li.out .what { color:var(--soft); } .story li.out::before { background:var(--line); } .calm-list .back { font-size:13px; }
 .inv-from .calm { display:inline-flex; flex-wrap:wrap; gap:6px; margin-left:auto; } .inv-from .calm button { border-style:dashed; } .inv-from .calm button[aria-pressed="true"] { background:var(--pick); color:var(--ink); border-color:var(--accent); }
 .finding-calm { margin:10px 0 0; padding:8px 14px; border-radius:8px; background:var(--pick); max-width:84ch; } .inv-list .absent .calm-list { list-style:none; padding:0; } .inv-list .calm-list li { padding:5px 0; } .calm-list .link { text-align:left; font-size:14px; padding:0; } .calm-list small { display:block; }
@@ -263,8 +265,10 @@ i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .inv-brush { fill:color-mix(in srgb, var(--accent) 14%, transparent); stroke:var(--accent); stroke-width:1.5; pointer-events:none; } .inv:not([data-view="time"]) .inv-brush { display:none; }
 .inv-ring { fill:none; stroke:var(--ink); stroke-width:2; pointer-events:none; } .inv-span { fill:var(--c); fill-opacity:.45; pointer-events:none; } .inv-sweep { stroke:var(--accent); stroke-width:2; pointer-events:none; }
 .finding { margin-top:16px; border:1px solid var(--line); border-radius:12px; padding:14px 20px 18px; background:var(--side); overflow-wrap:anywhere; }
-.finding-top { display:flex; align-items:center; gap:8px; } .finding-top .gap { flex:1; } .finding-top button { padding:4px 12px; white-space:nowrap; border-radius:8px; border:1px solid var(--line); background:var(--panel); font-size:14px; } .finding-top button:hover:not(:disabled) { background:var(--hover); } .finding-top button:disabled { opacity:.45; }
-@media (max-width:560px) { .finding-top { flex-wrap:wrap; } .finding-top > .small { flex:1 0 100%; } .finding-top .gap { display:none; } }
+.finding-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px; } .finding-top .gap { flex:1; } .finding-top button { white-space:nowrap; padding:4px 12px; border-radius:8px; border:1px solid var(--line); background:var(--panel); font-size:14px; } .finding-top button:hover:not(:disabled) { background:var(--hover); } .finding-top button:disabled { opacity:.45; }
+@container list (max-width:640px) { .finding-top .small { flex-basis:100%; } .finding-top .gap { order:1; } .finding-top .step { order:2; } }
+@container list (max-width:420px) { .finding-top { gap:8px 5px; } .finding-top .gap { display:none; } .finding-top button { padding:4px 8px; } }
+@container list (max-width:310px) { .finding-top .gap { display:block; flex:0 0 100%; } }
 .finding-q { display:flex; align-items:center; gap:8px; margin:12px 0 2px; font-size:14px; color:var(--soft); }
 .weight { margin-left:6px; padding:0 9px; border-radius:20px; font-size:12.5px; border:1px solid var(--line); color:var(--ink); } .weight.w3 { background:var(--ink); color:var(--panel); border-color:transparent; font-weight:600; } .weight.w2 { border-color:var(--soft); }
 .finding h3 { font-size:21px; margin:0; } .finding-when { margin:6px 0 0; } .gone-tag { margin-left:12px; padding:0 8px; border-radius:6px; border:1.5px solid currentColor; font-size:13px; }
@@ -378,7 +382,7 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 .story-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; margin-top:14px; }
 .story-list button { display:grid; gap:2px; align-content:start; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--side); } .story-list button:hover { border-color:var(--accent); background:var(--hover); }
 .story-list b { font-size:16px; } .story-list small { font-size:13.5px; color:var(--soft); } .story-list span { font-size:14.5px; margin-top:4px; }
-dialog.story { border:1px solid var(--line); border-radius:14px; padding:22px 26px 24px; width:min(700px,92vw); max-height:86vh; background:var(--panel); color:var(--ink); } dialog.story::backdrop { background:rgba(8,13,22,.5); }
+dialog.story { margin:auto; border:1px solid var(--line); border-radius:14px; padding:22px 26px 24px; width:min(700px,92vw); max-height:86vh; background:var(--panel); color:var(--ink); } dialog.story::backdrop { background:rgba(8,13,22,.5); }
 dialog.story h2 { margin:0 0 6px; font-size:24px; } dialog.story p { margin:0; color:var(--soft); } dialog.story ol { list-style:none; margin:14px 0 20px; padding:0; }
 dialog.story li { display:grid; grid-template-columns:150px minmax(0,1fr); gap:2px 16px; padding:9px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; } dialog.story li b { font-variant-numeric:tabular-nums; }
 @media (max-width:560px) { dialog.story li { grid-template-columns:minmax(0,1fr); } }
@@ -1751,7 +1755,8 @@ window.Explorer = (() => {
     return [false, true].some((apart) => { const x = words(a, apart), y = words(b, apart); return x.length > 0 && x[0] === y[0] && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w))); });
   }
 
-  function open(root, source, { left = [], right = [], say = () => {}, start = "", report = null, resume = null, changed = null } = {}) {
+  function open(root, source, { left = [], right = [], say = () => {}, start = "", report = null, review = null, resume = null, changed = null } = {}) {
+    // ``review`` saves what was done by hand to a file, and puts it back from one: { save, load }, where there is one.
     // ``resume`` is a snapshot from before a refresh, and ``changed`` is told when there is a new one to keep.
     const past = resume && resume.v === 1 && Array.isArray(resume.stack) && resume.stack.length ? resume : null;
     const key = past ? past.key : "explorer" + Date.now() + Math.random();
@@ -1922,18 +1927,18 @@ window.Explorer = (() => {
       if (place.tk.path) tk.mark = V.markOf(place.tk.path);
       return { ...place, tk };
     };
-    let chosenByHand = { ticks: [], checked: {}, aside: {} }, noting = 0;
+    let chosenByHand = { ticks: [], checked: {}, relevant: {}, aside: {} }, noting = 0;
     function snapshot() {
       const from = Math.max(0, pos - 40);
       return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11).map(plainly), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand,
-        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q } };
+        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q } };
     }
     function note() {
       if (!changed) return;
       clearTimeout(noting);
       noting = setTimeout(() => { if (app.isConnected && pos >= 0) { at().top = main.scrollTop; changed(snapshot()); } }, 400);
     }
-    const readChoices = async () => { if (changed && source.choices) { const { ticks, checked, aside } = await source.choices({}); chosenByHand = { ticks, checked, aside }; note(); } };
+    const readChoices = async () => { if (changed && source.choices) { const { ticks, checked, relevant, aside } = await source.choices({}); chosenByHand = { ticks, checked, relevant, aside }; note(); } };
     main.addEventListener("scroll", note, { passive: true });
     // Put back what a snapshot holds. The browser's own entries from before a refresh are still there, so its
     // Back and Forward keep working when they carry this key.
@@ -1941,9 +1946,9 @@ window.Explorer = (() => {
       if (Object.hasOwn(HINTS, past.view) || VIEWS.some(([id]) => id === past.view)) view = past.view;
       by = past.by || by; group = past.group || group; sort = past.sort || sort;
       Object.assign(inv, past.inv, { from: new Set((past.inv && past.inv.from) || []), kept: true });
-      if (source.choices && ((past.ticks || []).length || Object.keys(past.checked || {}).length || Object.keys(past.aside || {}).length)) {
-        const { ticks, checked, aside } = await source.choices({ ticks: past.ticks || [], checked: past.checked || {}, aside: past.aside || {} });
-        chosenByHand = { ticks, checked, aside };
+      if (source.choices && ((past.ticks || []).length || ["checked", "relevant", "aside"].some((k) => Object.keys(past[k] || {}).length))) {
+        const { ticks, checked, relevant, aside } = await source.choices({ ticks: past.ticks || [], checked: past.checked || {}, relevant: past.relevant || {}, aside: past.aside || {} });
+        chosenByHand = { ticks, checked, relevant, aside };
       }
       if (past.bar && source.bar) sure = await source.bar(past.bar);
       const marks = past.stack.map((p) => p.tk && p.tk.mark).filter(Boolean);
@@ -2504,7 +2509,7 @@ window.Explorer = (() => {
 
     // What the artefact rules found, read once. ``items`` are the findings in time order.
     let found = null, signs = null;
-    const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0, from: new Set(), calm: false, aside: false, dates: null, near: "all" };
+    const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0, from: new Set(), calm: false, relevant: false, aside: false, dates: null, near: "all" };
     // The kinds of record a finding was seen in.
     function seenBy(f) {
       if (f.event) return new Set([f.event.src]);
@@ -2547,9 +2552,9 @@ window.Explorer = (() => {
       data.items.forEach((it, index) => { it.index = index; });
       tally(data);
     }
-    // Triage marks the files a stronger rule points at, and counts them, without what was set aside.
+    // Triage marks the files a stronger rule points at, or a person marked relevant, without what was set aside.
     function tally(data) {
-      const strong = data.items.filter((it) => it.rule.weight >= 2 && !it.f.calm && !it.run && !data.aside[it.f.key]);
+      const strong = data.items.filter((it) => !it.run && (data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !data.aside[it.f.key])));
       flagged.clear();
       for (const it of strong) if (!it.f.gone && it.f.name && !it.f.event) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it);
       signs = strong.length;
@@ -2558,6 +2563,7 @@ window.Explorer = (() => {
       if (!found) {
         found = source.findings().then((data) => {
           if (!data.ready) return data;
+          data.relevant = data.relevant || {};
           data.aside = data.aside || {};
           arrange(data);
           if (inv.kept) inv.kept = false;
@@ -2591,8 +2597,10 @@ window.Explorer = (() => {
       const marks = items.some((it) => it.run) ? "marks" : "findings";
       // What is on show: findings from the chosen records, without the ones that look ordinary unless asked for.
       const ordinary = data.findings.filter((f) => f.calm).length, known = new Set(data.findings.map((f) => f.rule)), within = spanOf(inv.dates);
-      const isAside = (f) => !!data.aside[f.key];
-      const onShow = (it) => (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f)) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
+      const isRelevant = (f) => !!data.relevant[f.key], isAside = (f) => !!data.aside[f.key];
+      // One marked relevant is there whatever it looks like, and one set aside is not, unless it is asked for.
+      const wanted = (it) => (isRelevant(it.f) || (!inv.relevant && (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f))));
+      const onShow = (it) => wanted(it) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
       const files = (some) => new Set(some.map((it) => it.f)).size;
       let shownNow = [], groups = new Map();
       function regroup() {
@@ -2606,14 +2614,15 @@ window.Explorer = (() => {
       const picker = el("div", { className: "inv-from", role: "group", ariaLabel: "Which records to show findings from" });
       function paintPicker() {
         const n = new Map();
-        for (const it of items) if (!it.run && (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f))) for (const k of it.in) n.set(k, (n.get(k) || 0) + 1);
+        for (const it of items) if (!it.run && wanted(it)) for (const k of it.in) n.set(k, (n.get(k) || 0) + 1);
         const pill = (words, on, run, count, title) => el("button", { type: "button", ariaPressed: String(on), title: title || "", className: count === 0 ? "none" : "", onclick: run }, words, count === undefined ? "" : el("i", {}, num(count)));
         picker.replaceChildren(...(records.length > 1 ? [el("b", {}, "Show"), pill("Everything", !inv.from.size, () => { inv.from.clear(); refilter(); }),
           // The ones with something first. The rest stay, quieter: their records are still in the list under the time line.
           ...[...records.filter((k) => n.get(k)), ...records.filter((k) => !n.get(k))].map((k) => pill(RECORDS[k], inv.from.has(k), () => { if (inv.from.has(k)) inv.from.delete(k); else inv.from.add(k); refilter(); }, n.get(k) || 0))] : []),
           el("span", { className: "calm" },
+            data.findings.some(isRelevant) || inv.relevant ? pill("Relevant", inv.relevant, () => { inv.relevant = !inv.relevant; refilter(); }, files(items.filter((it) => isRelevant(it.f))), "Show only the findings you marked relevant.") : "",
             ordinary ? pill("Looks ordinary", inv.calm, () => { inv.calm = !inv.calm; refilter(); }, files(items.filter((it) => it.f.calm)), "Findings with an everyday explanation. They are left out until you ask for them, and each says why.") : "",
-            Object.keys(data.aside).length || inv.aside ? pill("Not relevant", inv.aside, () => { inv.aside = !inv.aside; refilter(); }, files(items.filter((it) => isAside(it.f))), "Findings you set aside. They are left out until you ask for them, and each can be put back.") : ""));
+            data.findings.some(isAside) || inv.aside ? pill("Not relevant", inv.aside, () => { inv.aside = !inv.aside; refilter(); }, files(items.filter((it) => isAside(it.f))), "Findings you set aside. They are left out until you ask for them, and each can be put back.") : ""));
       }
       // The dates: a finding stays when any record of it is in them, not only its own date, which can be years older.
       const dater = el("div", { className: "inv-from inv-dates", role: "group", ariaLabel: "Which dates to show findings from" }), told = el("span", { className: "small", role: "status" });
@@ -2630,9 +2639,9 @@ window.Explorer = (() => {
           setDates(from || to ? { from, to } : null, ".inv-dates input." + which);
         }, 700);
       } }));
-      const setDates = (dates, then) => guard(async () => {
+      const setDates = (dates, then, open) => guard(async () => {
         clearTimeout(dating);
-        const was = items[inv.picked];
+        const was = open ? { f: open } : items[inv.picked];
         if (same(dates, inv.dates)) return;
         inv.dates = dates;
         arrange(data);
@@ -2789,37 +2798,48 @@ window.Explorer = (() => {
         paintFinding();
         paintList();
       })();
-      // Set one finding aside, or put it back. Setting one aside moves on to the next, with the way back at the top.
-      const setAside = (f, on, why = "") => guard(async () => {
-        const held = finding.contains(document.activeElement) || list.contains(document.activeElement);
+      // Mark one finding "relevant" or "aside", or take its mark off. One set aside goes, so the next one is opened,
+      // with the way back at the top. One marked relevant stays open, for a note.
+      const setMark = (f, as, why = "") => guard(async () => {
+        const held = finding.contains(document.activeElement) || list.contains(document.activeElement), key = document.activeElement?.dataset?.mark || "aside", on = as === "aside";
         const place = shownNow.indexOf(inv.picked), next = shownNow.slice(place + 1).find((i) => items[i].f !== f) ?? shownNow.slice(0, Math.max(0, place)).reverse().find((i) => items[i].f !== f), stays = !on || inv.aside || isAside(f);
-        data.aside = (await source.aside({ key: f.key, on, why })).aside;
+        Object.assign(data, await source.mark({ key: f.key, as, why }));
         readChoices();
+        if (!data.findings.some(isRelevant)) inv.relevant = false;
         tally(data);
         paintBars();
         inv.last = on ? f.key : null;
         if (!stays && next !== undefined) inv.picked = next;
         refilter();
-        if (held && !app.contains(document.activeElement)) finding.querySelector(".aside-button")?.focus({ preventScroll: true });
+        if (held && !app.contains(document.activeElement)) finding.querySelector(`[data-mark="${key}"]`)?.focus({ preventScroll: true });
       })();
       // Saved without drawing the finding again: leaving the box is often the start of a click on something beside it.
-      const setReason = (f, why) => guard(async () => {
-        data.aside = (await source.aside({ key: f.key, on: true, why })).aside;
+      const markOn = (f) => data.relevant[f.key] || data.aside[f.key] || ["", ""];
+      const setNote = (f, why) => guard(async () => {
+        Object.assign(data, await source.mark({ key: f.key, as: isRelevant(f) ? "relevant" : "aside", why }));
         readChoices();
         const shown = list.querySelector(`[data-why="${f.key}"]`);
-        if (shown) shown.textContent = data.aside[f.key][1] || "No reason given";
+        if (shown) shown.textContent = noteText(f);
       })();
-      const reasonOf = (f) => el("label", { className: "why" }, "Why (optional)", el("input", { type: "text", maxLength: 300, value: (data.aside[f.key] || ["", ""])[1], placeholder: "Such as: installed by IT in 2020", onchange: (e) => setReason(f, e.target.value) }));
+      const noteText = (f) => markOn(f)[1] || (isRelevant(f) ? "No note" : "No reason given");
+      const noteBox = (f) => el("label", { className: "why" }, isRelevant(f) ? "Note (optional)" : "Why (optional)", el("input", { type: "text", maxLength: 300, value: markOn(f)[1],
+        placeholder: isRelevant(f) ? "Such as: run an hour after the sign-in" : "Such as: installed by IT in 2020", onchange: (e) => setNote(f, e.target.value) }));
+      const markButton = (f, as, words, off, title) => {
+        const on = as === "relevant" ? isRelevant(f) : isAside(f), b = el("button", { type: "button", className: "mark-" + as, title, onclick: () => setMark(f, on ? "" : as) }, on ? off : words);
+        if (as === "relevant") b.ariaPressed = String(on);
+        b.dataset.mark = as;
+        return b;
+      };
       // The one just set aside, while another finding is open.
       function justNow(open) {
         const f = inv.last && isAside({ key: inv.last }) && (!open || open.key !== inv.last) ? data.findings.find((x) => x.key === inv.last) : null;
         if (!f) return "";
         const rule = data.catalogue.rules.find((r) => r.id === f.rule);
-        return el("div", { className: "set-aside", role: "status" }, el("p", {}, el("b", {}, "Set aside as not relevant: "), rule.title + (label({ f }) ? ", " + label({ f }) : "") + ". "), reasonOf(f), el("button", { type: "button", onclick: () => setAside(f, false) }, "Undo"));
+        return el("div", { className: "set-aside", role: "status" }, el("p", {}, el("b", {}, "Set aside as not relevant: "), rule.title + (label({ f }) ? ", " + label({ f }) : "") + ". "), noteBox(f), el("button", { type: "button", onclick: () => setMark(f, "") }, "Undo"));
       }
 
       function paintFinding() {
-        if (!shownNow.length) return finding.replaceChildren(justNow(), el("p", { className: "empty" }, items.some((it) => isAside(it.f)) ? "Nothing is left here. Press Not relevant above to see what was set aside."
+        if (!shownNow.length) return finding.replaceChildren(justNow(), el("p", { className: "empty" }, inv.relevant ? "None of the findings you marked relevant are here. Press Relevant above to see the others." : items.some((it) => isAside(it.f)) ? "Nothing is left here. Press Not relevant above to see what was set aside."
           : "None of the findings come from these records. The records themselves are in the Toolkit, and in the list above when the time line is zoomed in to three days or less."));
         const it = items[Math.min(inv.picked, items.length - 1)], f = it.f, r = it.rule, done = !!data.checked[r.id], more = data.totals[r.id] || 0;
         const times = r.times || ["Created", "Last changed"], event = f.event, record = f.source === "record";
@@ -2836,7 +2856,7 @@ window.Explorer = (() => {
         const tag = seenIn(f);
         // Some records give their reasons in one line. They read better as a list.
         const [said, whys] = event ? event.detail.split(/\. Why it stands out: /) : [""], reasons = whys ? whys.replace(/\.\s*$/, "").split("; ") : null;
-        const place = shownNow.indexOf(it.index), step = (by) => el("button", { type: "button", disabled: shownNow[place + by] === undefined, onclick: () => choose(shownNow[place + by]) }, by < 0 ? "Previous" : "Next");
+        const place = shownNow.indexOf(it.index), step = (by) => el("button", { type: "button", className: "step", disabled: shownNow[place + by] === undefined, onclick: () => choose(shownNow[place + by]) }, by < 0 ? "Previous" : "Next");
         const mark = el("button", { type: "button", className: "main-button", ariaPressed: String(done), onclick: () => setCheck(r, !done) }, done ? icon("tick") : "", done ? "Checked" : "Mark as checked");
         const all = wholeOf(f), steps = storyOf(all, r), stamped = steps.map((x) => (x.t ? V.timeOf(x.t) : null)).filter((ms) => ms !== null);
         // Zoom the time line to the stretch this finding's records cover, with a little room either side.
@@ -2855,8 +2875,9 @@ window.Explorer = (() => {
         finding.replaceChildren(
           justNow(f),
           el("div", { className: "finding-top" }, el("span", { className: "small" }, `${marks === "marks" ? "Mark" : "Finding"} ${num(place + 1)} of ${num(shownNow.length)}, in time order`), el("span", { className: "gap" }),
-            source.aside ? el("button", { type: "button", className: "aside-button", title: away ? "Show it with the others again" : "Set this one finding aside. It can be put back.", onclick: () => setAside(f, !away) }, away ? "Put back" : "Not relevant") : "", step(-1), step(1)),
-          away ? el("div", { className: "set-aside" }, el("p", {}, el("b", {}, "Set aside as not relevant"), " on " + clock(data.aside[f.key][0]) + " UTC. " + (report ? "The report lists it apart from the others." : "It stays set aside for this listing until it is put back.")), reasonOf(f)) : "",
+            source.mark ? markButton(f, "relevant", "Relevant", "Relevant", "A true positive: part of what happened. " + (report ? "The report lists it first. " : "") + "Press again to take the mark off.") : "",
+            source.mark ? markButton(f, "aside", "Not relevant", "Put back", away ? "Show it with the others again" : "A false positive, or nothing to do with this case. It is set aside, and can be put back.") : "", step(-1), step(1)),
+          away || isRelevant(f) ? el("div", { className: "set-aside" + (away ? "" : " kept") }, el("p", {}, el("b", {}, away ? "Set aside as not relevant" : "Marked relevant"), " on " + clock(markOn(f)[0]) + " UTC. " + (!report ? `It stays ${away ? "set aside" : "marked"} for this listing until ${away ? "it is put back" : "you take the mark off"}.` : away ? "The report lists it apart from the others." : "The report lists it first.")), noteBox(f)) : "",
           el("p", { className: "finding-q" }, el("i", { className: "dot q" + it.q }), questions[it.q].title, el("span", { className: "weight w" + r.weight }, WEIGHTS[r.weight])),
           el("h3", {}, r.title, explain(learnOf(r))),
           el("p", { className: "finding-when" }, ...when, tag ? el("span", { className: "gone-tag" }, tag) : ""),
@@ -3124,14 +3145,24 @@ window.Explorer = (() => {
           el("ul", { className: "calm-list" }, ...[...by.values()].map((g) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { inv.calm = true; inv.picked = g.i; refilter(); choose(g.i, true); } }, g.it.rule.title + (g.n > 1 ? ` (${num(g.n)})` : "")), el("small", {}, g.it.f.calm)))));
       }
       function whyLine(f) {
-        const line = el("small", {}, data.aside[f.key][1] || "No reason given");
+        const line = el("small", {}, noteText(f));
         line.dataset.why = f.key;
         return line;
+      }
+      // What was marked relevant, each with its note. One from outside the chosen dates is listed too, and opening it
+      // goes back to all dates.
+      function relevantList() {
+        const mine = data.findings.filter(isRelevant).sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), rules = new Map(data.catalogue.rules.map((r) => [r.id, r]));
+        const open = (f) => { const i = items.findIndex((it) => it.f === f && !it.run); inv.from.clear(); if (i < 0) return setDates(null, "", f); inv.picked = i; refilter(); choose(i, true); };
+        const rows = mine.slice(0, 200).map((f) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => open(f) }, rules.get(f.rule).title + (label({ f }) ? ": " + label({ f }) : "")),
+          el("small", {}, clock(f.when) || "No date", items.some((it) => it.f === f) ? "" : ", outside the chosen dates"), whyLine(f), el("button", { type: "button", className: "link back", ariaLabel: "Take the mark off: " + rules.get(f.rule).title, onclick: () => setMark(f, "") }, "Take the mark off")));
+        return el("details", { className: "absent kept-list", open: inv.relevantOpen !== false, ontoggle: (e) => { inv.relevantOpen = e.target.open; } }, el("summary", {}, `Relevant (${num(mine.length)})`),
+          el("ul", { className: "calm-list" }, ...rows), mine.length > rows.length ? el("p", { className: "small" }, `And ${num(mine.length - rows.length)} more. Press Relevant above to see them all.`) : "");
       }
       // What was set aside by hand, each with its reason and a way back.
       function asideList() {
         const mine = items.filter((it) => isAside(it.f) && !it.run), rows = mine.slice(0, 200).map((it) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { inv.aside = true; if (it.f.calm) inv.calm = true; inv.from.clear(); inv.picked = it.index; refilter(); choose(it.index, true); } }, it.rule.title + (label(it) ? ": " + label(it) : "")),
-          whyLine(it.f), el("button", { type: "button", className: "link back", ariaLabel: "Put back: " + it.rule.title, onclick: () => setAside(it.f, false) }, "Put back")));
+          whyLine(it.f), el("button", { type: "button", className: "link back", ariaLabel: "Put back: " + it.rule.title, onclick: () => setMark(it.f, "") }, "Put back")));
         return el("details", { className: "absent", open: inv.asideOpen, ontoggle: (e) => { inv.asideOpen = e.target.open; } }, el("summary", {}, `Not relevant (${num(mine.length)})`), el("p", { className: "small" }, "You set these aside. " + (report ? "The report lists them apart from the others." : "They stay set aside for this listing until they are put back.")),
           el("ul", { className: "calm-list" }, ...rows), mine.length > rows.length ? el("p", { className: "small" }, `And ${num(mine.length - rows.length)} more. Press Not relevant above to see them all.`) : "");
       }
@@ -3153,6 +3184,9 @@ window.Explorer = (() => {
         const absent = data.catalogue.rules.filter((r) => !known.has(r.id) && (!r.system || !seen.size || seen.has(r.system)));
         const expected = absent.filter((r) => r.expect && seen.has(r.system) && [...known].some((id) => ruleOf.get(id).expect));
         list.replaceChildren(el("h3", {}, "Checklist"), el("p", { className: "small" }, `${num(done)} of ${num(all.length)} checked`), el("span", { className: "track" }, bar),
+          review ? el("p", { className: "review-links small" }, el("button", { type: "button", className: "link", title: "One small file with your ticks, marks, notes and dates", onclick: review.save }, "Save review"), " ",
+            el("button", { type: "button", className: "link", title: "Put back a review you or a colleague saved", onclick: review.load }, "Load review")) : "",
+          data.findings.some(isRelevant) ? relevantList() : "",
           ...[3, 2, 1].flatMap((w) => { const mine = all.filter((g) => g.rule.weight === w); return mine.length ? [el("h4", {}, WEIGHTS[w]), el("ul", {}, ...mine.map(row))] : []; }),
           items.some((it) => isAside(it.f) && !it.run) ? asideList() : "",
           !inv.calm && items.some((it) => it.f.calm) ? calmList() : "",
@@ -3335,6 +3369,8 @@ window.Explorer = (() => {
         el("div", { className: "ev-main" }, el("p", { className: "report-eyebrow" }, "Report preview"), sheet),
         el("aside", { className: "ev-side" },
           el("section", { className: "takeaway" }, el("h3", {}, "Download the case"), el("p", {}, "Made in this browser. Each file opens without Trawl."), el("ul", {}, ...report.items.map(item))),
+          review ? el("section", { className: "takeaway" }, el("h3", {}, "Save your review"), el("p", {}, "Your ticks, marks, notes and dates in one small file. Load it with the same collection to carry on, on this computer or another."),
+            el("div", { className: "review-buttons" }, el("button", { type: "button", onclick: review.save }, "Save review"), el("button", { type: "button", onclick: review.load }, "Load review"))) : "",
           el("section", { className: "plain" }, el("h3", {}, "Treat these like the evidence"), el("p", {}, "They hold file names, account names and times from the machine. Nothing is sent anywhere unless you send it.")),
           el("p", { className: "small" }, "Tick findings as checked in Investigate and the report says so beside each one."))));
       try {
@@ -3663,9 +3699,13 @@ window.Explorer = (() => {
       else offerTour();
       noteSigns();
     })();
+    const refresh = () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await readBar(); await show(true); noteSigns(); })();
     return {
       // The numbers have changed, such as the status filter: read them again and stay here.
-      refresh: () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await readBar(); await show(true); noteSigns(); })(),
+      refresh,
+      // For a saved review: the chosen dates, and drawing everything again once one is put back. Dates chosen here stay.
+      dates: () => inv.dates,
+      restored: (dates) => { if (dates && !inv.dates) { inv.dates = dates; inv.zoom = "all"; } readChoices(); return refresh(); },
       // The files on show, for the download.
       // What Investigate is limited to, for the report: the chosen dates, and where each finding in them is put.
       async scope() {
@@ -4071,7 +4111,7 @@ window.JEB_WORKER = function jebWorker() {
       // Investigate: last opened as Unix seconds, and what the artefact rules found.
       accessed: new Numbers(Uint32Array), spots: new Map(), copies: new Set(), hereOf: [], examined: 0, goneSeen: 0,
       checked: new Map(),
-      aside: new Map(), // findings set aside by hand as not relevant: the finding's key, then when and why
+      relevant: new Map(), aside: new Map(), // findings marked by hand as relevant or not: the finding's key, then when and the note
     };
   }
 
@@ -6858,13 +6898,58 @@ window.JEB_WORKER = function jebWorker() {
     return found;
   }
   // The choices made by hand, so a page that was refreshed can put them back. Folders are given by number.
-  function choices({ ticks, checked, aside }) {
+  const listed = (marks) => Object.fromEntries(marks);
+  function choices({ ticks, checked, relevant, aside }) {
     if (ticks) { L.ticks = new Map(ticks.filter(([seq]) => L.paths[seq] !== undefined).map(([seq, on]) => [L.paths[seq], !!on])); applyTicks(); }
     if (checked) L.checked = new Map(Object.entries(checked).map(([rule, when]) => [rule, String(when)]));
-    if (aside) L.aside = new Map(Object.entries(aside).map(([key, [when, why]]) => [key, [String(when), String(why)]]));
+    for (const [as, given] of [["relevant", relevant], ["aside", aside]]) if (given) L[as] = new Map(Object.entries(given).map(([key, [when, why]]) => [key, [String(when), String(why)]]));
     const out = [];
     if (L.ticks.size) L.paths.forEach((path, seq) => { if (L.ticks.has(path)) out.push([seq, L.ticks.get(path)]); });
-    return { custom: L.ticks.size > 0, ticks: out, checked: Object.fromEntries(L.checked), aside: Object.fromEntries(L.aside) };
+    return { custom: L.ticks.size > 0, ticks: out, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside) };
+  }
+
+  // A review is what a person did here, saved as a file to carry on from another day or on another computer: folders
+  // ticked, kinds checked, findings marked, notes and the chosen dates. Folders and findings are numbers (markOf), so
+  // the only words in it are the listing's name and what was typed.
+  const REVIEW = "Trawl review", isTime = (x, shape) => typeof x === "string" && shape.test(x) && Number.isFinite(Date.parse(x));
+  const isStamp = (x) => isTime(x, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/), isDay = (x) => isTime(x, /^\d{4}-\d\d-\d\d$/);
+  const printOf = () => markOf(L.paths.length + "\n" + L.paths.join("\n"));
+  function review({ name, dates = null }) {
+    const made = { what: REVIEW, v: 1, saved: nowStamp(), listing: { name: String(name || ""), files: L.examined, print: printOf() },
+      ticks: [...L.ticks].map(([path, on]) => [markOf(path), on]), checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside), dates };
+    return new Blob([JSON.stringify(made, null, 1), "\n"], { type: "application/json" });
+  }
+  // Put a saved review back. It could come from anywhere, so nothing in it is used that is not of the right shape.
+  // One from another listing is only described, until ``sure``. What is marked here already stays, unless the file's
+  // mark on the same finding is newer: two people's reviews can be put together like that.
+  function restore({ text, sure = false }) {
+    let r = null;
+    try { r = JSON.parse(String(text).replace(/^\ufeff/, "")); } catch { /* said below */ }
+    if (!r || r.what !== REVIEW) throw new ListingError("That is not a saved review. Choose a file that Save review made.");
+    if (r.v !== 1) throw new ListingError("That review was saved by a newer copy of Trawl than this one. Use the newer copy to load it.");
+    const pairs = (x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.entries(x) : []);
+    const marks = (as) => pairs(r[as]).filter(([key, v]) => /^\d{1,16}$/.test(key) && Array.isArray(v) && isStamp(v[0])).map(([key, [when, why]]) => [key, as, when, noteOf(why)]);
+    const got = findings(), here = new Set(got.ready ? got.findings.map((f) => String(f.key)) : []), kinds = new Set(got.ready ? got.catalogue.rules.map((x) => x.id) : []);
+    const marked = [...marks("relevant"), ...marks("aside")], fits = marked.filter(([key]) => here.has(key)).length;
+    const from = r.listing && typeof r.listing === "object" ? r.listing : {};
+    const same = from.print === printOf() || (marked.length > 0 && fits === marked.length);
+    if (!same && !sure) return { other: true, name: String(from.name || "").slice(0, 200), files: Number(from.files) || 0, saved: isStamp(r.saved) ? r.saved : "", marks: marked.length, fits };
+    for (const [key, as, when, why] of marked) {
+      const now = L.relevant.get(key) || L.aside.get(key);
+      if (now && now[0] > when) continue;
+      L.relevant.delete(key);
+      L.aside.delete(key);
+      L[as].set(key, [when, why]);
+    }
+    let checked = 0;
+    for (const [rule, when] of pairs(r.checked)) if (kinds.has(rule) && isStamp(when)) { checked++; if (!(L.checked.get(rule) > when)) L.checked.set(rule, when); }
+    const ticks = new Map((Array.isArray(r.ticks) ? r.ticks : []).filter((x) => Array.isArray(x) && Number.isSafeInteger(x[0])).map(([mark, on]) => [mark, !!on]));
+    let ticked = 0;
+    if (ticks.size) for (const path of L.paths) { const mark = markOf(path); if (ticks.has(mark)) { L.ticks.set(path, ticks.get(mark)); ticked++; } }
+    if (ticked) applyTicks();
+    const day = (x) => (isDay(x) ? x : ""), d = r.dates && typeof r.dates === "object" ? { from: day(r.dates.from), to: day(r.dates.to) } : null;
+    const fit = (as) => marked.filter(([key, is]) => is === as && here.has(key)).length;
+    return { relevant: fit("relevant"), aside: fit("aside"), checked, ticked, missing: marked.length - fits, custom: L.ticks.size > 0, dates: d && (d.from || d.to) && !(d.from && d.to && d.from > d.to) ? d : null };
   }
 
   const nameOf = (path) => path.slice(path.lastIndexOf("\\") + 1);
@@ -7118,7 +7203,7 @@ window.JEB_WORKER = function jebWorker() {
     return rows.map((r, n) => (of[n].length < rule.pack ? [r] : of[n][0] === n ? of[n].map((k) => rows[k]) : null)).filter(Boolean);
   }
 
-  // What a finding is known by when it is set aside: a number, so it says nothing of the name. It has to stay the
+  // What a finding is known by when it is marked: a number, so it says nothing of the name. It has to stay the
   // same when more evidence is added. As listings._finding_key.
   const findingKey = (...parts) => markOf(parts.join("|"));
 
@@ -7184,14 +7269,17 @@ window.JEB_WORKER = function jebWorker() {
         catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules, ...extra.rules].map((r) => Object.fromEntries(shown.map((k) => [k, r[k]]))) } };
     }
     return { ready: true, format: FORMATS[L.format], utc: ["raw", "mft", "chainsaw", "body"].includes(L.format), partial: L.format === "chainsaw",
-      examined: L.examined, gone: L.goneSeen, ...L.found, checked: Object.fromEntries(L.checked), aside: Object.fromEntries(L.aside),
+      examined: L.examined, gone: L.goneSeen, ...L.found, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside),
       unread: E && !E.journal && E.kinds.get("journal") ? ["journal"] : [] };
   }
 
-  // Set one finding aside as not relevant, with a reason or without, or put it back.
-  function aside({ key, on, why }) {
-    if (on) L.aside.set(String(key), [new Date().toISOString().slice(0, 19) + "Z", String(why || "").trim().slice(0, 300)]); else L.aside.delete(String(key));
-    return { aside: Object.fromEntries(L.aside) };
+  const nowStamp = () => new Date().toISOString().slice(0, 19) + "Z", noteOf = (text) => String(text || "").trim().slice(0, 300);
+  // Mark one finding "relevant" or "aside" (not relevant), with a note or without, or take its mark off.
+  function mark({ key, as, why }) {
+    L.relevant.delete(String(key));
+    L.aside.delete(String(key));
+    if (as === "relevant" || as === "aside") L[as].set(String(key), [nowStamp(), noteOf(why)]);
+    return { relevant: listed(L.relevant), aside: listed(L.aside) };
   }
 
   // Kept for as long as the page is open.
@@ -7233,11 +7321,11 @@ window.JEB_WORKER = function jebWorker() {
       const where = (f) => (f.source === "journal" ? "Change journal" : f.source === "bin" ? "Recycle Bin" : f.source === "event" ? f.event.by : f.source === "record" ? [...new Set(f.said.map((x) => x.by))].join(", ") : "File list");
       const told = (x) => [x.t, x.by + ":", x.what, x.who ? "(" + x.who + ")" : "", x.detail].filter(Boolean).join(" ");
       if (kind === "findings") {
-        write(["Question", "Finding", "Strength", "Checked", "Not relevant", "Why not relevant", "In the chosen dates", "Folder", "File", "Size (bytes)", "When", "Created", "Last changed", "Last opened", "State", "Seen in",
+        write(["Question", "Finding", "Strength", "Checked", "Marked", "Note", "In the chosen dates", "Folder", "File", "Size (bytes)", "When", "Created", "Last changed", "Last opened", "State", "Seen in",
           "Times run", "Last runs", "In the change journal", "Other records", "Where to look", "Shows", "Cannot show", "Next"]);
         for (const f of got.findings) {
-          const r = rules.get(f.rule), away = got.aside[f.key];
-          write([questions.get(r.question), r.title, strength[r.weight], got.checked[r.id] ? "Yes" : "", away ? "Yes" : "", away ? away[1] : "", scope ? (scope.at[f.id] === undefined ? "No" : "Yes") : "", f.folder, f.name, f.source === "journal" ? "" : f.size, f.when, f.created, f.modified, f.accessed,
+          const r = rules.get(f.rule), kept = got.relevant[f.key], away = got.aside[f.key];
+          write([questions.get(r.question), r.title, strength[r.weight], got.checked[r.id] ? "Yes" : "", kept ? "Relevant" : away ? "Not relevant" : "", (kept || away || ["", ""])[1], scope ? (scope.at[f.id] === undefined ? "No" : "Yes") : "", f.folder, f.name, f.source === "journal" ? "" : f.size, f.when, f.created, f.modified, f.accessed,
             f.source === "bin" ? "In the Recycle Bin" : f.source === "record" ? "Not in the file list" : f.gone ? "Deleted" : "", where(f) + (f.log && !f.source ? ", change journal" : "") + (f.ran ? ", Prefetch" : ""),
             f.ran ? f.ran.count : "", f.ran ? f.ran.runs.join("; ") : "", f.log ? f.log.events.map(([t, what, other]) => t + " " + what + (other ? " (" + other + ")" : "")).join("; ") : "",
             f.event ? [f.event.what, f.event.who ? "(" + f.event.who + ")" : "", f.event.detail, f.event.n > 1 ? `${f.event.n} times, first ${f.first}` : ""].filter(Boolean).join(" ") : f.said ? f.said.map(told).join("; ") : "",
@@ -7311,11 +7399,12 @@ window.JEB_WORKER = function jebWorker() {
   // it shows, what it cannot show and what to do next. Nothing in it runs, and every name is escaped, because
   // a file name is whatever somebody chose to call a file.
   // ``scope`` is the dates chosen in Investigate, and the finding ids with a record in them, each with the time it is
-  // put at. What was set aside by hand is left out of the findings too, and listed at the end.
+  // put at. What was marked relevant by hand comes first, whatever its dates. What was set aside is left out of the
+  // findings, and listed at the end.
   function report({ name, learn = {}, scope = null }) {
     const whole = findings();
     if (!whole.ready) throw new ListingError(whole.why);
-    const away = whole.findings.filter((f) => whole.aside[f.key]), dated_ = whole.findings.filter((f) => !scope || scope.at[f.id] !== undefined);
+    const kept = whole.findings.filter((f) => whole.relevant[f.key]), away = whole.findings.filter((f) => whole.aside[f.key]), dated_ = whole.findings.filter((f) => !scope || scope.at[f.id] !== undefined);
     const got = { ...whole, findings: dated_.filter((f) => !whole.aside[f.key]) }, part = got.findings.length < whole.findings.length;
     const atOf = (f) => (scope && scope.at[f.id]) || f.when;
     const esc = (v) => String(v === undefined || v === null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -7334,7 +7423,7 @@ window.JEB_WORKER = function jebWorker() {
       "h3{font-size:17px;margin:22px 0 4px}.sub{color:#506076;margin:2px 0 0}table{border-collapse:collapse;width:100%;margin:10px 0}th,td{text-align:left;vertical-align:top;padding:8px 14px 8px 0;border-bottom:1px solid #e3e9f2}",
       "th{font-size:13px;color:#506076;font-weight:600}.facts td:first-child{width:22%;min-width:8.5em;overflow-wrap:normal}.facts td:nth-child(2){width:30%;overflow-wrap:anywhere}code,.p{font-family:'Cascadia Mono',Consolas,ui-monospace,monospace;font-size:13.5px;overflow-wrap:anywhere}",
       "a{color:#1d4ed8;text-underline-offset:2px}.tag{display:inline-block;border:1px solid #8a97aa;border-radius:20px;padding:1px 9px;font-size:12.5px;line-height:1.5;margin-left:8px;white-space:nowrap;vertical-align:1px;font-weight:400;letter-spacing:0}",
-      ".w3{border-color:#b4231f;color:#b4231f}.w2{border-color:#a35600;color:#a35600}",
+      ".w3{border-color:#b4231f;color:#b4231f}.w2{border-color:#a35600;color:#a35600}.kept{border-color:#087a5d;color:#087a5d;font-weight:600}",
       // The time line: a heading for each day, a rail down the side, and a dot for each finding.
       ".day{font-size:14px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:#506076;margin:30px 0 6px;font-family:inherit}",
       ".tl{list-style:none;margin:0;padding:0;border-left:2px solid #d8e1ed;margin-left:5px}.tl li{display:grid;grid-template-columns:84px minmax(0,1fr);gap:0 14px;padding:9px 0 9px 20px;margin:0;position:relative;break-inside:avoid;color:#16202e}",
@@ -7349,8 +7438,14 @@ window.JEB_WORKER = function jebWorker() {
       "<p>Trawl reads names, sizes and times, and the records Windows keeps about a machine. It does not open any document. A name is not proof: each finding says what it shows and what it cannot.</p>\n");
     const dayWords = (day) => { const [y, m, d] = day.split("-"); return `${+d} ${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][m - 1]} ${y}`; };
     if (scope) put("<p><b>Dates chosen: ", scope.from && scope.to ? esc(dayWords(scope.from)) + " to " + esc(dayWords(scope.to)) : scope.from ? "from " + esc(dayWords(scope.from)) : "up to " + esc(dayWords(scope.to)), ".</b> ", n(dated_.length), " of the ", many(whole.findings.length, "finding"),
-      " in this case ", dated_.length === 1 ? "has" : "have", " a record in those dates, or no date at all. The other ", n(whole.findings.length - dated_.length), " are not in this report.</p>\n");
+      " in this case ", dated_.length === 1 ? "has" : "have", " a record in those dates, or no date at all. The other ", n(whole.findings.length - dated_.length), " are not in this report", kept.some((f) => scope.at[f.id] === undefined) ? ", apart from those marked relevant" : "", ".</p>\n");
+    if (kept.length) put("<p><b>", many(kept.length, "finding"), kept.length === 1 ? " was" : " were", " marked relevant by hand.</b> ", kept.length === 1 ? "It comes" : "They come", " first, with any note given.</p>\n");
     if (away.length) put("<p><b>", many(away.length, "finding"), away.length === 1 ? " was" : " were", " set aside by hand as not relevant.</b> ", away.length === 1 ? "It is" : "They are", " listed at the end, with any reason given.</p>\n");
+
+    const byHand = (some, marks, none, did) => some.slice(0, 2000).map((f) => "<tr><td><b>" + esc(rules.get(f.rule).title) + "</b><br><span class=\"p\">" + esc(what(f)) + "</span></td><td>" + esc(f.when || "No date")
+      + (marks === whole.relevant && scope && scope.at[f.id] === undefined ? "<br><small>Outside the chosen dates</small>" : "") + "</td><td>" + esc(marks[f.key][1] || none) + "<br><small>" + did + " " + esc(marks[f.key][0].slice(0, 16).replace("T", " ")) + " UTC</small></td></tr>\n").join("");
+    if (kept.length) put("<h2>Marked relevant</h2>\n<p class=\"sub\">Somebody looked at each of these and marked it as part of what happened.</p>\n<table><tr><th>Finding</th><th>When</th><th>Note</th></tr>\n",
+      byHand([...kept].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), whole.relevant, "No note", "Marked"), "</table>\n");
 
     // In short: what the strongest findings are about, in sentences made from the findings themselves.
     const strong = got.findings.filter((f) => rules.get(f.rule).weight === 3), spans = strong.map(atOf).filter(Boolean).sort();
@@ -7397,7 +7492,7 @@ window.JEB_WORKER = function jebWorker() {
       for (const f of dated.slice(0, 400)) {
         const r = rules.get(f.rule), at = atOf(f), mine = at.slice(0, 10);
         if (mine !== day) { put(day ? "</ol>\n" : "", "<h3 class=\"day\">", esc(dayOf(at)), "</h3>\n<ol class=\"tl\">\n"); day = mine; }
-        put("<li class=\"w", r.weight, "\"><time>", esc(at.slice(11, 19) || "no time"), "</time><div><b>", esc(r.title), "</b><span class=\"tag w", r.weight, "\">", strength[r.weight], "</span>",
+        put("<li class=\"w", r.weight, "\"><time>", esc(at.slice(11, 19) || "no time"), "</time><div><b>", esc(r.title), "</b><span class=\"tag w", r.weight, "\">", strength[r.weight], "</span>", whole.relevant[f.key] ? "<span class=\"tag kept\">Marked relevant</span>" : "",
           state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", "<span class=\"p\">", esc(what(f)), "</span>", at !== f.when && f.when ? "<small>" + (f.event ? "It first happened " + esc(f.first) + " and last " + esc(f.when) : "Put here by a record of it in the chosen dates. Its own date is " + esc(f.when)) + ".</small>" : "", "</div></li>\n");
       }
       put("</ol>\n");
@@ -7422,7 +7517,7 @@ window.JEB_WORKER = function jebWorker() {
           if (f.log) more.push("change journal: " + f.log.events.slice(0, 4).map(([t, w]) => w.toLowerCase() + " " + t).join(", "));
           for (const x of (f.said || []).slice(0, 6)) more.push(x.by + ": " + x.what.toLowerCase() + (x.who ? " (" + x.who + ")" : "") + (x.t ? " " + x.t : "") + (x.detail ? ", " + x.detail : ""));
           put("<li>", f.when ? "<b>" + esc(f.when) + "</b> " : "", "<span class=\"p\">", esc(what(f)), "</span>", !f.event && !f.source && f.size ? " <small>" + bytes(f.size) + "</small>" : "",
-            state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", more.length ? "<br><small>" + esc(more.join(". ")) + ".</small>" : "",
+            whole.relevant[f.key] ? "<span class=\"tag kept\">Marked relevant</span>" : "", state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", more.length ? "<br><small>" + esc(more.join(". ")) + ".</small>" : "",
             f.event && f.event.from ? "<br><small>Read in <span class=\"p\">" + esc(f.event.from) + "</span></small>" : "", "</li>\n");
         }
         put("</ul>\n", total > Math.min(rows.length, 25) && !r.many ? "<p><small>" + n(total - Math.min(rows.length, 25)) + " more are in the findings download.</small></p>\n" : "", "</div>\n");
@@ -7430,7 +7525,7 @@ window.JEB_WORKER = function jebWorker() {
     }
     if (away.length) {
       put("<h2>Set aside as not relevant</h2>\n<p class=\"sub\">Somebody looked at each of these and set it aside. Nothing was deleted.</p>\n<table><tr><th>Finding</th><th>When</th><th>Why</th></tr>\n");
-      for (const f of away.slice(0, 2000)) put("<tr><td><b>", esc(rules.get(f.rule).title), "</b><br><span class=\"p\">", esc(what(f)), "</span></td><td>", esc(f.when || "No date"), "</td><td>", esc(whole.aside[f.key][1] || "No reason given"), "<br><small>Set aside ", esc(whole.aside[f.key][0].slice(0, 16).replace("T", " ")), " UTC</small></td></tr>\n");
+      put(byHand(away, whole.aside, "No reason given", "Set aside"));
       put("</table>\n");
     }
     const lists = ev ? ev.more.lists.filter((l) => l.rows.some((row) => row.note)) : [];
@@ -7461,7 +7556,7 @@ window.JEB_WORKER = function jebWorker() {
     return new Blob(out, { type: "text/html" });
   }
 
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, aside, bar, evidence, events, toolkit, tool, look, choices, named, report };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, report };
 
   self.onmessage = async ({ data }) => {
     try {

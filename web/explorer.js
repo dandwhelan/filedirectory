@@ -107,7 +107,8 @@ window.Explorer = (() => {
     return [false, true].some((apart) => { const x = words(a, apart), y = words(b, apart); return x.length > 0 && x[0] === y[0] && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w))); });
   }
 
-  function open(root, source, { left = [], right = [], say = () => {}, start = "", report = null, resume = null, changed = null } = {}) {
+  function open(root, source, { left = [], right = [], say = () => {}, start = "", report = null, review = null, resume = null, changed = null } = {}) {
+    // ``review`` saves what was done by hand to a file, and puts it back from one: { save, load }, where there is one.
     // ``resume`` is a snapshot from before a refresh, and ``changed`` is told when there is a new one to keep.
     const past = resume && resume.v === 1 && Array.isArray(resume.stack) && resume.stack.length ? resume : null;
     const key = past ? past.key : "explorer" + Date.now() + Math.random();
@@ -278,18 +279,18 @@ window.Explorer = (() => {
       if (place.tk.path) tk.mark = V.markOf(place.tk.path);
       return { ...place, tk };
     };
-    let chosenByHand = { ticks: [], checked: {}, aside: {} }, noting = 0;
+    let chosenByHand = { ticks: [], checked: {}, relevant: {}, aside: {} }, noting = 0;
     function snapshot() {
       const from = Math.max(0, pos - 40);
       return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11).map(plainly), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand,
-        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q } };
+        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q } };
     }
     function note() {
       if (!changed) return;
       clearTimeout(noting);
       noting = setTimeout(() => { if (app.isConnected && pos >= 0) { at().top = main.scrollTop; changed(snapshot()); } }, 400);
     }
-    const readChoices = async () => { if (changed && source.choices) { const { ticks, checked, aside } = await source.choices({}); chosenByHand = { ticks, checked, aside }; note(); } };
+    const readChoices = async () => { if (changed && source.choices) { const { ticks, checked, relevant, aside } = await source.choices({}); chosenByHand = { ticks, checked, relevant, aside }; note(); } };
     main.addEventListener("scroll", note, { passive: true });
     // Put back what a snapshot holds. The browser's own entries from before a refresh are still there, so its
     // Back and Forward keep working when they carry this key.
@@ -297,9 +298,9 @@ window.Explorer = (() => {
       if (Object.hasOwn(HINTS, past.view) || VIEWS.some(([id]) => id === past.view)) view = past.view;
       by = past.by || by; group = past.group || group; sort = past.sort || sort;
       Object.assign(inv, past.inv, { from: new Set((past.inv && past.inv.from) || []), kept: true });
-      if (source.choices && ((past.ticks || []).length || Object.keys(past.checked || {}).length || Object.keys(past.aside || {}).length)) {
-        const { ticks, checked, aside } = await source.choices({ ticks: past.ticks || [], checked: past.checked || {}, aside: past.aside || {} });
-        chosenByHand = { ticks, checked, aside };
+      if (source.choices && ((past.ticks || []).length || ["checked", "relevant", "aside"].some((k) => Object.keys(past[k] || {}).length))) {
+        const { ticks, checked, relevant, aside } = await source.choices({ ticks: past.ticks || [], checked: past.checked || {}, relevant: past.relevant || {}, aside: past.aside || {} });
+        chosenByHand = { ticks, checked, relevant, aside };
       }
       if (past.bar && source.bar) sure = await source.bar(past.bar);
       const marks = past.stack.map((p) => p.tk && p.tk.mark).filter(Boolean);
@@ -860,7 +861,7 @@ window.Explorer = (() => {
 
     // What the artefact rules found, read once. ``items`` are the findings in time order.
     let found = null, signs = null;
-    const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0, from: new Set(), calm: false, aside: false, dates: null, near: "all" };
+    const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0, from: new Set(), calm: false, relevant: false, aside: false, dates: null, near: "all" };
     // The kinds of record a finding was seen in.
     function seenBy(f) {
       if (f.event) return new Set([f.event.src]);
@@ -903,9 +904,9 @@ window.Explorer = (() => {
       data.items.forEach((it, index) => { it.index = index; });
       tally(data);
     }
-    // Triage marks the files a stronger rule points at, and counts them, without what was set aside.
+    // Triage marks the files a stronger rule points at, or a person marked relevant, without what was set aside.
     function tally(data) {
-      const strong = data.items.filter((it) => it.rule.weight >= 2 && !it.f.calm && !it.run && !data.aside[it.f.key]);
+      const strong = data.items.filter((it) => !it.run && (data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !data.aside[it.f.key])));
       flagged.clear();
       for (const it of strong) if (!it.f.gone && it.f.name && !it.f.event) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it);
       signs = strong.length;
@@ -914,6 +915,7 @@ window.Explorer = (() => {
       if (!found) {
         found = source.findings().then((data) => {
           if (!data.ready) return data;
+          data.relevant = data.relevant || {};
           data.aside = data.aside || {};
           arrange(data);
           if (inv.kept) inv.kept = false;
@@ -947,8 +949,10 @@ window.Explorer = (() => {
       const marks = items.some((it) => it.run) ? "marks" : "findings";
       // What is on show: findings from the chosen records, without the ones that look ordinary unless asked for.
       const ordinary = data.findings.filter((f) => f.calm).length, known = new Set(data.findings.map((f) => f.rule)), within = spanOf(inv.dates);
-      const isAside = (f) => !!data.aside[f.key];
-      const onShow = (it) => (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f)) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
+      const isRelevant = (f) => !!data.relevant[f.key], isAside = (f) => !!data.aside[f.key];
+      // One marked relevant is there whatever it looks like, and one set aside is not, unless it is asked for.
+      const wanted = (it) => (isRelevant(it.f) || (!inv.relevant && (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f))));
+      const onShow = (it) => wanted(it) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
       const files = (some) => new Set(some.map((it) => it.f)).size;
       let shownNow = [], groups = new Map();
       function regroup() {
@@ -962,14 +966,15 @@ window.Explorer = (() => {
       const picker = el("div", { className: "inv-from", role: "group", ariaLabel: "Which records to show findings from" });
       function paintPicker() {
         const n = new Map();
-        for (const it of items) if (!it.run && (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f))) for (const k of it.in) n.set(k, (n.get(k) || 0) + 1);
+        for (const it of items) if (!it.run && wanted(it)) for (const k of it.in) n.set(k, (n.get(k) || 0) + 1);
         const pill = (words, on, run, count, title) => el("button", { type: "button", ariaPressed: String(on), title: title || "", className: count === 0 ? "none" : "", onclick: run }, words, count === undefined ? "" : el("i", {}, num(count)));
         picker.replaceChildren(...(records.length > 1 ? [el("b", {}, "Show"), pill("Everything", !inv.from.size, () => { inv.from.clear(); refilter(); }),
           // The ones with something first. The rest stay, quieter: their records are still in the list under the time line.
           ...[...records.filter((k) => n.get(k)), ...records.filter((k) => !n.get(k))].map((k) => pill(RECORDS[k], inv.from.has(k), () => { if (inv.from.has(k)) inv.from.delete(k); else inv.from.add(k); refilter(); }, n.get(k) || 0))] : []),
           el("span", { className: "calm" },
+            data.findings.some(isRelevant) || inv.relevant ? pill("Relevant", inv.relevant, () => { inv.relevant = !inv.relevant; refilter(); }, files(items.filter((it) => isRelevant(it.f))), "Show only the findings you marked relevant.") : "",
             ordinary ? pill("Looks ordinary", inv.calm, () => { inv.calm = !inv.calm; refilter(); }, files(items.filter((it) => it.f.calm)), "Findings with an everyday explanation. They are left out until you ask for them, and each says why.") : "",
-            Object.keys(data.aside).length || inv.aside ? pill("Not relevant", inv.aside, () => { inv.aside = !inv.aside; refilter(); }, files(items.filter((it) => isAside(it.f))), "Findings you set aside. They are left out until you ask for them, and each can be put back.") : ""));
+            data.findings.some(isAside) || inv.aside ? pill("Not relevant", inv.aside, () => { inv.aside = !inv.aside; refilter(); }, files(items.filter((it) => isAside(it.f))), "Findings you set aside. They are left out until you ask for them, and each can be put back.") : ""));
       }
       // The dates: a finding stays when any record of it is in them, not only its own date, which can be years older.
       const dater = el("div", { className: "inv-from inv-dates", role: "group", ariaLabel: "Which dates to show findings from" }), told = el("span", { className: "small", role: "status" });
@@ -986,9 +991,9 @@ window.Explorer = (() => {
           setDates(from || to ? { from, to } : null, ".inv-dates input." + which);
         }, 700);
       } }));
-      const setDates = (dates, then) => guard(async () => {
+      const setDates = (dates, then, open) => guard(async () => {
         clearTimeout(dating);
-        const was = items[inv.picked];
+        const was = open ? { f: open } : items[inv.picked];
         if (same(dates, inv.dates)) return;
         inv.dates = dates;
         arrange(data);
@@ -1145,37 +1150,48 @@ window.Explorer = (() => {
         paintFinding();
         paintList();
       })();
-      // Set one finding aside, or put it back. Setting one aside moves on to the next, with the way back at the top.
-      const setAside = (f, on, why = "") => guard(async () => {
-        const held = finding.contains(document.activeElement) || list.contains(document.activeElement);
+      // Mark one finding "relevant" or "aside", or take its mark off. One set aside goes, so the next one is opened,
+      // with the way back at the top. One marked relevant stays open, for a note.
+      const setMark = (f, as, why = "") => guard(async () => {
+        const held = finding.contains(document.activeElement) || list.contains(document.activeElement), key = document.activeElement?.dataset?.mark || "aside", on = as === "aside";
         const place = shownNow.indexOf(inv.picked), next = shownNow.slice(place + 1).find((i) => items[i].f !== f) ?? shownNow.slice(0, Math.max(0, place)).reverse().find((i) => items[i].f !== f), stays = !on || inv.aside || isAside(f);
-        data.aside = (await source.aside({ key: f.key, on, why })).aside;
+        Object.assign(data, await source.mark({ key: f.key, as, why }));
         readChoices();
+        if (!data.findings.some(isRelevant)) inv.relevant = false;
         tally(data);
         paintBars();
         inv.last = on ? f.key : null;
         if (!stays && next !== undefined) inv.picked = next;
         refilter();
-        if (held && !app.contains(document.activeElement)) finding.querySelector(".aside-button")?.focus({ preventScroll: true });
+        if (held && !app.contains(document.activeElement)) finding.querySelector(`[data-mark="${key}"]`)?.focus({ preventScroll: true });
       })();
       // Saved without drawing the finding again: leaving the box is often the start of a click on something beside it.
-      const setReason = (f, why) => guard(async () => {
-        data.aside = (await source.aside({ key: f.key, on: true, why })).aside;
+      const markOn = (f) => data.relevant[f.key] || data.aside[f.key] || ["", ""];
+      const setNote = (f, why) => guard(async () => {
+        Object.assign(data, await source.mark({ key: f.key, as: isRelevant(f) ? "relevant" : "aside", why }));
         readChoices();
         const shown = list.querySelector(`[data-why="${f.key}"]`);
-        if (shown) shown.textContent = data.aside[f.key][1] || "No reason given";
+        if (shown) shown.textContent = noteText(f);
       })();
-      const reasonOf = (f) => el("label", { className: "why" }, "Why (optional)", el("input", { type: "text", maxLength: 300, value: (data.aside[f.key] || ["", ""])[1], placeholder: "Such as: installed by IT in 2020", onchange: (e) => setReason(f, e.target.value) }));
+      const noteText = (f) => markOn(f)[1] || (isRelevant(f) ? "No note" : "No reason given");
+      const noteBox = (f) => el("label", { className: "why" }, isRelevant(f) ? "Note (optional)" : "Why (optional)", el("input", { type: "text", maxLength: 300, value: markOn(f)[1],
+        placeholder: isRelevant(f) ? "Such as: run an hour after the sign-in" : "Such as: installed by IT in 2020", onchange: (e) => setNote(f, e.target.value) }));
+      const markButton = (f, as, words, off, title) => {
+        const on = as === "relevant" ? isRelevant(f) : isAside(f), b = el("button", { type: "button", className: "mark-" + as, title, onclick: () => setMark(f, on ? "" : as) }, on ? off : words);
+        if (as === "relevant") b.ariaPressed = String(on);
+        b.dataset.mark = as;
+        return b;
+      };
       // The one just set aside, while another finding is open.
       function justNow(open) {
         const f = inv.last && isAside({ key: inv.last }) && (!open || open.key !== inv.last) ? data.findings.find((x) => x.key === inv.last) : null;
         if (!f) return "";
         const rule = data.catalogue.rules.find((r) => r.id === f.rule);
-        return el("div", { className: "set-aside", role: "status" }, el("p", {}, el("b", {}, "Set aside as not relevant: "), rule.title + (label({ f }) ? ", " + label({ f }) : "") + ". "), reasonOf(f), el("button", { type: "button", onclick: () => setAside(f, false) }, "Undo"));
+        return el("div", { className: "set-aside", role: "status" }, el("p", {}, el("b", {}, "Set aside as not relevant: "), rule.title + (label({ f }) ? ", " + label({ f }) : "") + ". "), noteBox(f), el("button", { type: "button", onclick: () => setMark(f, "") }, "Undo"));
       }
 
       function paintFinding() {
-        if (!shownNow.length) return finding.replaceChildren(justNow(), el("p", { className: "empty" }, items.some((it) => isAside(it.f)) ? "Nothing is left here. Press Not relevant above to see what was set aside."
+        if (!shownNow.length) return finding.replaceChildren(justNow(), el("p", { className: "empty" }, inv.relevant ? "None of the findings you marked relevant are here. Press Relevant above to see the others." : items.some((it) => isAside(it.f)) ? "Nothing is left here. Press Not relevant above to see what was set aside."
           : "None of the findings come from these records. The records themselves are in the Toolkit, and in the list above when the time line is zoomed in to three days or less."));
         const it = items[Math.min(inv.picked, items.length - 1)], f = it.f, r = it.rule, done = !!data.checked[r.id], more = data.totals[r.id] || 0;
         const times = r.times || ["Created", "Last changed"], event = f.event, record = f.source === "record";
@@ -1192,7 +1208,7 @@ window.Explorer = (() => {
         const tag = seenIn(f);
         // Some records give their reasons in one line. They read better as a list.
         const [said, whys] = event ? event.detail.split(/\. Why it stands out: /) : [""], reasons = whys ? whys.replace(/\.\s*$/, "").split("; ") : null;
-        const place = shownNow.indexOf(it.index), step = (by) => el("button", { type: "button", disabled: shownNow[place + by] === undefined, onclick: () => choose(shownNow[place + by]) }, by < 0 ? "Previous" : "Next");
+        const place = shownNow.indexOf(it.index), step = (by) => el("button", { type: "button", className: "step", disabled: shownNow[place + by] === undefined, onclick: () => choose(shownNow[place + by]) }, by < 0 ? "Previous" : "Next");
         const mark = el("button", { type: "button", className: "main-button", ariaPressed: String(done), onclick: () => setCheck(r, !done) }, done ? icon("tick") : "", done ? "Checked" : "Mark as checked");
         const all = wholeOf(f), steps = storyOf(all, r), stamped = steps.map((x) => (x.t ? V.timeOf(x.t) : null)).filter((ms) => ms !== null);
         // Zoom the time line to the stretch this finding's records cover, with a little room either side.
@@ -1211,8 +1227,9 @@ window.Explorer = (() => {
         finding.replaceChildren(
           justNow(f),
           el("div", { className: "finding-top" }, el("span", { className: "small" }, `${marks === "marks" ? "Mark" : "Finding"} ${num(place + 1)} of ${num(shownNow.length)}, in time order`), el("span", { className: "gap" }),
-            source.aside ? el("button", { type: "button", className: "aside-button", title: away ? "Show it with the others again" : "Set this one finding aside. It can be put back.", onclick: () => setAside(f, !away) }, away ? "Put back" : "Not relevant") : "", step(-1), step(1)),
-          away ? el("div", { className: "set-aside" }, el("p", {}, el("b", {}, "Set aside as not relevant"), " on " + clock(data.aside[f.key][0]) + " UTC. " + (report ? "The report lists it apart from the others." : "It stays set aside for this listing until it is put back.")), reasonOf(f)) : "",
+            source.mark ? markButton(f, "relevant", "Relevant", "Relevant", "A true positive: part of what happened. " + (report ? "The report lists it first. " : "") + "Press again to take the mark off.") : "",
+            source.mark ? markButton(f, "aside", "Not relevant", "Put back", away ? "Show it with the others again" : "A false positive, or nothing to do with this case. It is set aside, and can be put back.") : "", step(-1), step(1)),
+          away || isRelevant(f) ? el("div", { className: "set-aside" + (away ? "" : " kept") }, el("p", {}, el("b", {}, away ? "Set aside as not relevant" : "Marked relevant"), " on " + clock(markOn(f)[0]) + " UTC. " + (!report ? `It stays ${away ? "set aside" : "marked"} for this listing until ${away ? "it is put back" : "you take the mark off"}.` : away ? "The report lists it apart from the others." : "The report lists it first.")), noteBox(f)) : "",
           el("p", { className: "finding-q" }, el("i", { className: "dot q" + it.q }), questions[it.q].title, el("span", { className: "weight w" + r.weight }, WEIGHTS[r.weight])),
           el("h3", {}, r.title, explain(learnOf(r))),
           el("p", { className: "finding-when" }, ...when, tag ? el("span", { className: "gone-tag" }, tag) : ""),
@@ -1480,14 +1497,24 @@ window.Explorer = (() => {
           el("ul", { className: "calm-list" }, ...[...by.values()].map((g) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { inv.calm = true; inv.picked = g.i; refilter(); choose(g.i, true); } }, g.it.rule.title + (g.n > 1 ? ` (${num(g.n)})` : "")), el("small", {}, g.it.f.calm)))));
       }
       function whyLine(f) {
-        const line = el("small", {}, data.aside[f.key][1] || "No reason given");
+        const line = el("small", {}, noteText(f));
         line.dataset.why = f.key;
         return line;
+      }
+      // What was marked relevant, each with its note. One from outside the chosen dates is listed too, and opening it
+      // goes back to all dates.
+      function relevantList() {
+        const mine = data.findings.filter(isRelevant).sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), rules = new Map(data.catalogue.rules.map((r) => [r.id, r]));
+        const open = (f) => { const i = items.findIndex((it) => it.f === f && !it.run); inv.from.clear(); if (i < 0) return setDates(null, "", f); inv.picked = i; refilter(); choose(i, true); };
+        const rows = mine.slice(0, 200).map((f) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => open(f) }, rules.get(f.rule).title + (label({ f }) ? ": " + label({ f }) : "")),
+          el("small", {}, clock(f.when) || "No date", items.some((it) => it.f === f) ? "" : ", outside the chosen dates"), whyLine(f), el("button", { type: "button", className: "link back", ariaLabel: "Take the mark off: " + rules.get(f.rule).title, onclick: () => setMark(f, "") }, "Take the mark off")));
+        return el("details", { className: "absent kept-list", open: inv.relevantOpen !== false, ontoggle: (e) => { inv.relevantOpen = e.target.open; } }, el("summary", {}, `Relevant (${num(mine.length)})`),
+          el("ul", { className: "calm-list" }, ...rows), mine.length > rows.length ? el("p", { className: "small" }, `And ${num(mine.length - rows.length)} more. Press Relevant above to see them all.`) : "");
       }
       // What was set aside by hand, each with its reason and a way back.
       function asideList() {
         const mine = items.filter((it) => isAside(it.f) && !it.run), rows = mine.slice(0, 200).map((it) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { inv.aside = true; if (it.f.calm) inv.calm = true; inv.from.clear(); inv.picked = it.index; refilter(); choose(it.index, true); } }, it.rule.title + (label(it) ? ": " + label(it) : "")),
-          whyLine(it.f), el("button", { type: "button", className: "link back", ariaLabel: "Put back: " + it.rule.title, onclick: () => setAside(it.f, false) }, "Put back")));
+          whyLine(it.f), el("button", { type: "button", className: "link back", ariaLabel: "Put back: " + it.rule.title, onclick: () => setMark(it.f, "") }, "Put back")));
         return el("details", { className: "absent", open: inv.asideOpen, ontoggle: (e) => { inv.asideOpen = e.target.open; } }, el("summary", {}, `Not relevant (${num(mine.length)})`), el("p", { className: "small" }, "You set these aside. " + (report ? "The report lists them apart from the others." : "They stay set aside for this listing until they are put back.")),
           el("ul", { className: "calm-list" }, ...rows), mine.length > rows.length ? el("p", { className: "small" }, `And ${num(mine.length - rows.length)} more. Press Not relevant above to see them all.`) : "");
       }
@@ -1509,6 +1536,9 @@ window.Explorer = (() => {
         const absent = data.catalogue.rules.filter((r) => !known.has(r.id) && (!r.system || !seen.size || seen.has(r.system)));
         const expected = absent.filter((r) => r.expect && seen.has(r.system) && [...known].some((id) => ruleOf.get(id).expect));
         list.replaceChildren(el("h3", {}, "Checklist"), el("p", { className: "small" }, `${num(done)} of ${num(all.length)} checked`), el("span", { className: "track" }, bar),
+          review ? el("p", { className: "review-links small" }, el("button", { type: "button", className: "link", title: "One small file with your ticks, marks, notes and dates", onclick: review.save }, "Save review"), " ",
+            el("button", { type: "button", className: "link", title: "Put back a review you or a colleague saved", onclick: review.load }, "Load review")) : "",
+          data.findings.some(isRelevant) ? relevantList() : "",
           ...[3, 2, 1].flatMap((w) => { const mine = all.filter((g) => g.rule.weight === w); return mine.length ? [el("h4", {}, WEIGHTS[w]), el("ul", {}, ...mine.map(row))] : []; }),
           items.some((it) => isAside(it.f) && !it.run) ? asideList() : "",
           !inv.calm && items.some((it) => it.f.calm) ? calmList() : "",
@@ -1691,6 +1721,8 @@ window.Explorer = (() => {
         el("div", { className: "ev-main" }, el("p", { className: "report-eyebrow" }, "Report preview"), sheet),
         el("aside", { className: "ev-side" },
           el("section", { className: "takeaway" }, el("h3", {}, "Download the case"), el("p", {}, "Made in this browser. Each file opens without Trawl."), el("ul", {}, ...report.items.map(item))),
+          review ? el("section", { className: "takeaway" }, el("h3", {}, "Save your review"), el("p", {}, "Your ticks, marks, notes and dates in one small file. Load it with the same collection to carry on, on this computer or another."),
+            el("div", { className: "review-buttons" }, el("button", { type: "button", onclick: review.save }, "Save review"), el("button", { type: "button", onclick: review.load }, "Load review"))) : "",
           el("section", { className: "plain" }, el("h3", {}, "Treat these like the evidence"), el("p", {}, "They hold file names, account names and times from the machine. Nothing is sent anywhere unless you send it.")),
           el("p", { className: "small" }, "Tick findings as checked in Investigate and the report says so beside each one."))));
       try {
@@ -2019,9 +2051,13 @@ window.Explorer = (() => {
       else offerTour();
       noteSigns();
     })();
+    const refresh = () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await readBar(); await show(true); noteSigns(); })();
     return {
       // The numbers have changed, such as the status filter: read them again and stay here.
-      refresh: () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await readBar(); await show(true); noteSigns(); })(),
+      refresh,
+      // For a saved review: the chosen dates, and drawing everything again once one is put back. Dates chosen here stay.
+      dates: () => inv.dates,
+      restored: (dates) => { if (dates && !inv.dates) { inv.dates = dates; inv.zoom = "all"; } readChoices(); return refresh(); },
       // The files on show, for the download.
       // What Investigate is limited to, for the report: the chosen dates, and where each finding in them is put.
       async scope() {

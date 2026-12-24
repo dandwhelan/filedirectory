@@ -1,7 +1,9 @@
-"""What a person chooses in Investigate: dates to look at, and findings set aside. All names are made up."""
+"""What a person chooses in Investigate: dates to look at, findings marked relevant or not, and the
+file a review is saved in. All names are made up."""
 from __future__ import annotations
 
 import csv
+import functools
 import io
 import json
 import shutil
@@ -27,6 +29,18 @@ def node(script: str, *args: str, given: str = "") -> object:
 
 def reads(*calls):
     return node("explorer_reads.js", given=json.dumps(calls))
+
+
+@functools.cache
+def marked() -> dict:
+    """Everything worker_choices.js does with three made-up findings: one in the chosen dates, two before them."""
+    journal = b"".join([usn(200, 77, "2026-03-12 23:40:00", 0x80000102, "rclone.exe"), usn(201, 77, "2026-01-05 10:00:00", 0x80000102, "mimikatz.exe"),
+                        usn(202, 77, "2026-01-06 10:00:00", 0x80000102, "psexec.exe")])
+    with tempfile.TemporaryDirectory() as tmp:
+        made, listing = Path(tmp) / "j", Path(tmp) / "l"
+        made.write_bytes(journal)
+        listing.write_text("C:\\Shared\\Plans\\notes.txt\nC:\\Shared\\Rota\\week.txt\n", encoding="utf-8")
+        return node("worker_choices.js", f"{listing}=list.txt", f"{made}=C/$Extend/$J")
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
@@ -84,15 +98,10 @@ class AnswerTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class AsideTests(unittest.TestCase):
+class MarkTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        journal = b"".join([usn(200, 77, "2026-03-12 23:40:00", 0x80000102, "rclone.exe"), usn(201, 77, "2026-01-05 10:00:00", 0x80000102, "mimikatz.exe"),
-                            usn(202, 77, "2026-01-06 10:00:00", 0x80000102, "psexec.exe")])
-        with tempfile.TemporaryDirectory() as tmp:
-            made = Path(tmp) / "j"
-            made.write_bytes(journal)
-            cls.got = node("worker_choices.js", f"{made}=C/$Extend/$J")
+        cls.got = marked()
 
     def test_one_finding_is_set_aside_and_put_back(self):
         got = self.got
@@ -124,8 +133,70 @@ class AsideTests(unittest.TestCase):
 
     def test_the_download_has_every_finding_and_says_what_was_chosen(self):
         rows = {r["File"]: r for r in csv.DictReader(io.StringIO(self.got["csv"].lstrip("\ufeff")))}
-        said = {name: (r["Not relevant"], r["Why not relevant"], r["In the chosen dates"]) for name, r in rows.items()}
-        self.assertEqual(said, {"rclone.exe": ("", "", "Yes"), "mimikatz.exe": ("Yes", "A <test> of ours", "No"), "psexec.exe": ("", "", "No")})
+        said = {name: (r["Marked"], r["Note"], r["In the chosen dates"]) for name, r in rows.items()}
+        self.assertEqual(said, {"rclone.exe": ("", "", "Yes"), "mimikatz.exe": ("Not relevant", "A <test> of ours", "No"), "psexec.exe": ("", "", "No")})
+
+    def test_a_relevant_finding_comes_first_whatever_its_dates(self):
+        got = self.got
+        self.assertEqual(([v[1] for v in got["relevant"]["relevant"].values()], got["relevant"]["aside"]), (["Run <after> the sign-in"], {}))
+        first, _, rest = got["kept"].partition("<h2>In short</h2>")
+        first = first.partition("<h2>Marked relevant</h2>")[2]
+        self.assertIn("mimikatz.exe", first)
+        self.assertIn("Run &lt;after&gt; the sign-in", first)
+        self.assertIn("Outside the chosen dates", first)
+        self.assertNotIn("mimikatz.exe", rest)  # the rest keeps to the dates
+        self.assertIn("1 finding was marked relevant by hand", got["kept"])
+        self.assertIn("The other 2 are not in this report, apart from those marked relevant.", got["kept"])
+        self.assertNotIn("Marked relevant", got["plain"])
+        rows = {r["File"]: (r["Marked"], r["Note"]) for r in csv.DictReader(io.StringIO(got["keptCsv"].lstrip("\ufeff")))}
+        self.assertEqual(rows["mimikatz.exe"], ("Relevant", "Run <after> the sign-in"))
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class ReviewTests(unittest.TestCase):
+    """The file Save review makes, and what Load review does with it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.got = marked()
+
+    def test_everything_done_by_hand_comes_back(self):
+        got = self.got
+        self.assertEqual(got["after"], got["before"])
+        self.assertTrue(got["before"]["ticks"] and got["before"]["checked"] and got["before"]["relevant"] and got["before"]["aside"])
+        self.assertEqual(got["loaded"], {"relevant": 1, "aside": 1, "checked": 1, "ticked": len(got["before"]["ticks"]), "missing": 0, "custom": True,
+                                         "dates": {"from": "2026-03-12", "to": ""}})
+
+    def test_the_file_names_nothing_from_the_listing(self):
+        saved = json.loads(self.got["saved"])
+        self.assertEqual((saved["what"], saved["v"], saved["listing"]["name"]), ("Trawl review", 1, "A case"))
+        self.assertEqual(list(saved["checked"]), ["rclone"])  # Trawl's own name for a kind of finding
+        for name in ("mimikatz", "rclone.exe", "psexec", "Shared", "Rota"):
+            self.assertNotIn(name.lower(), self.got["saved"].lower())
+
+    def test_one_from_another_listing_is_only_put_on_when_asked(self):
+        other = self.got["other"]
+        self.assertEqual((other["other"], other["name"], other["files"], other["marks"], other["fits"]), (True, "Another", 9, 3, 2))
+        self.assertEqual(self.got["untouched"], {"relevant": {}, "aside": {}})
+        self.assertEqual((self.got["sure"]["relevant"], self.got["sure"]["aside"], self.got["sure"]["missing"]), (1, 1, 1))
+        self.assertEqual(self.got["more"].get("other"), None)
+
+    def test_the_later_mark_on_a_finding_stays(self):
+        merged = self.got["merged"]
+        self.assertEqual([v[1] for v in merged["relevant"].values()], ["Mine, later"])
+        self.assertEqual([v[1] for v in merged["aside"].values()], ["Ours"])
+
+    def test_a_file_that_is_not_a_review_is_refused_in_plain_words(self):
+        *others, newer = self.got["bad"]
+        self.assertEqual(set(others), {"That is not a saved review. Choose a file that Save review made."})
+        self.assertIn("newer copy of Trawl", newer)
+
+    def test_rubbish_in_a_review_is_left_out(self):
+        clean = self.got["clean"]
+        (note,), key = [v[1] for v in clean["relevant"].values()], self.got["relevant"]["relevant"]
+        self.assertEqual((len(note), list(clean["relevant"])), (300, list(key)))
+        self.assertEqual((clean["aside"], clean["checked"], clean["ticks"], self.got["rubbish"]["dates"]), ({}, {}, [], None))
+        self.assertEqual(self.got["dates"], [None, None, {"from": "", "to": "2026-06-01"}])
 
 
 if __name__ == "__main__":

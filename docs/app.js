@@ -312,8 +312,12 @@
   }
 
   // Files someone has just chosen or dropped. After a refresh they may be the ones from before.
-  function chosenFiles(real, handles) {
+  async function chosenFiles(real, handles) {
     if (!real.length) return;
+    if (real.length === 1 && await isReview(real[0]).catch(() => false)) {
+      if (live && !$("browser").hidden) return putReview(real[0].file);
+      return say("This is a saved review. Open its listing or collection first, then choose Load review.");
+    }
     const was = !live && pending && pending.real ? pending : null;
     const print = Remember.print(real), known = recents.find((r) => !r.made && r.real.print === print);
     // One from the list goes back to its place too, unless it was asked for with other countries or records this time.
@@ -460,7 +464,7 @@
     findings: () => ask("findings", {}),
     learn: window.TRAWL_LEARN || {},
     check: (o) => ask("check", o),
-    aside: (o) => ask("aside", o),
+    mark: (o) => ask("mark", o),
     // The confidence bar: with a number it is moved there. Either way, where it is and what it leaves out.
     bar: (level) => ask("bar", { level }),
     // What a collection held besides its file list, and everything its evidence saw between two times.
@@ -471,7 +475,7 @@
     toolkit: () => ask("toolkit", {}),
     tool: ({ id, ...o }) => ask("tool", { tool: id, ...o }),
     look: (o) => ask("look", o),
-    choices: (o) => ask("choices", o),
+    choices: async (o) => { const job = live, got = await ask("choices", o); job.custom = got.custom; return got; },
     named: (o) => ask("named", o),
   };
 
@@ -498,6 +502,8 @@
     job.explorer = Explorer.open($("browser"), source, {
       say, start: job.start, resume: job.place,
       changed: (snapshot) => { if (live !== job) return; job.place = snapshot; keep(); },
+      // What was done by hand, saved to a file and put back from one.
+      review: { save: () => saveReview(name), load: () => $("review").click() },
       // The Report page: the case report as it will be downloaded, and the rest there is to take away.
       report: { preview: () => caseReport(name), items: [
         ["Report", "one HTML file", "What was read, the machine, every finding with what it shows, and how to check each one by hand. Prints to PDF.", () => report(name)],
@@ -513,6 +519,8 @@
           ["Folder summary", () => download("folders"), "CSV of every ticked folder. These hold file names, so store them safely."],
           ["Time line", () => download("timeline"), "CSV of every finding and everything the evidence saw, oldest first. Timesketch and Timeline Explorer open it."],
           ["Findings", () => download("findings"), "CSV of what Investigate found, with the checklist and what each one shows"],
+          ["Save review", () => saveReview(name), "Your ticks, marks, notes and dates in one small file, to carry on from later or hand to a colleague"],
+          ["Load review", () => $("review").click(), "Put back a review that was saved, once its collection is open"],
           ["Case report", () => report(name), "One page to keep or print: what was read, the machine, and every finding with what it shows and what to do next"],
           ["Offline copy", () => offline(name), "One HTML file with this view inside, to open without internet. It holds every file name."]]),
       ],
@@ -563,6 +571,50 @@
     catch (e) { if (e.message !== "Stopped") say(e.message); }
   }
 
+  async function saveReview(name) {
+    held = false;
+    say("");
+    try {
+      saveAs(await ask("review", { name, dates: live.explorer.dates() }), "trawl-review-" + new Date().toISOString().slice(0, 10) + ".json");
+      say("Review saved. It holds your notes and the name of this listing, so keep it with the case.", true);
+    } catch (e) { if (e.message !== "Stopped") say(e.message); }
+  }
+  // A saved review from another listing is not put on this one without asking.
+  const sureOf = (got) => new Promise((done) => {
+    const finish = (yes) => { box.close(); box.remove(); done(yes); };
+    const box = el("dialog", { className: "story" }, el("h2", {}, "This review is from another listing"),
+      el("p", {}, "It was saved from ", el("b", {}, got.name || "a listing with no name"), ` (${num(got.files)} files${got.saved ? ", " + got.saved.slice(0, 10) : ""}). `,
+        !got.marks ? "It has no marks on findings, only ticks." : got.fits ? `${num(got.fits)} of its ${num(got.marks)} marks are on findings that are here too.` : `None of its ${num(got.marks)} marks are on a finding that is here.`),
+      el("div", { className: "review-buttons" }, el("button", { type: "button", onclick: () => finish(true) }, "Load it anyway"),
+        el("button", { type: "button", className: "main-button", autofocus: true, onclick: () => finish(false) }, "Cancel")));
+    box.addEventListener("cancel", () => finish(false));
+    document.body.append(box);
+    box.showModal();
+  });
+  async function putReview(file) {
+    if (!file || !live) return;
+    const job = live;
+    held = false;
+    say("");
+    try {
+      if (file.size > 2e7) throw new Error("That file is too big to be a saved review.");
+      const text = await file.text();
+      let got = await ask("restore", { text });
+      if (got.other) {
+        if (!(await sureOf(got)) || live !== job) return;
+        got = await ask("restore", { text, sure: true });
+      }
+      const mine = job.explorer.dates(), kept = got.dates && mine && (mine.from !== got.dates.from || mine.to !== got.dates.to);
+      job.custom = got.custom;
+      await job.explorer.restored(got.dates);
+      const parts = [[got.relevant, "relevant"], [got.aside, "not relevant"], [got.checked, "ticked as checked"], [got.ticked, got.ticked === 1 ? "folder choice" : "folder choices"]].filter(([n]) => n).map(([n, what]) => num(n) + " " + what);
+      say("Review loaded" + (parts.length ? ": " + parts.join(", ") : "") + "." + (got.missing ? ` ${num(got.missing)} of its marks ${got.missing === 1 ? "is on a finding that is" : "are on findings that are"} not here.` : "")
+        + (kept ? " The dates you had chosen were kept." : ""), true);
+    } catch (e) { if (e.message !== "Stopped") say(e.message); }
+  }
+  // Somebody may drop a saved review where a listing goes.
+  const isReview = async ({ file }) => /\.json$/i.test(file.name) && file.size < 2e7 && (await file.slice(0, 200).text()).includes('"what": "Trawl review"');
+
   async function download(kind) {
     say("");
     try { saveAs(await ask("csv", { kind, filters: live.explorer.filters(), scope: kind === "findings" ? await live.explorer.scope() : null }), (kind === "timeline" || kind === "findings" ? "trawl-" : "triage-") + kind + ".csv"); }
@@ -600,6 +652,7 @@
     load({ real: [...before, ...files], handles: both, made: live.made, more: true });
   }
   $("file").onchange = () => { const files = chosen($("file")); $("file").value = ""; chosenFiles(files, null); };
+  $("review").onchange = () => { const file = $("review").files[0]; $("review").value = ""; putReview(file); };
   $("more").onchange = () => { const files = chosen($("more")); $("more").value = ""; addFiles(files, null); };
 
   // Where the browser can, files are chosen in a way that lets them be read again after a refresh. The plain
