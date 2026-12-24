@@ -12,6 +12,7 @@ from pathlib import Path
 from . import config, listings
 
 # Kept by a listing's name, so that importing it again finds them. They go when it is deleted.
+# Only Trawl DFIR Kit fills the last two.
 DECISIONS = ("listing_ticks", "listing_reviews", "listing_checks", "listing_asides")
 # The copy of an upload while it is read. The name is tempfile's, so a file somebody put in data/ is never one.
 UPLOAD = re.compile(r"upload-[a-z0-9_]{8}")

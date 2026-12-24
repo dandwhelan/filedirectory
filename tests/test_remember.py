@@ -46,8 +46,8 @@ class RememberTest(unittest.TestCase):
     def test_the_list_keeps_nothing_that_was_typed(self):
         trimmed = self.out["trimmed"]
         self.assertNotIn("Jane", json.dumps(trimmed))
-        self.assertEqual(trimmed["find"], {"v": 1, "base": 0, "pos": 0, "ticks": [4], "relevant": {"777": ["2026-03-12T11:00:00Z", ""]}, "aside": {"12345": ["2026-03-12T10:00:00Z", ""]}, "stack": [{"place": "folder", "folder": 7}], "inv": {"view": "time", "q": ""}})
-        self.assertEqual(trimmed["tool"]["stack"], [{"place": "toolkit", "folder": 0, "tk": {"tool": "prefetch", "mark": 12}}])
+        self.assertEqual(trimmed["find"], {"v": 1, "base": 0, "pos": 0, "ticks": [4], "stack": [{"place": "folder", "folder": 7}]})
+        self.assertEqual(trimmed["tool"]["stack"], [{"place": "toolkit", "folder": 0}])  # kept before the split; it opens as the folder
         self.assertIsNone(trimmed["none"])
 
     def test_clearing_takes_everything_and_settings_only_when_asked(self):
@@ -69,10 +69,10 @@ class PageTest(unittest.TestCase):
     def test_every_setting_kept_is_one_that_can_be_cleared(self):
         known = set(re.findall(r'"([\w-]+)"', re.search(r"SETTINGS = \[(.*?)\]", (DOCS / "remember.js").read_text(encoding="utf-8"))[1]))
         used = set()
-        for name in ("app.js", "explorer.js", "look.js", "toolkit.js"):
+        for name in ("app.js", "explorer.js", "look.js"):
             script = (DOCS / name).read_text(encoding="utf-8")
             if "localStorage" in script:
-                used |= set(re.findall(r'"((?:jeb|trawl)-(?:countries|tour-offered|look|shade))"', script))
+                used |= set(re.findall(r'"((?:jeb|trawl|trawl-dfir)-(?:countries|tour-offered|look|shade))"', script))
                 self.assertLessEqual(set(re.findall(r'localStorage\.setItem\("([^"]+)"', script)), known)
         self.assertEqual(used - {"trawl-look"}, known - {"trawl-look"})
 

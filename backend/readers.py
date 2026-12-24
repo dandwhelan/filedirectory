@@ -35,7 +35,7 @@ class Entry(NamedTuple):
     size: int
     modified: str
     status: str      # "" unless the source carries a Status column
-    # What Investigate uses, where the source has it (backend/artefacts.py).
+    # What Investigate in Trawl DFIR Kit uses, where the source has it.
     created: str = ""
     changed: str = ""    # when the $MFT record itself last changed
     born: str = ""       # when the name was written: the $FILE_NAME created time
@@ -242,7 +242,7 @@ def detect(path: Path) -> str:
 # ---------------------------------------------------------------------------
 
 def _read_mft(path: Path, include_deleted: bool, traces: bool = False) -> Iterator[Entry]:
-    """With ``traces``, deleted files are given too, marked ``gone``, for Investigate."""
+    """With ``traces``, deleted files are given too, marked ``gone``, for Investigate in Trawl DFIR Kit."""
     seen: set[tuple[str, str, str, str]] = set()
     with open_text(path) as f:
         for r in csv.DictReader(f):

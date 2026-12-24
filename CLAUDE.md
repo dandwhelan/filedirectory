@@ -4,11 +4,33 @@ Guidance for Claude Code (and other AI agents) working in this repo.
 
 ## Project summary
 
-**Trawl** (personal data triage for file listings; formerly "JSON Export
-Browser") — a single-command local web app for importing, browsing,
-and analyzing nested JSON file-directory exports with built-in PII risk
-detection. Backend is Python stdlib + SQLite; frontend is React 19 + Vite +
-Tailwind v4. Runs entirely on `127.0.0.1` with no external services.
+**Trawl PII Check** (personal data triage for file listings; formerly "JSON
+Export Browser") shows where personal data is likely to be from file and folder
+names. It is a website in `docs/`, which reads a listing inside the tab, and a
+single-command local web app for importing, browsing, and analyzing file listings
+and nested JSON file-directory exports. Backend is Python stdlib + SQLite;
+frontend is React 19 + Vite + Tailwind v4. Runs entirely on `127.0.0.1` with no
+external services.
+
+## Most of this is written from another repository
+
+**Trawl DFIR Kit** (`dandwhelan/trawl-dfirkit`) has everything here and the
+forensic parts, and holds the master copy. Its `tools/make_pii.py` writes the
+shared files here without them. A change made here to a shared file is lost the
+next time it runs, so:
+
+- Change `web/`, `backend/`, `frontend/src/`, `docs/*.js`, `tests/` and `tools/`
+  there, then run `python3 tools/make_pii.py <this folder>` from that repository
+  and the tests in both. `--check` says what differs and writes nothing.
+- This repository's own files are `README.md`, `CLAUDE.md`, `CODEX.md`,
+  `docs/index.html`, `package.json` and `screenshots/`.
+- Nothing forensic belongs here: no Investigate, evidence readers, Toolkit,
+  report or collector. `backend/db.py` still makes the kit's tables (008, 010
+  and 011), and `backend/space.py` clears them, so one database works in both.
+- Both sites have the same address, so what is kept in the browser here is named
+  `trawl-…` and there `trawl-dfir-…`. The colours and countries are shared.
+- A saved review is one format for both. Only the ticked folders are used here,
+  and marks made in the kit are counted and left alone.
 
 ## Common commands
 
@@ -57,9 +79,6 @@ Backend (split from the old `app.py` monolith):
   a subtree is the range `seq..end_seq`.
 - `backend/confidence.py` — how sure a match is: the points (0 to 6) behind the
   confidence bar, and how they are packed into `listing_files.why`.
-- `backend/artefacts.py` — Investigate: `QUESTIONS`, `RULES` (one per kind of
-  file an investigator asks about) and `Spotter`, which is shown every file of a
-  listing and keeps the ones a rule is about.
 - `backend/names.py` — detectors for people, number plates, emails and national
   ID numbers. Each detector names its country, or `""` to always run.
 - `backend/space.py` — what is kept on this computer, and deleting it.
@@ -73,7 +92,8 @@ Backend (split from the old `app.py` monolith):
 - `web/look.js` — light, dark and the dark shades, and the button for them on
   every page. It is loaded in each page's head and puts `data-look` (the shade)
   and `data-dark` on `<html>`; the style sheets never ask the device themselves.
-  The shades are variables at the top of `web/explorer.css`, and the local app's
+  A page wears Pine (`DARK`) until somebody picks something; `device` follows the
+  device. The shades are variables at the top of `web/explorer.css`, and the local app's
   own page gets a copy (`frontend/src/shades.css`, generated). Use the variables,
   not fixed colours. A new shade needs its block there and a row in `LOOKS`;
   `tests/test_looks.py` checks its contrast.
@@ -148,14 +168,11 @@ Frontend (`frontend/src/`):
 | `POST` | `/api/listings?name=&file=` | Import a listing (raw file as the body) |
 | `GET`  | `/api/listing/<id>/{summary,folders,hot-folders,files,reviews,export.csv}` | Query a listing |
 | `GET`  | `/api/listing/<id>/confidence` | Matches by their points (0 to 6) and where the bar is. Every listing query takes `confidence=N` |
-| `GET`  | `/api/listing/<id>/findings` | What Investigate found, the catalogue, the ticked checks and the marked findings |
-| `POST` | `/api/listing/<id>/check` | Tick or untick one kind of file on the checklist (`{rule, on}`) |
-| `POST` | `/api/listing/<id>/mark` | Mark one finding `relevant` or `aside` (not relevant), with a note, or take its mark off (`{key, as, why}`) |
 | `GET`  | `/api/listing/<id>/package.html` | Download the ticked folders as an offline copy |
 | `POST` | `/api/listing/<id>/ticks` | Set the ticked folders (`{ticks: {path: bool}}` or `{only_copied: true}`) |
 | `POST` | `/api/listing/<id>/review` | Record a folder decision (append-only) |
 | `POST` | `/api/listing/<id>/rescan` | Re-apply the current patterns |
-| `DELETE`| `/api/listing/<id>` | Delete a listing for good, with its ticks, marks, checks and review log |
+| `DELETE`| `/api/listing/<id>` | Delete a listing for good, with its ticks and review log |
 | `GET`  | `/api/space` | What is kept on this computer: the database's size, the listings, uploads that were cut off, JSON exports |
 | `DELETE`| `/api/space` | Delete every listing and cut-off upload. `/api/space/uploads` is only the uploads |
 | `GET`  | `/api/pii-patterns` | List patterns |
@@ -199,8 +216,10 @@ Frontend (`frontend/src/`):
   (`guide`, `startTour`), so every version and every offline copy gets them. A
   tour step names the part of the page it rings; a step whose part is not on
   screen is left out. The tour opens both side panels and puts them back after;
-  on a phone the folders only stay open for steps marked `side`. The tour is offered once per browser, remembered under the
-  `trawl-tour-offered` localStorage key.
+  on a phone the folders only stay open for steps marked `side`. `welcome` in
+  `docs/app.js` is shown on the first visit and starts it on the made-up files
+  (`load({ made: {}, tour: true })`). Both are offered once per browser,
+  remembered under the `trawl-tour-offered` localStorage key.
 - "What counts as High, Medium and Low" in the Help menu is `labelIndex` in
   `web/explorer.js`. Each version gives it `source.index()`: the website from
   `docs/patterns.js`, the server from `/api/label-index`, and an offline copy
@@ -232,172 +251,27 @@ Frontend (`frontend/src/`):
   in `docs/worker.js` mirror the Python, so change both. A roll-up row must
   list exactly the files it counted. `contents.form_sql` is the size bands as
   SQL and is tested against `contents.band`.
-- Investigate's rules are source, not settings: add one with `_rule(...)` in
-  `backend/artefacts.py` and run `tools/build_static.py`, which puts them in
-  `docs/patterns.js` as `artefacts`. A rule matches a name, or a start and an
-  ending, in folders written as `under/a/b` (there and below) or `in/a/b`
-  (directly there). Every rule says what it shows, what it cannot show and what
-  to do next. `Spotter.see` is mirrored by `spot` in `docs/worker.js`, and
-  `listings.findings` by the worker's `findings`, so change both;
-  `tests/test_artefacts.py` runs the worker in Node and compares the two.
-- A listing's findings are worked out at import and stored
-  (`listing_findings`, `listing_forensics`), so a listing from before needs
-  importing again. A deleted record is shown to the `Spotter` but only listed as
-  a file when deleted records were asked for. Checks are kept by listing name in
-  `listing_checks`, and marked findings, relevant or not, in `listing_asides`;
-  the website keeps both in memory, and in the file Save review makes.
-- The Investigate page is `investigate` in `web/explorer.js` and its drawing is
-  `V.investigate` in `web/visuals.js`. The switch is only there when the source
-  has `findings`, so an offline copy has none. Each question has a colour,
-  `--q0` to `--q6` in `web/explorer.css`: a new question needs one, in light and
-  dark.
-- The website's demo is `docs/sample.js`: 5,000 made-up business files and
-  seven made-up break-ins (`STORIES`), written out as an MFTECmd CSV so it has
-  every time and deleted records. Each story has the words the chooser shows,
-  its `steps` (what "The story" button tells) and `tell()`, which writes the
-  files it left on top of `server()`, the ordinary machine. `file(id)` builds
-  one, the same every time; with no id it is the long one, which has every kind
-  of finding. "See a made-up break-in" lists them and opens the chosen one on
-  Investigate (`start: "investigate"` in `Explorer.open`). A new kind of rule
-  is worth a file or two there. Keep it made up.
-- The time line zooms (`scale`, `move` in `V.investigate`): the wheel when it
-  starts over the lanes, a drag, a double click, and `closer` / `wider` for the
-  buttons. The closest is one minute (`CLOSEST`). The page lists the findings
-  in view (`paintNear`) when three days or less are showing.
-- Evidence is what the website reads from a collection besides its file list, in
-  the "evidence" part of `docs/worker.js`: the change journal (`journalReader`),
-  Prefetch (`readPrefetch`, with `xpressHuffman` for the compressed ones) and
-  Recycle Bin `$I` files (`readBin`). The server does not read them, so there is
-  no Python to mirror yet; `tests/test_evidence.py` runs the worker in Node on
-  made-up files. `load` takes `files: [{ file, path }]`: one file that is not
-  evidence is a listing as before, anything more is a collection (`E`), and
-  `placeOf` says what each file is from its path. A new kind goes in `placeOf`,
-  `readEvidence`, `evidence()` and `EVIDENCE` in `web/explorer.js`; one that is
-  only recognised goes in `LATER`.
-- A journal record's folder is a record number. Both `$MFT` readers note which
-  folder each number is (`noteDir`, `L.dirs`), and `finish` renumbers them with
-  the folders. Names a rule is about are kept as `E.hits` and settled into
-  `L.spots` by `settle()` before the folders are numbered: onto the file's own
-  finding as `log`, or as a finding of its own with `source: "journal"` (or
-  `"bin"`). A rule with `min_size` or `check` never becomes a journal finding,
-  because the journal has no sizes.
-- The "?" beside a kind of record is `explain(id)` in `web/explorer.js`, and its
-  words are `web/learn.js` (`TRAWL_LEARN`: `name`, `what`, `why`, `cannot`,
-  `where`, `look` for each id), handed over as `source.learn`. One per kind of
-  record, never one per row, and nothing a person needs is only in the card.
-  `RULE_LEARN` says which card a file rule gets and `SRC_LEARN` which a source
-  gets; an event rule names its own (`learn`). "Check this yourself" under a
-  finding is `yourself()`, made from the same words.
 - `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar
   and bodyfiles. `docs/app.js` puts it into the worker as `TRAWL_OPEN`; an
   offline copy has none, so the worker checks `OPEN` first. `sourcesOf` lays out
-  every archive. `innerZips` opens zips one level deep, and only when the outer
-  zip is not a collection (`COLLECTED`); it refuses two collections together. A
-  source's `path` is unique and has the inner zip's name in front, and `inside`
-  is the path without it, which is what `placeOf` is given. `tarFiles` keeps the
-  files that may be wanted later in one Blob, so a source with `file: null` is
-  listed but `openSource` refuses it. `bodyRow` mirrors `_read_body` in
+  every archive, and the listing in it is the one that is read: a `$MFT` before a
+  bodyfile before the only CSV. Zips open one level deep. `bodyRow` mirrors `_read_body` in
   `backend/readers.py`, so change both. `tests/archives.py` writes made-up
   Deflate64, which Python cannot.
-- Other kinds of evidence are read by a reader in `docs/evidence/<kind>.js`
-  (`docs/evidence/README.md` has the contract). `docs/app.js` puts each
-  reader's text into the worker ahead of `JEB_WORKER`, as `TRAWL_READ`; with no
-  reader for a kind, its files are listed and not read. In the worker
-  `READER_OF` says which reader a kind uses, `take` stores a result in
-  `E.more`, `orderMore` turns account numbers into names and puts the events in
-  order, and `eventFindings` makes findings from them with `EV_RULES` (a rule
-  has `pick(e)`, which gives the key events are grouped by). A path a record
-  names is run through the file rules in `settle()`: onto the file's finding as
-  `said`, or as a finding of its own with `source: "record"`. The SECURITY hive
-  is never read. `tests/evidence_stub.js` has stand-in readers for testing what
-  the worker does with a result.
-- The readers are `registry`, `evtx`, `srum`, `links` (shortcuts, jump lists,
-  tasks, PowerShell history), `browser`, `weblog` and `text` (remote tool logs
-  and settings). The registry reader puts back what is in a hive's `.LOG` files
-  (`where.logs`, given by `whereOf`). Each has a writer of made-up files beside it, `<kind>.make.js`
-  (`window.TRAWL_MAKERS`), which the demo and the tests use, and
-  `docs/index.html` loads both. A new file a reader should get goes in `LATER`
-  (its kind, by path) and, if its time comes from the listing and not from
-  inside it, in `OWN_TIME`. A reader marks an event `local: true` when its
-  time is local time; `orderMore` moves it by the time zone the registry gave
-  (`E.more.zone`) and says so. Readers never show a password or key.
-- User Access Logging (`LogFiles\Sum\*.mdb`, Windows Server) is its own kind,
-  `ual`, read by the `srum` reader because it is the same database format. It
-  gives `server-access` events with the address in `host` and the first time
-  in `first` (kept as `began`); the rules are `ev-server-outside`, one finding
-  for each internet address, and `ev-server-access`, one finding for everything
-  inside (`many`: it says how many and names the newest to appear), with
-  machine accounts and loopback left out. The reader was checked against
-  databases Windows' engine built from the public write-ups, never a real one.
-  The demo writes them from each story's network sign-ins (`reached` in
-  `docs/sample.js`), with no random numbers, so the other records stay as
-  they were.
 - Sizes are written in thousands (`sizeText` in the worker, `size` in
   `web/visuals.js`, the readers), so one amount reads the same everywhere.
-- A file a Windows API wrote (a hive, an ESE database, an event log) can hold
-  the name of the machine or account it was made on. Check its bytes, as ASCII
-  and as UTF-16, before it goes in `tests/data/`.
-- A finding's card is `paintFinding` in `web/explorer.js`: `storyOf` gathers
-  what every record says about it into steps in time order, `storyList` draws
-  them, `tilesOf` the figures above, and `asksOf` the questions beside it,
-  each answered or open with the file to add.
-- The Evidence page is `evidencePage`: `EVIDENCE` has a row for each kind
-  (question, name, where it lives, what it adds). The Report page is
-  `reportPage`, there when `Explorer.open` is given `report` (`preview`, and
-  `items` to download). It shows the case report inside a shadow root with a
-  constructed style sheet, because the page's policy allows no inline styles
-  and no frames.
-- The Toolkit is `web/toolkit.{js,css}` (the website only: `SITE` in
-  `tools/build_static.py`). `Toolkit.page(ctx)` draws whatever `ctx.state` says
-  (`tool`, `path`, `at`, `q`, `filters`, `sort`, `desc`, `from`, `to`) and
-  sends every change out through `ctx.go`, so Back works. The tools are
-  `TOOLKIT` in `docs/worker.js`: `n()` counts, `table()` says how to list
-  (`rows`, `cols`, `facets`, `more`, `way`) and `tableView` does the searching
-  for all of them. `toolkit()` also gives each tool its records by day on one
-  shared line (`board`), and each answer has `when`, its spread over time. A
-  question to the worker has a message number called `id`, so a tool's own id
-  is sent as `tool`. One file is opened by its reader's `look(bytes, where)`;
-  files that hold passwords or keys (`SECRET`) never are.
-  `tests/test_toolkit.py` runs it all on a made-up break-in.
-- Which record a finding came from is `chipOf` in the worker and `seenBy` in
-  `web/explorer.js`; the Investigate filters are drawn from it (`paintPicker`).
-- `calm` on a finding is why it looks ordinary: `CALM` in
-  `backend/artefacts.py` for files, `calm(g)` on an event rule. It is folded
-  away with its reason and never dropped. Add one only for something a real
-  machine showed, and name what puts the file there. `NESTED` says a folder is
-  inside a copy of another drive: rules with a `where` pass it by, and
-  `drive-copy` reports the copy once. `pack` makes many files unpacked together
-  one finding.
-- The text reader (`docs/evidence/text.js`) keeps its own list of files,
-  `ROUTES`, and tells the worker with `knows(folder\name)`: a new remote tool's
-  log needs an entry there and nothing in `LATER`. A log with no year or a
-  settings file with no time needs its name in `ownTime`.
-- Web server logs are the kind `weblog` (`docs/evidence/weblog.js`). Events
-  have `page` (a web address, so it is never run through the file rules),
-  `level` and `sign`; the rules are `ev-web-*`. Ordinary scanning is one calm
-  finding.
 - Refresh and Back: every place is a browser history entry (`{key, pos}`), and
   `Explorer.open` takes `resume` (a snapshot) and `changed` (told when there is
   a new one). `docs/remember.js` keeps the snapshot in this tab's
   sessionStorage and the file handles in IndexedDB, cleared by the next visit
-  after a day: never a file, a file's contents, a finding or a name from the
-  listing (`plainly` turns an open file's path into a number and drops filters
-  that are names). New state worth keeping goes in
+  after a day: never a file, a file's contents, or a name from the
+  listing (`plainly` drops filters that are names). New state worth keeping goes in
   `snapshot()` and `putBack()` in `web/explorer.js`. `tests/test_remember.py`.
-- The dates and the "Relevant" and "Not relevant" marks in Investigate are
-  `arrange`, `placeOf` and `setMark` in `web/explorer.js`. `data.findings` is always everything;
-  `data.items` is what the chosen dates leave, so anything that says what was
-  *not* found has to count from `data.findings`. A marked finding is known by
-  its `key`, a number made from its rule, folder, name and date (`findingKey` in
-  the worker, `_finding_key` in `backend/listings.py`: keep them the same). The
-  report and the findings CSV get the dates as `scope`, from
-  `explorer.scope()`. `tests/test_choices.py`.
 - Save review and Load review (website only) are `review` and `restore` in the
-  worker, `saveReview` and `putReview` in `docs/app.js`. The file has folders and
-  findings as numbers, never names, so a new choice worth saving goes in as a
-  number too. It can come from anywhere: `restore` takes only what has the right
-  shape, and a change to that shape needs a new `v`. The `key` of a finding
-  must not change between versions, or saved reviews stop fitting.
+  worker, `saveReview` and `putReview` in `docs/app.js`. The file has folders as
+  numbers, never names, so a new choice worth saving goes in as a number too. It
+  can come from anywhere: `restore` takes only what has the right shape, and a
+  change to that shape needs a new `v`, in Trawl DFIR Kit as well.
 - "Opened before" on the start page is `Remember.recent` (IndexedDB, ten
   entries, a week) and `drawList` in `docs/app.js`. It outlives the tab, so
   `Remember.trim` keeps one step and drops everything typed. A new field in the
@@ -408,49 +282,6 @@ Frontend (`frontend/src/`):
   kept has to go there too: a table by listing name in `DECISIONS`, a
   localStorage key in `SETTINGS`. The database only gets smaller with `VACUUM`,
   and on Windows only when it is not mapped into memory (`_shrink`).
-- "Still set to run on this machine" on the Evidence page is the collector's
-  `Live/persistence.csv` (`stillSet` in the worker, `stillRunning` in the
-  explorer). It ranks and explains, and prints the command that would turn
-  something off, but only one the collector itself would write
-  (`collector/persist.json`, copied to `docs/targets.js`): a zip can come from
-  anywhere. Nothing here ever runs one.
-- "Looks ordinary" (`calm`) has to be earned by a whole path, a program's own
-  name and what it was told to do, never by one folder's or file's name: an
-  intruder can call anything `teams.exe` or `node_modules`. When in doubt leave
-  the finding standing. `tests/test_ordinary.py` has the cases that must not be
-  called ordinary; add to it with every new reason.
-- "Everything the collector picks up" on the Evidence page is
-  `collector/targets.json`, copied to `docs/targets.js` by the build. A new
-  place to collect from goes in that file.
-- `collector/` is a PowerShell script and a Go program (no outside modules)
-  that copy the records Trawl reads into one zip. The places are in
-  `collector/targets.json` and the signs of something set to stay are in
-  `collector/persist.json`; both tools and the website work from them. The
-  check of what is still set to run only ever reads, and its tests use made-up
-  cases (`testdata/`): never make a real service, task or Run key to test it.
-  Its README says what was and was not tested as an administrator.
-- The case report is `report` in `docs/worker.js`: one HTML page, every name
-  escaped, with a policy that lets nothing run. The worker goes into the
-  offline page, so it must not hold `</style` as text.
-- The page shows evidence only where the source has `evidence` and `events`
-  (the website). `findings` adds `source`, `log`, `ran` and `binned` to a
-  finding, and `investigate` in `web/explorer.js` turns each Prefetch run into a
-  mark (`it.run`), so a mark is not always a finding: count findings from
-  `data.findings`.
-- The demo's collection is `collection(id)` in `docs/sample.js`: the listing
-  with a line for every folder, and a journal, Prefetch files and `$I` files
-  written in the real formats. Every second deleted tool is left out of the
-  listing, so only the journal has it. With the makers loaded it also writes
-  each story's hives, event logs, SRUM, server access logs, shortcuts, tasks,
-  PowerShell and browser history and tool logs, so the same story is told by every record;
-  without them it leaves those out. Keep what it writes harmless: no shortcut
-  or task that would run a shell with arguments, because antivirus removes
-  them from a tester's disk.
-- Events are put in one order whatever order their files were read in
-  (`orderMore`), so a zip and loose files give the same answer; a test compares
-  them. An event rule can also have `lead(e)` (which event the finding is named
-  after: the sign-in, not the sign-out), `total` (the headline is the sum sent)
-  and `names` (say how many accounts when there are several).
 - Confidence is worked out at import by `Classifier.classify` from five answers
   (`backend/confidence.py` has the table) and stored as `listing_files.confidence`
   (points plus one, 0 for no match or not worked out) and `.why` (the answers,
@@ -462,7 +293,7 @@ Frontend (`frontend/src/`):
   `docs/worker.js` `setBar` swaps the arrays the queries read (`L.real` keeps
   what was found) and counts again. `tests/test_confidence.py` runs the worker
   in Node and compares both sides at several bar positions; change both.
-  Investigate does not follow the bar. The file browser asks `source.bar(n)`.
+  The file browser asks `source.bar(n)`.
 - When a rule matches a name on more than one keyword, the most specific is
   reported (`pii.keyword_weight`: "bank statement", not "bank"), and of two alike
   the first. `scanWords` in `docs/worker.js` does the same.
@@ -523,7 +354,7 @@ tens of GB. Key facts for planning:
 ## Testing status
 
 - Backend: unit tests in `tests/` (PII scoring, CRUD validation, startup skip,
-  listing formats, sorting, reviews, access key, Investigate, confidence). Run with `python3 -m unittest discover tests`.
+  listing formats, sorting, reviews, access key, confidence, what can be opened). Run with `python3 -m unittest discover tests`.
 - Frontend: `npx tsc -b` and `npm run lint`. No unit-test framework is set up;
   propose one before adding tests.
 
@@ -536,5 +367,3 @@ tens of GB. Key facts for planning:
 - Bulk import from .zip or drag-and-drop multi-file.
 - Local auth (password gate + session cookie) for shared LAN use.
 - "Explain this score" — per-import breakdown of score contributions.
-- Evidence still to read: `.7z` collections, what UAC writes besides its
-  bodyfile, and the server version reading evidence at all.

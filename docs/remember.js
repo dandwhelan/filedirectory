@@ -7,6 +7,8 @@
 //    under this tab's id, for a day at most. Never the files or anything in them.
 //  - IndexedDB: the list of what was opened last, for any tab: the same pointers,
 //    the name and the place, without what was typed into a search. Ten, for a week.
+// Trawl DFIR Kit is served from the same address, so the names here are this site's own: neither sees what the
+// other keeps. The colours and countries are shared on purpose.
 // Storage can be off or full. Every call here then answers "nothing" or "no".
 window.Remember = (() => {
   const TAB = "trawl-tab", PLACE = "trawl-place", DB = "trawl", STORE = "handles", LIST = "recent", DAY = 864e5, WEEK = 7 * DAY, MOST = 10, MOST_FILES = 200000;
@@ -103,14 +105,12 @@ window.Remember = (() => {
   // A place as the list keeps it: the last step only, and nothing that was typed, which may be somebody's name.
   function trim(place) {
     if (!place || !Array.isArray(place.stack)) return null;
-    const { key, inv, relevant, aside, ...rest } = place, here = place.stack[place.pos] || place.stack[0] || {};
+    // The last four are from before Trawl DFIR Kit was a tool of its own.
+    const { key, inv, relevant, aside, checked, ...rest } = place, here = place.stack[place.pos] || place.stack[0] || {};
     const step = !here.place || here.place === "find" ? { place: "folder", folder: here.folder || 0 } : { ...here };
     delete step.q;
-    if (step.tk) { step.tk = { ...step.tk }; delete step.tk.q; }
-    // What was marked in Investigate stays marked, without the note somebody typed.
-    const put = {};
-    for (const [as, marks] of [["relevant", relevant], ["aside", aside]]) if (marks) put[as] = Object.fromEntries(Object.entries(marks).map(([finding, [when]]) => [finding, [when, ""]]));
-    return { ...rest, ...put, base: 0, pos: 0, stack: [step], ...(inv ? { inv: { ...inv, q: "" } } : {}) };
+    delete step.tk;
+    return { ...rest, base: 0, pos: 0, stack: [step] };
   }
 
   function forget() {

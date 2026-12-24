@@ -1,17 +1,17 @@
 "use strict";
-// The colours of the page: light, or one of a few dark shades. Loaded in the head,
-// before anything is drawn, so a dark page never flashes white. The shades are at
+// The colours of the page: Pine to begin with, or another dark shade, or light. Loaded in
+// the head, before anything is drawn, so a dark page never flashes white. The shades are at
 // the top of explorer.css; this file only names one on the page and keeps the choice.
 window.Look = (() => {
-  const KEY = "trawl-look", SHADE = "trawl-shade", DARK = "slate", root = document.documentElement;
-  const LOOKS = [["", "Same as this device"], ["light", "Light"], ["slate", "Slate"], ["graphite", "Graphite"], ["pine", "Pine"], ["plum", "Plum"]];
+  const KEY = "trawl-look", SHADE = "trawl-shade", DARK = "pine", root = document.documentElement;
+  const LOOKS = [["pine", "Pine"], ["slate", "Slate"], ["graphite", "Graphite"], ["plum", "Plum"], ["light", "Light"], ["device", "Same as this device"]];
   const night = matchMedia("(prefers-color-scheme: dark)");
   const read = (key) => { try { const kept = localStorage.getItem(key); return LOOKS.some(([id]) => id === kept) ? kept : ""; } catch { return ""; } };
   const keep = (key, id) => { try { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } catch { /* kept for this visit only */ } };
-  // What was picked, and the dark shade last worn: the one to go back to.
+  // What was picked, or nothing yet, and the dark shade last worn: the one to go back to.
   let picked = read(KEY), shade = read(SHADE) || DARK;
 
-  const now = () => picked || (night.matches ? shade : "light");
+  const now = () => picked === "device" ? (night.matches ? shade : "light") : picked || DARK;
   function wear() {
     const look = now(), dark = look !== "light";
     root.dataset.look = look;
@@ -22,7 +22,7 @@ window.Look = (() => {
   function pick(id) {
     picked = id;
     keep(KEY, id);
-    if (id && id !== "light") keep(SHADE, shade = id);
+    if (id && id !== "light" && id !== "device") keep(SHADE, shade = id);
     wear();
   }
   const flip = () => pick(now() === "light" ? shade : "light");
@@ -31,7 +31,7 @@ window.Look = (() => {
   function swatch(id) {
     const box = document.createElement("span");
     box.className = "look-swatch";
-    for (const look of id ? [id] : ["light", DARK]) {
+    for (const look of id === "device" ? ["light", DARK] : [id]) {
       const part = document.createElement("i");
       part.dataset.look = look;
       part.append(document.createElement("b"));
@@ -73,7 +73,7 @@ window.Look = (() => {
       turn.innerHTML = (light ? MOON : SUN) + "<span>" + (light ? "Dark" : "Light") + "</span>";
       turn.title = light ? "Switch to dark" : "Switch to light";
       turn.setAttribute("aria-label", turn.title);
-      rows.forEach((row, i) => row.setAttribute("aria-pressed", String(LOOKS[i][0] === picked)));
+      rows.forEach((row, i) => row.setAttribute("aria-pressed", String(LOOKS[i][0] === (picked || DARK))));
     };
     mark();
     addEventListener("trawl-look", mark);
