@@ -17,6 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from backend import config, handlers, listings, names, pii
+from backend import space as space_mod
 from backend.db import get_db
 from backend.readers import ListingError, detect, read_listing
 from tests.test_pii import _PiiTestBase
@@ -496,6 +497,11 @@ class StoreTests(_PiiTestBase):
         self.assertFalse(has())
 
 
+def _impatient(conn):
+    conn.execute("PRAGMA busy_timeout=50")
+    return conn
+
+
 class HttpTests(_PiiTestBase):
     def setUp(self):
         super().setUp()
@@ -510,7 +516,13 @@ class HttpTests(_PiiTestBase):
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
+    def open_db(self):
+        self.conn = get_db()
+        return self.conn
+
     def tearDown(self):
+        if hasattr(self, "conn"):
+            self.conn.close()  # Windows cannot delete the database while it is open
         self.server.shutdown()
         self.server.server_close()
         super().tearDown()
@@ -549,6 +561,54 @@ class HttpTests(_PiiTestBase):
             self.assertEqual(self.request("GET", f"/api/listing/{lid}/{action}", Cookie=cookie)[0].status, 200, action)
         self.assertEqual(self.request("GET", "/api/listing/999/summary", Cookie=cookie)[0].status, 404)
         self.assertEqual(self.request("GET", f"/api/listing/{lid}/files?limit=x", Cookie=cookie)[0].status, 400)
+
+    def test_clearing_up(self):
+        cookie = self.request("GET", "/review.html?token=k3y")[0].getheader("Set-Cookie").split(";")[0]
+        ask = lambda method, path, body=None: (lambda r, d: (r.status, json.loads(d)))(*self.request(method, path, body, Cookie=cookie))
+        many = "ParentPath,FileName,FileSize\n" + "".join(f".\\Dept\\Folder {i % 90},made up file number {i}.docx,{i}\n" for i in range(20000))
+        big = ask("POST", "/api/listings?name=Big&file=b.csv", many.encode())[1]["id"]
+        small = ask("POST", "/api/listings?name=Small&file=s.csv", MFT.encode())[1]["id"]
+        for one in (big, small):
+            self.assertEqual(ask("POST", f"/api/listing/{one}/ticks", b'{"ticks": {"": false}}')[0], 200)
+            self.assertEqual(ask("POST", f"/api/listing/{one}/check", b'{"rule": "tool-attack", "on": true}')[0], 200)
+        for name in ("upload-abcd_123", "upload-notes.json", "upload-abcdefgh.csv", "upload-inuse_00"):
+            (config.DATA_DIR / name).write_bytes(b"x" * 1000)
+        space_mod.uploading.add("upload-inuse_00")
+        self.addCleanup(space_mod.uploading.discard, "upload-inuse_00")
+        status, was = ask("GET", "/api/space")
+        self.assertEqual((status, sorted(x["name"] for x in was["listings"]), was["uploads"]), (200, ["Big", "Small"], {"count": 1, "bytes": 1000}))
+        self.assertEqual(self.request("GET", "/api/space")[0].status, 401)
+        self.assertEqual(self.request("DELETE", "/api/space", Cookie=cookie, Sec_Fetch_Site="cross-site")[0].status, 403)
+
+        status, now = ask("DELETE", f"/api/listing/{big}")
+        self.assertEqual((status, now["shrunk"], [x["name"] for x in now["listings"]]), (200, True, ["Small"]))
+        self.assertLess(now["database"], was["database"] / 2)  # given back to the disk, not only marked as free
+        self.assertEqual(ask("DELETE", f"/api/listing/{big}")[0], 404)
+        self.assertEqual(ask("DELETE", "/api/listing/x")[0], 400)
+        self.assertEqual(ask("DELETE", f"/api/listing/{small}/files")[0], 404)
+        conn = self.open_db()
+        count = lambda table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        self.assertEqual((count("listing_ticks"), count("listing_checks"), count("listing_files")), (1, 1, 2))  # Small keeps its own
+
+        conn.execute("BEGIN IMMEDIATE")  # as an import does while it saves
+        with mock.patch.object(handlers, "get_db", lambda: _impatient(get_db())):
+            self.assertEqual(ask("DELETE", "/api/space")[0], 409)
+        conn.rollback()
+        self.assertEqual(count("listings"), 1)
+
+        terms = count("pii_patterns")
+        status, now = ask("DELETE", "/api/space")
+        self.assertEqual((status, now["listings"], now["uploads"]["count"]), (200, [], 0))
+        for table in (*space_mod.DECISIONS, "listings", "listing_files", "listing_folders", "listing_cells", "listing_findings", "listing_forensics"):
+            self.assertEqual(count(table), 0, table)
+        self.assertEqual(count("pii_patterns"), terms)
+        self.assertEqual(sorted(p.name for p in config.DATA_DIR.iterdir()), ["upload-abcdefgh.csv", "upload-inuse_00", "upload-notes.json"])
+
+    def test_every_table_kept_by_name_is_cleared(self):
+        conn = self.open_db()
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        by_name = {t for t in tables if any(c[1] == "listing_name" for c in conn.execute(f"PRAGMA table_info({t})"))}
+        self.assertEqual(by_name, set(space_mod.DECISIONS))
 
     def test_label_index(self):
         self.assertEqual(self.request("GET", "/api/label-index")[0].status, 401)

@@ -107,7 +107,7 @@ window.Explorer = (() => {
     return [false, true].some((apart) => { const x = words(a, apart), y = words(b, apart); return x.length > 0 && x[0] === y[0] && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w))); });
   }
 
-  function open(root, source, { left = [], right = [], say = () => {}, start = "", report = null, review = null, resume = null, changed = null } = {}) {
+  function open(root, source, { left = [], right = [], say = () => {}, start = "", report = null, review = null, clear = null, resume = null, changed = null } = {}) {
     // ``review`` saves what was done by hand to a file, and puts it back from one: { save, load }, where there is one.
     // ``resume`` is a snapshot from before a refresh, and ``changed`` is told when there is a new one to keep.
     const past = resume && resume.v === 1 && Array.isArray(resume.stack) && resume.stack.length ? resume : null;
@@ -226,7 +226,8 @@ window.Explorer = (() => {
     const help = menu("Help", "help", [
       ["Take the tour", () => startTour(), "A click-through of each part of this page"],
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
-      source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null]);
+      source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null,
+      clear ? ["Clear what Trawl keeps", clear, "See what is kept on this computer, and delete it"] : null]);
     const app = el("div", { className: "explorer" },
       el("header", { className: "titlebar" }, ...left, modes, el("span", { className: "gap" }), help, Look.picker(), ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),

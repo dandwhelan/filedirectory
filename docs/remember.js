@@ -10,6 +10,7 @@
 // Storage can be off or full. Every call here then answers "nothing" or "no".
 window.Remember = (() => {
   const TAB = "trawl-tab", PLACE = "trawl-place", DB = "trawl", STORE = "handles", LIST = "recent", DAY = 864e5, WEEK = 7 * DAY, MOST = 10, MOST_FILES = 200000;
+  const SETTINGS = ["jeb-countries", "trawl-tour-offered", "trawl-look", "trawl-shade"];
 
   let id = "";
   function tab() {
@@ -117,6 +118,22 @@ window.Remember = (() => {
     return handles.drop();
   }
 
+  // Everything kept in this browser, by any tab. ``settings`` takes the countries, the colours and whether the tour
+  // was offered as well. Answers whether it is gone.
+  function wipe(settings) {
+    try { for (const key of [TAB, PLACE]) sessionStorage.removeItem(key); } catch { /* storage is off */ }
+    id = "";
+    try { if (settings) for (const key of SETTINGS) localStorage.removeItem(key); } catch { /* storage is off */ }
+    return new Promise((resolve) => {
+      const stuck = setTimeout(() => resolve(false), 3000), give = (gone) => { clearTimeout(stuck); resolve(gone); };
+      try {
+        const going = indexedDB.deleteDatabase(DB); // waits for a tab that is using it
+        going.onsuccess = () => give(true);
+        going.onerror = () => give(false);
+      } catch { give(true); }
+    });
+  }
+
   const byPath = (files) => files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 
   // The files behind a set of handles, as { file, path }, the same shape as a drop gives.
@@ -158,5 +175,5 @@ window.Remember = (() => {
     return true;
   }
 
-  return { read, write, forget, handles, recent, trim, filesFrom, print, byPath, allowed };
+  return { read, write, forget, wipe, handles, recent, trim, filesFrom, print, byPath, allowed };
 })();

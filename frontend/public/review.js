@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 const { el, icon, num, size } = Visuals;
 let maxUpload = 0, listings = [], listing = null, explorer = null, status = "", ticks = {}, confidence = 0;
 
+let picker = null; // the list of listings in the header
 let sayTimer = 0, held = false;
 // What an import has to say is held, because the file browser clears this line at its first step.
 function say(text, hold) {
@@ -104,6 +105,7 @@ async function openListing(id) {
   show.value = status;
   const which = el("select", { onchange: guard(() => openListing(which.value)) }, ...listings.map((l) => el("option", { value: l.id }, l.name)));
   which.value = listing.id;
+  picker = which;
   const save = (kind, o = {}) => { location.href = url("export.csv", { kind, ...o }); };
   $("start").hidden = true;
   $("browser").hidden = false;
@@ -111,6 +113,7 @@ async function openListing(id) {
   explorer = Explorer.open($("browser"), sourceFor(all.status_names, copied), {
     say,
     left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "Trawl"), el("label", {}, "Listing", which), has.size > 1 || copied ? el("label", {}, "Show", show) : ""],
+    clear: showSpace,
     right: [
       el("button", { type: "button", onclick: showImport }, icon("add"), "Import"),
       Explorer.menu("Download", "download", [
@@ -132,6 +135,68 @@ async function rescan() {
   try { await call(`/api/listing/${listing.id}/rescan`, { method: "POST" }); await explorer.refresh(); say("Search terms applied."); }
   finally { $("browser").classList.remove("busy"); }
 }
+
+// ----------------------------------------------------------------- clearing up
+
+// What is kept on this computer. Each thing is deleted on its own or all at once, and each asks once more first.
+async function showSpace() {
+  let asked = "", busy = false, said = "";
+  const box = el("dialog", { className: "story space" });
+  box.addEventListener("close", () => box.remove());
+  box.addEventListener("cancel", (e) => { if (busy) e.preventDefault(); });
+  const remove = async (path, words) => {
+    busy = true;
+    said = "Deleting.";
+    draw();
+    try {
+      const before = now.database + now.uploads.bytes;
+      now = await call(path, { method: "DELETE" });
+      const freed = before - now.database - now.uploads.bytes;
+      said = words + (freed > 0 ? ` ${size(freed)} freed.` : "") + (now.shrunk ? "" : " The database was in use, so its space will be used again and not given back yet.");
+      await dropped(now.listings);
+    } catch (e) { said = e.message; }
+    busy = false;
+    asked = "";
+    draw();
+  };
+  const row = (id, name, about, path, words) => el("li", {}, el("span", {}, el("b", {}, name), el("small", {}, asked === id ? "This cannot be undone." : about)),
+    el("div", { className: "review-buttons" }, ...(asked === id
+      ? [el("button", { type: "button", className: "danger", disabled: busy, onclick: () => remove(path, words) }, "Delete for good"), el("button", { type: "button", disabled: busy, onclick: () => ask("") }, "Keep")]
+      : [el("button", { type: "button", disabled: busy, ariaLabel: "Delete " + name, onclick: () => ask(id) }, "Delete")])));
+  const ask = (id) => { asked = id; said = ""; draw(); (box.querySelector(".danger + button") || box.querySelector("button"))?.focus(); };
+  const files = (n) => num(n) + (n === 1 ? " file" : " files");
+  function draw() {
+    const l = now.listings, u = now.uploads, x = now.exports;
+    box.replaceChildren(el("h2", {}, "What Trawl keeps on this computer"),
+      el("p", {}, "A zip is read as it is and not unpacked to disk. What stays is one database: names, sizes and dates, and what you decided. It takes ", el("b", {}, size(now.database)), "."),
+      el("p", { className: "small path" }, now.where),
+      el("ol", {}, ...l.map((one) => row("l" + one.id, one.name, `${files(one.files)}, imported ${one.imported_at.slice(0, 10)}`, "/api/listing/" + one.id, `${one.name} is deleted.`)),
+        u.count ? row("uploads", "Uploads that were cut off", `${files(u.count)}, ${size(u.bytes)}`, "/api/space/uploads", "The cut-off uploads are deleted.") : "",
+        l.length + (u.count ? 1 : 0) > 1 ? row("all", "Everything above", "Every listing, with its ticks, marks, notes and decisions", "/api/space", "Every listing is deleted.") : "",
+        l.length || u.count ? "" : el("li", {}, el("span", {}, "No listings are kept."))),
+      el("p", {}, "Deleting a listing also deletes its review log. If you need a record, first choose Download, then Review log. Your search terms are kept."),
+      el("p", {}, ...(x.count ? [`JSON exports take ${size(x.bytes)} more, and are deleted on `, el("a", { href: "/" }, "their own page"), ". "] : []), "The file you imported, a collector's zip and anything you downloaded are ordinary files. Trawl does not touch them."),
+      el("p", { role: "status" }, said),
+      el("div", { className: "review-buttons" }, el("button", { type: "button", disabled: busy, onclick: () => box.close() }, "Close")));
+  }
+  let now = await call("/api/space");
+  draw();
+  document.body.append(box);
+  box.showModal();
+}
+// Take deleted listings off the page. The open one stays open unless it was deleted.
+async function dropped(left) {
+  listings = left;
+  for (const o of [...(picker?.options || [])]) if (!left.some((l) => String(l.id) === o.value)) o.remove();
+  if (listing && left.some((l) => l.id === listing.id)) return;
+  if (left.length) return load(left[0].id);
+  opening++;
+  explorer?.close();
+  explorer = listing = null;
+  $("browser").replaceChildren();
+  showImport();
+}
+$("space").onclick = guard(showSpace);
 
 // ------------------------------------------------------------------- importing
 

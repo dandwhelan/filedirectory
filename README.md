@@ -363,7 +363,15 @@ file again there and your place comes back. Made-up data comes back by itself.
 **Opened before.** The start page lists the last ten listings and collections you
 opened, in any tab, for seven days. Press one to go back to where you left it.
 What you ticked and marked comes back too. What you typed, into a search or as a
-note, is not kept on the list: Save review keeps your notes. **Forget all** clears it, which is worth doing on a shared machine.
+note, is not kept on the list: Save review keeps your notes.
+
+**Clear what Trawl keeps**, in the Help menu and on the start page, shows what is
+on this computer and deletes it. In the browser-only version that is the list
+above, the place in each and, if you tick it, your settings. A zip is unpacked
+inside the browser and leaves nothing behind. The server keeps its listings in a
+database until you delete them there, one at a time or all at once: the ticks,
+marks and review log go too, and the space is given back to the disk. Neither
+deletes the files you opened, a collector's zip or what you downloaded.
 
 **Toolkit** opens each kind of record as a tool of its own: Prefetch, Amcache,
 the change journal, sign-ins, browser history, data sent, USB drives, web logs,

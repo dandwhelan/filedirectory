@@ -59,5 +59,16 @@ const folder = (name, ...inside) => ({ kind: "directory", name, async *entries()
     tool: Remember.trim({ v: 1, base: 0, pos: 1, stack: [{ place: "find", q: "Jane" }, { place: "toolkit", folder: 0, q: "Jane", tk: { tool: "prefetch", mark: 12, q: "Jane" } }] }),
     none: Remember.trim(null),
   };
+  // Clearing everything: this tab's place, the database, and the settings only when asked.
+  out.wiped = {};
+  for (const settings of [false, true]) {
+    const session = new Map([["trawl-tab", "t"], ["trawl-place", "{}"], ["other", "1"]]), local = new Map([["jeb-countries", "[]"], ["trawl-look", "plum"], ["trawl-shade", "plum"], ["trawl-tour-offered", "1"], ["other", "1"]]), gone = [];
+    const box = (kept) => ({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) });
+    const context = { window: {}, setTimeout, clearTimeout, sessionStorage: box(session), localStorage: box(local),
+      indexedDB: { deleteDatabase: (name) => { gone.push(name); const going = {}; setTimeout(() => going.onsuccess(), 0); return going; } } };
+    vm.runInNewContext(source, context);
+    out.wiped[settings] = { gone: await context.window.Remember.wipe(settings), databases: gone, session: [...session.keys()], local: [...local.keys()] };
+  }
+  out.wipedOff = await open("off").Remember.wipe(true);
   console.log(JSON.stringify(out));
 })();

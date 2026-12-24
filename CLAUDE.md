@@ -62,6 +62,7 @@ Backend (split from the old `app.py` monolith):
   listing and keeps the ones a rule is about.
 - `backend/names.py` — detectors for people, number plates, emails and national
   ID numbers. Each detector names its country, or `""` to always run.
+- `backend/space.py` — what is kept on this computer, and deleting it.
 - `import_listing.py` — command-line import for large listings.
 - `web/explorer.{js,css}`, `web/visuals.js` — the file browser and its charts,
   shared by the listings page and the browser-only version. They get data from a
@@ -154,6 +155,9 @@ Frontend (`frontend/src/`):
 | `POST` | `/api/listing/<id>/ticks` | Set the ticked folders (`{ticks: {path: bool}}` or `{only_copied: true}`) |
 | `POST` | `/api/listing/<id>/review` | Record a folder decision (append-only) |
 | `POST` | `/api/listing/<id>/rescan` | Re-apply the current patterns |
+| `DELETE`| `/api/listing/<id>` | Delete a listing for good, with its ticks, marks, checks and review log |
+| `GET`  | `/api/space` | What is kept on this computer: the database's size, the listings, uploads that were cut off, JSON exports |
+| `DELETE`| `/api/space` | Delete every listing and cut-off upload. `/api/space/uploads` is only the uploads |
 | `GET`  | `/api/pii-patterns` | List patterns |
 | `POST` | `/api/pii-patterns` | Create |
 | `PUT`  | `/api/pii-patterns/<id>` | Update (full doc or just `{enabled}`) |
@@ -398,6 +402,12 @@ Frontend (`frontend/src/`):
   entries, a week) and `drawList` in `docs/app.js`. It outlives the tab, so
   `Remember.trim` keeps one step and drops everything typed. A new field in the
   snapshot that holds typed text has to be dropped there too.
+- "Clear what Trawl keeps" is in the Help menu (`clear` in `Explorer.open`) and on
+  both start pages: `askToClear` in `docs/app.js` with `Remember.wipe`, and
+  `showSpace` in `web/review.js` with `backend/space.py`. Anything new that is
+  kept has to go there too: a table by listing name in `DECISIONS`, a
+  localStorage key in `SETTINGS`. The database only gets smaller with `VACUUM`,
+  and on Windows only when it is not mapped into memory (`_shrink`).
 - "Still set to run on this machine" on the Evidence page is the collector's
   `Live/persistence.csv` (`stillSet` in the worker, `stillRunning` in the
   explorer). It ranks and explains, and prints the command that would turn

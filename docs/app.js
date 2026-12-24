@@ -252,6 +252,42 @@
     toHome();
   }
 
+  // Everything this page keeps, in one go. ``settings`` is the countries, colours and tour too.
+  async function clearOut(settings) {
+    if (next) dropNext();
+    if (live) live.listed = false;
+    recents = [];
+    forgetIt();
+    const gone = await Remember.wipe(settings);
+    if (settings) {
+      countries = RULES.defaultRegions;
+      for (const box of $("countries").querySelectorAll("input")) box.checked = countries.includes(box.value);
+      showCountries();
+      Look.pick("");
+    }
+    held = false;
+    startPage();
+    scrollTo(0, 0);
+    say(gone ? "Cleared. Trawl keeps nothing of what you opened in this browser." : "The browser did not let go of the list. Close the other tabs that have Trawl open, then try again.", true);
+  }
+  function askToClear() {
+    const too = el("input", { type: "checkbox" }), box = el("dialog", { className: "story space" });
+    const listed = recents.length, open = live && live.label;
+    box.append(el("h2", {}, "Clear what Trawl keeps"),
+      el("p", {}, "A zip is unpacked inside the browser, not into a folder. The space it takes is given back when you open something else or close the tab."),
+      el("ol", {},
+        open ? el("li", {}, el("span", {}, el("b", {}, open), el("small", {}, "Open now. It will be closed, with its ticks, marks and notes. Save review keeps those."))) : "",
+        el("li", {}, el("span", {}, el("b", {}, "Opened before"), el("small", {}, listed ? `${num(listed)} on the list, with where you were in each` : "Nothing on the list"))),
+        el("li", {}, el("label", { className: "check" }, too, el("span", {}, el("b", {}, "My settings too"), el("small", {}, "Countries, colours and whether the tour was offered"))))),
+      el("p", {}, "The files you opened, a collector's zip and anything you downloaded are ordinary files, and often the largest. Trawl cannot delete those, so do that yourself."),
+      el("div", { className: "review-buttons" },
+        el("button", { type: "button", className: "main-button", onclick: () => { box.close(); clearOut(too.checked); } }, "Clear it all"),
+        el("button", { type: "button", onclick: () => box.close() }, "Cancel")));
+    box.addEventListener("close", () => box.remove());
+    document.body.append(box);
+    box.showModal();
+  }
+
   const DENIED = "The browser did not allow it. Press Carry on to try again.";
   // The card for a listing from before a refresh, in whichever state it is.
   function offer(words) {
@@ -504,6 +540,7 @@
       changed: (snapshot) => { if (live !== job) return; job.place = snapshot; keep(); },
       // What was done by hand, saved to a file and put back from one.
       review: { save: () => saveReview(name), load: () => $("review").click() },
+      clear: askToClear,
       // The Report page: the case report as it will be downloaded, and the rest there is to take away.
       report: { preview: () => caseReport(name), items: [
         ["Report", "one HTML file", "What was read, the machine, every finding with what it shows, and how to check each one by hand. Prints to PDF.", () => report(name)],
@@ -652,6 +689,7 @@
     load({ real: [...before, ...files], handles: both, made: live.made, more: true });
   }
   $("file").onchange = () => { const files = chosen($("file")); $("file").value = ""; chosenFiles(files, null); };
+  $("clear").onclick = askToClear;
   $("review").onchange = () => { const file = $("review").files[0]; $("review").value = ""; putReview(file); };
   $("more").onchange = () => { const files = chosen($("more")); $("more").value = ""; addFiles(files, null); };
 
