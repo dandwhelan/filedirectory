@@ -1,7 +1,6 @@
 import { BrowserRouter, Routes, Route, Link, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import {
-  ShieldCheck,
   Settings as SettingsIcon,
   GitCompare,
   Keyboard,
@@ -36,9 +35,7 @@ function Shell() {
             to="/"
             className="flex items-center gap-2.5 text-foreground transition-colors hover:text-primary"
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary">
-              <ShieldCheck size={18} className="text-primary-foreground" />
-            </div>
+            <img src="/favicon.svg" alt="" className="h-8 w-8" />
             <span className="text-base font-semibold tracking-tight">
               Trawl
             </span>

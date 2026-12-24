@@ -50,6 +50,7 @@ window.Visuals = (() => {
     help: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM9.7 9.7a2.4 2.4 0 1 1 3.5 2.1c-.8.5-1.2 1-1.2 1.9M12 16.6h.01",
     more: "M5 12h.01M12 12h.01M19 12h.01",
     add: "M12 5v14M5 12h14",
+    home: "M3.5 11.5L12 4l8.5 7.5M6 9.5V20h12V9.5M10 20v-5.5h4V20",
     list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
     tiles: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
     bubbles: "M8.5 4.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM17 12a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM8.5 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
@@ -157,6 +158,21 @@ window.Visuals = (() => {
     }
     holder.append(defs);
     document.body.append(holder);
+  }
+  // The boat at the top of each page: path, fill, line, and how wide the line is. tools/build_static.py makes
+  // favicon.svg from this list. The kit's is green and Trawl PII Check's is blue. An offline copy can load no picture, so it is drawn.
+  const LOGO = [
+    ["M14.5 0H49.5A14.5 14.5 0 0 1 64 14.5V49.5A14.5 14.5 0 0 1 49.5 64H14.5A14.5 14.5 0 0 1 0 49.5V14.5A14.5 14.5 0 0 1 14.5 0Z", "#2459cf", "none", 0],
+    ["M19 12a3 3 0 0 1 3-3H36.5L45 17.5V38H19Z", "#ffffff", "none", 0],
+    ["M36.5 9L45 17.5H38.5a2 2 0 0 1-2-2Z", "#bcd6ff", "none", 0],
+    ["M24.5 24.5h8", "none", "#ff7a86", 3.8],
+    ["M24.5 31.5h15", "none", "#f9a857", 3.8],
+    ["M8.5 37.5H48L56.5 34C56 42 52.5 49.5 47.5 49.5H18.5C13.5 49.5 9.5 45 8.5 37.5Z", "#dbe8ff", "#173a94", 1.6],
+    ["M7 55q4.2-4 8.4 0t8.4 0t8.4 0t8.4 0t8.4 0t8.4 0", "none", "#bcd6ff", 3.8]];
+  function logo() {
+    const s = svg("svg", { viewBox: "0 0 64 64", class: "logo", "aria-hidden": "true" });
+    for (const [d, fill, stroke, width] of LOGO) s.append(svg("path", { d, fill, stroke, "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+    return s;
   }
   // A folder with a sheet of paper for each sensitivity found inside it.
   function folderArt(counts, cls = "") {
@@ -716,5 +732,5 @@ window.Visuals = (() => {
     return 4294967296 * (2097151 & b) + (a >>> 0);
   }
 
-  return { markOf, LEVELS, NAMES, noDate, timeOf, sayTime, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+  return { markOf, LEVELS, NAMES, noDate, timeOf, sayTime, el, svg, icon, tip, bar, choice, legend, splitBar, logo, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
 })();

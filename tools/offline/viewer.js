@@ -110,7 +110,7 @@
       "Judged from file and folder names only. No file was opened. It holds every file name, so store it safely."].filter(Boolean).join(" ");
     explorer = Explorer.open($("browser"), source, {
       say,
-      left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "Trawl", el("small", { title: from.name }, from.name)),
+      left: [el("span", { className: "brand" }, Visuals.logo(), "Trawl", el("small", { title: from.name }, from.name)),
         el("span", { className: "small" }, "Offline copy" + (when ? ", " + when : ""))],
       right: [
         el("button", { type: "button", onclick: () => say(about) }, "About this copy"),

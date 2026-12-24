@@ -207,6 +207,16 @@ SHARED = ("look.js", "visuals.js", "explorer.js", "explorer.css")
 LOCAL = ("review.html", "review.js")
 
 
+def favicon(js: str) -> str:
+    """The boat in visuals.js as a picture of its own, for the browser tab."""
+    part = re.search(r"const LOGO = (\[.*?\]);", js, re.S)
+    if not part:
+        raise SystemExit("visuals.js must hold the logo, as const LOGO = [...];")
+    paths = "".join(f'<path d="{d}" fill="{fill}" stroke="{line}" stroke-width="{width}"/>' for d, fill, line, width in json.loads(re.sub(r"(?m)^\s*//.*$", "", part[1])))
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+            f'<g stroke-linecap="round" stroke-linejoin="round">{paths}</g></svg>\n')
+
+
 def shades(css: str) -> str:
     """The colours at the top of explorer.css, for the local app's own page."""
     part = re.search(r":root, \[data-look=.*?(?=/\* end of shades \*/)", css, re.S)
@@ -219,6 +229,9 @@ def outputs() -> dict[Path, str]:
     """Every generated file and what it should hold."""
     web = ROOT / "web"
     files = {OUTPUT: render()}
+    icon = favicon((web / "visuals.js").read_text(encoding="utf-8"))
+    for folder in (web, OUTPUT.parent, ROOT / "frontend" / "public"):
+        files[folder / "favicon.svg"] = icon
     for name in SHARED:
         files[OUTPUT.parent / name] = (web / name).read_text(encoding="utf-8")
     # "npm run build" empties web/ and fills it from frontend/public/, so everything in web/ has to be there too.

@@ -108,7 +108,7 @@ async function openListing(id) {
   const l = all.listing;
   explorer = Explorer.open($("browser"), sourceFor(all.status_names, copied), {
     say,
-    left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "Trawl"), el("label", {}, "Listing", which), has.size > 1 || copied ? el("label", {}, "Show", show) : ""],
+    left: [el("span", { className: "brand" }, Visuals.logo(), "Trawl"), el("label", {}, "Listing", which), has.size > 1 || copied ? el("label", {}, "Show", show) : ""],
     clear: showSpace,
     right: [
       el("button", { type: "button", onclick: showImport }, icon("add"), "Import"),
@@ -228,6 +228,6 @@ async function load(id) {
   $("limit").textContent = `Largest upload: ${size(maxUpload)}. There is no set limit on the number of files.`;
   if (listings.length) await openListing(id); else showImport();
 }
-$("brand").prepend(Visuals.folderArt([1, 1, 1, 0, 0]));
+$("brand").prepend(Visuals.logo());
 Visuals.terminals($("ways"), { "Large or busy server": "Runs at low priority and notes any folder it could not read. The script is in this project's tools folder. Also here:" });
 guard(load)();
