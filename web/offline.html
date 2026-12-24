@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+sL+/HKuFkWoE4S53J8rkp2m37ZsX/cVp6asfI8L3d0=' 'sha256-iKyefLGzbF7YNjL19+2Ud0KvNnoqbzXyWLxyNJPkfJo=' 'sha256-j8WTREjmJqAJUOHmKer2AHvQ0egNHGbJdp/IKp8335I=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-yRWRarNcR7WVL4exJYaPnKzSGXpxMv21GZttgk+1CB4=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-YJDMb7fnvn2izzJmTfFWYyllQ8gUM0Zk3bhuD/Faq6Q='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+sL+/HKuFkWoE4S53J8rkp2m37ZsX/cVp6asfI8L3d0=' 'sha256-iKyefLGzbF7YNjL19+2Ud0KvNnoqbzXyWLxyNJPkfJo=' 'sha256-j8WTREjmJqAJUOHmKer2AHvQ0egNHGbJdp/IKp8335I=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-ieMNUt8opkrATGaPIrVUYeQqnTrNEKLQHME7+wPDYAg=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-YJDMb7fnvn2izzJmTfFWYyllQ8gUM0Zk3bhuD/Faq6Q='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -4759,7 +4759,7 @@ window.JEB_WORKER = function jebWorker() {
       } else if (OPEN && (await isTar(file, magic))) {
         for (const s of await tarFiles(file, magic, opening)) out.push(s);
       } else {
-        out.push({ path: path || file.name, size: file.size, packed: file.size, file, gzip: magic[0] === 0x1f && magic[1] === 0x8b,
+        out.push({ path: path || file.name || "", size: file.size, packed: file.size, file, gzip: magic[0] === 0x1f && magic[1] === 0x8b,
           when: file.lastModified ? new Date(file.lastModified).toISOString().slice(0, 19).replace("T", " ") : "" });
       }
     }

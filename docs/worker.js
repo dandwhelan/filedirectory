@@ -997,7 +997,7 @@ window.JEB_WORKER = function jebWorker() {
       } else if (OPEN && (await isTar(file, magic))) {
         for (const s of await tarFiles(file, magic, opening)) out.push(s);
       } else {
-        out.push({ path: path || file.name, size: file.size, packed: file.size, file, gzip: magic[0] === 0x1f && magic[1] === 0x8b,
+        out.push({ path: path || file.name || "", size: file.size, packed: file.size, file, gzip: magic[0] === 0x1f && magic[1] === 0x8b,
           when: file.lastModified ? new Date(file.lastModified).toISOString().slice(0, 19).replace("T", " ") : "" });
       }
     }
