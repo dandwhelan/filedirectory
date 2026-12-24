@@ -2,11 +2,12 @@
 <html lang="en-GB" translate="no">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src blob:; connect-src 'none'; img-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trawl PII Check: personal data triage for file listings</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="explorer.css">
 <link rel="stylesheet" href="remember.css">
 <script src="look.js"></script>
@@ -21,6 +22,7 @@
     <h2 id="working-name"></h2>
     <p><progress id="progress" max="1" value="0" aria-label="Reading progress"></progress></p>
     <p id="progress-text" role="status"></p>
+    <p id="progress-needs" class="small"></p>
     <p><button id="cancel" type="button" class="second-button">Cancel</button></p>
   </div>
 </div>

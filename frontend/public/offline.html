@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-+ce0Op/h82RcIPjwhpBbkwzxY/0PBeZrE1pkFT3ZcmE=' 'sha256-NrmrejL+GvCPn1XqdRRighmcdZjdCRL4qPlJw3AyOrU=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-1CkGu9dLnsXqA2nnQHmZprH73zWnINHb6QhPu694Tow=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-TRprzq5tUS11ei/2S9ipEjunw5t5UhQoDZPfq4yoOXE='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-Odu72TQOUL47gUlL3BtUAhuQzP4pGjIZhGk8Nw6ebNw=' 'sha256-NrmrejL+GvCPn1XqdRRighmcdZjdCRL4qPlJw3AyOrU=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-WRLGJcI8KmnVV8+VPGiMqSvyHqAmzbiyDVWcWEO/KF8=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-LsHk3fKKMNej28Gw19ZX/9kY1UvIcBrjHW2+7O2bAQ8='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -84,7 +84,7 @@ svg .v3, svg .v2, svg .v1, svg .v0, svg .vx { fill:var(--c); }
 .explorer { height:100vh; height:100dvh; display:grid; grid-template:auto auto auto minmax(0,1fr) auto / minmax(0,1fr); background:var(--chrome); }
 .titlebar { display:flex; align-items:center; gap:14px; padding:10px 16px 6px; min-height:54px; }
 .titlebar .gap { flex:1; } .titlebar label { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--soft); } .titlebar select { color:var(--ink); max-width:300px; padding:5px 8px; }
-.brand { display:flex; align-items:center; gap:10px; font-weight:650; font-size:17px; white-space:nowrap; text-decoration:none; color:inherit; } .brand .folder-art { width:30px; }
+.brand { display:flex; align-items:center; gap:10px; font-weight:650; font-size:17px; white-space:nowrap; text-decoration:none; color:inherit; } .brand .logo { display:block; flex:none; width:30px; } .to-home { display:flex; align-items:center; gap:10px; font-weight:inherit; font-size:inherit; border-radius:9px; } .to-home:hover { color:var(--accent); }
 .brand small { font-weight:400; overflow:hidden; text-overflow:ellipsis; max-width:34ch; }
 .toolbar { display:flex; align-items:center; gap:6px; padding:4px 16px; }
 .round { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; flex:none; } .round:hover:not(:disabled) { background:var(--pick); }
@@ -247,7 +247,7 @@ dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } 
 .t-prompt { color:#b8c4d8; user-select:none; } .nix .t-prompt { color:#9be36c; } .t-cmd { color:#ffe983; } .cmd .t-cmd, .nix .t-cmd { color:#fff; font-weight:600; } .t-str { color:#8fdcec; } .t-opt { color:#b9c7dd; white-space:nowrap; } .t-sym { color:#ff9ec4; }
 .cursor { display:inline-block; width:9px; height:18px; background:#f0f0f0; vertical-align:-3px; margin-left:4px; } @media (prefers-reduced-motion: no-preference) { .cursor { animation:blink 1.1s steps(1) 6; } @keyframes blink { 50% { opacity:0; } } }
 .term-copy { position:absolute; right:12px; bottom:12px; display:flex; align-items:center; gap:7px; background:#fff; color:#16202e; font-weight:650; font-size:15px; padding:6px 14px; border-radius:8px; } .term-copy:hover:not(:disabled) { background:#d6e5ff; } .term-copy.done { background:#b8f0c8; } .term-copy .icon { width:17px; }
-.reading { display:grid; place-items:center; text-align:center; min-height:70vh; gap:14px; } .reading .folder-art { width:150px; } progress { width:min(420px,80vw); height:12px; accent-color:var(--accent); }
+.reading { display:grid; place-items:center; text-align:center; min-height:70vh; gap:14px; } .reading .folder-art { width:150px; margin:0 auto; } progress { width:min(420px,80vw); height:12px; accent-color:var(--accent); }
 .alert { position:fixed; z-index:60; left:50%; bottom:54px; transform:translateX(-50%); background:var(--raise); border:1px solid var(--line); border-left:6px solid var(--high); border-radius:12px; padding:13px 20px; box-shadow:var(--shadow); max-width:min(640px,92vw); }
 .import-form { display:flex; flex-wrap:wrap; gap:16px; align-items:end; margin-top:16px; } .import-form label { font-weight:600; } .import-form input { display:block; margin-top:4px; }
 
@@ -260,7 +260,7 @@ dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } 
 @media (max-width:1560px) { .explorer { --side-width:300px; --details-width:260px; } }
 @media (max-width:1400px) { .explorer { --side-width:290px; font-size:15px; } .explorer small, .explorer .small { font-size:13px; } table.files { font-size:14.5px; } .files th, .views span:not(.rule) { font-size:13.5px; } .hero b { font-size:36px; } .details h2 { font-size:19px; } .big-art .folder-art { width:84px; } }
 @media (max-width:1560px) { .titlebar .brand small { max-width:clamp(0px, 100vw - 760px, 34ch); } }
-@media (max-width:920px) { .titlebar { gap:6px; } .titlebar .brand small { display:none; } .titlebar > button, .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } }
+@media (max-width:920px) { .titlebar { gap:6px; } .titlebar .brand small { display:none; } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } }
 @media (max-width:1120px) { .explorer { --side-width:260px; } .pane-toggle span { display:none; } }
 @media (max-width:1020px) { .panes { grid-template-columns:var(--side-width) minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; } .details { grid-area:2/1/auto/-1; border-left:0; border-top:1px solid var(--line); max-height:34vh; } .big-art { display:none; } .landing { grid-template-columns:minmax(0,1fr); } .landing > :first-child { padding-top:0; } }
 @media (max-width:760px) {
@@ -429,6 +429,7 @@ window.Visuals = (() => {
     help: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM9.7 9.7a2.4 2.4 0 1 1 3.5 2.1c-.8.5-1.2 1-1.2 1.9M12 16.6h.01",
     more: "M5 12h.01M12 12h.01M19 12h.01",
     add: "M12 5v14M5 12h14",
+    home: "M3.5 11.5L12 4l8.5 7.5M6 9.5V20h12V9.5M10 20v-5.5h4V20",
     list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
     tiles: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
     bubbles: "M8.5 4.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM17 12a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM8.5 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
@@ -536,6 +537,21 @@ window.Visuals = (() => {
     }
     holder.append(defs);
     document.body.append(holder);
+  }
+  // The boat at the top of each page: path, fill, line, and how wide the line is. tools/build_static.py makes
+  // favicon.svg from this list. The kit's is green and Trawl PII Check's is blue. An offline copy can load no picture, so it is drawn.
+  const LOGO = [
+    ["M14.5 0H49.5A14.5 14.5 0 0 1 64 14.5V49.5A14.5 14.5 0 0 1 49.5 64H14.5A14.5 14.5 0 0 1 0 49.5V14.5A14.5 14.5 0 0 1 14.5 0Z", "#2459cf", "none", 0],
+    ["M19 12a3 3 0 0 1 3-3H36.5L45 17.5V38H19Z", "#ffffff", "none", 0],
+    ["M36.5 9L45 17.5H38.5a2 2 0 0 1-2-2Z", "#bcd6ff", "none", 0],
+    ["M24.5 24.5h8", "none", "#ff7a86", 3.8],
+    ["M24.5 31.5h15", "none", "#f9a857", 3.8],
+    ["M8.5 37.5H48L56.5 34C56 42 52.5 49.5 47.5 49.5H18.5C13.5 49.5 9.5 45 8.5 37.5Z", "#dbe8ff", "#173a94", 1.6],
+    ["M7 55q4.2-4 8.4 0t8.4 0t8.4 0t8.4 0t8.4 0t8.4 0", "none", "#bcd6ff", 3.8]];
+  function logo() {
+    const s = svg("svg", { viewBox: "0 0 64 64", class: "logo", "aria-hidden": "true" });
+    for (const [d, fill, stroke, width] of LOGO) s.append(svg("path", { d, fill, stroke, "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+    return s;
   }
   // A folder with a sheet of paper for each sensitivity found inside it.
   function folderArt(counts, cls = "") {
@@ -1095,7 +1111,7 @@ window.Visuals = (() => {
     return 4294967296 * (2097151 & b) + (a >>> 0);
   }
 
-  return { markOf, LEVELS, NAMES, noDate, timeOf, sayTime, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+  return { markOf, LEVELS, NAMES, noDate, timeOf, sayTime, el, svg, icon, tip, bar, choice, legend, splitBar, logo, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
 })();
 </script>
 <script>"use strict";
@@ -3145,8 +3161,9 @@ window.JEB_WORKER = function jebWorker() {
   }
 
   // A Blob the browser had no room for is only found out when it is read.
+  let keptBytes = 0; // unpacked so far, for this listing
   async function kept(blob) {
-    try { await blob.slice(Math.max(0, blob.size - 1)).arrayBuffer(); return blob; }
+    try { await blob.slice(Math.max(0, blob.size - 1)).arrayBuffer(); keptBytes += blob.size; return blob; }
     catch (e) { throw new ListingError("The browser has no room to unpack this archive. Unpack it first, then drop the folder here."); }
   }
 
@@ -3207,7 +3224,8 @@ window.JEB_WORKER = function jebWorker() {
     return usa >= 40 && usa < 64 && size >= 1024 && size <= 65536 && (size & (size - 1)) === 0;
   }
 
-  async function readRawMft(head, next, includeDeleted) {
+  async function readRawMft(head, next, includeDeleted, onRead) {
+    onRead.checking(0);
     const recordSize = u32(head, 28);
     const recFlags = new Numbers(Uint8Array);   // 1 present, 2 in use, 4 folder
     const recSeq = new Numbers(Uint16Array);
@@ -3364,6 +3382,7 @@ window.JEB_WORKER = function jebWorker() {
 
     const stamp = (s) => s === Infinity ? "" : new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
     for (let n = 0; n < records; n++) {
+      if (!(n & 4095)) onRead.checking(n / records);
       if (first[n] < 0 || !(recFlags.get(n) & 1)) continue;
       const gone = !(recFlags.get(n) & 2), listed = includeDeleted || !gone;
       const isFolder = recFlags.get(n) & 4;
@@ -3420,7 +3439,7 @@ window.JEB_WORKER = function jebWorker() {
     while (headLen < 262144 && (chunk = await next())) { headParts.push(chunk); headLen += chunk.length; }
     const head = join(headParts, headLen);
     if (isMft(head)) {
-      await readRawMft(head, next, includeDeleted);
+      await readRawMft(head, next, includeDeleted, onRead);
       return "raw";
     }
     const encoding = encodingOf(head);
@@ -3455,6 +3474,7 @@ window.JEB_WORKER = function jebWorker() {
   // ``given`` is what was dropped: one listing, or a zip or folder with one in it.
   async function load(given, includeDeleted) {
     L = newListing();
+    keptBytes = 0;
     // Unpacking what is inside an archive comes before the reading, whose size is not known until it is done.
     let before = 0, opened = 0, told = 0, soFar = 0;
     const opening = (what, size) => {
@@ -3486,17 +3506,32 @@ window.JEB_WORKER = function jebWorker() {
     }
     const reading = sources.filter((s) => s === index);
     const total = reading.reduce((n, s) => n + s.packed, 0);
-    let read = 0, posted = 0, what = "";
+    // About how much memory this takes, in bytes, as measured: half a gigabyte to work in, what was unpacked, and about
+    // 400 bytes for each file. A $MFT has 1 KB for each, and a line of any other list is some 150 bytes.
+    const table = !!index && /^\$?mft$/i.test(index.name), needs = 5e8 + keptBytes + (index ? index.size * (table ? 0.4 : 2.7) : 0);
+    // A $MFT is read quickly. Checking the names in it takes longer than all the rest and reads nothing, so it
+    // counts as twice what there is to read: without that the bar stands still for most of the wait.
+    let read = 0, posted = 0, what = "", extra = table ? total * 2 : 0, checked = 0;
     const onRead = (n) => {
       read += n;
       if (performance.now() - posted < 150) return;
       posted = performance.now();
-      self.postMessage({ type: "progress", fraction: soFar + (1 - soFar) * (total ? Math.min(1, read / total) : 1), files: L.names.length, what });
+      const part = total ? Math.min(1, (read + checked) / (total + extra)) : 1;
+      self.postMessage({ type: "progress", fraction: soFar = Math.max(soFar, start + (1 - start) * part), files: L.names.length, what, needs });
+    };
+    const start = soFar;
+    onRead.checking = (share) => {
+      extra = total * 2;
+      checked = extra * share;
+      what = share ? "Checking each name" : "Reading the file list";
+      onRead(0);
     };
     if (!index && sources.every((s) => s.kind === "other" && !s.tar)) throw new ListingError(`None of these ${sources.length.toLocaleString("en-GB")} files is the only listing, so it is not clear which to read. Drop one listing at a time.`);
     let format = "collection";
-    if (index) format = await readListing(index, includeDeleted, onRead);
-    else {
+    if (index) {
+      format = await readListing(index, includeDeleted, onRead);
+      checked = extra;
+    } else {
       for (const s of sources) addFile(s.folder, s.name, s.size, s.when, "", null);
       L.warnings.push("There is no list of files in this archive, so these are the files in the archive itself.");
     }
@@ -4130,7 +4165,7 @@ window.JEB_WORKER = function jebWorker() {
       "Judged from file and folder names only. No file was opened. It holds every file name, so store it safely."].filter(Boolean).join(" ");
     explorer = Explorer.open($("browser"), source, {
       say,
-      left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "Trawl", el("small", { title: from.name }, from.name)),
+      left: [el("span", { className: "brand" }, Visuals.logo(), "Trawl", el("small", { title: from.name }, from.name)),
         el("span", { className: "small" }, "Offline copy" + (when ? ", " + when : ""))],
       right: [
         el("button", { type: "button", onclick: () => say(about) }, "About this copy"),

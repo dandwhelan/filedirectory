@@ -976,8 +976,9 @@ window.JEB_WORKER = function jebWorker() {
   }
 
   // A Blob the browser had no room for is only found out when it is read.
+  let keptBytes = 0; // unpacked so far, for this listing
   async function kept(blob) {
-    try { await blob.slice(Math.max(0, blob.size - 1)).arrayBuffer(); return blob; }
+    try { await blob.slice(Math.max(0, blob.size - 1)).arrayBuffer(); keptBytes += blob.size; return blob; }
     catch (e) { throw new ListingError("The browser has no room to unpack this archive. Unpack it first, then drop the folder here."); }
   }
 
@@ -1038,7 +1039,8 @@ window.JEB_WORKER = function jebWorker() {
     return usa >= 40 && usa < 64 && size >= 1024 && size <= 65536 && (size & (size - 1)) === 0;
   }
 
-  async function readRawMft(head, next, includeDeleted) {
+  async function readRawMft(head, next, includeDeleted, onRead) {
+    onRead.checking(0);
     const recordSize = u32(head, 28);
     const recFlags = new Numbers(Uint8Array);   // 1 present, 2 in use, 4 folder
     const recSeq = new Numbers(Uint16Array);
@@ -1195,6 +1197,7 @@ window.JEB_WORKER = function jebWorker() {
 
     const stamp = (s) => s === Infinity ? "" : new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
     for (let n = 0; n < records; n++) {
+      if (!(n & 4095)) onRead.checking(n / records);
       if (first[n] < 0 || !(recFlags.get(n) & 1)) continue;
       const gone = !(recFlags.get(n) & 2), listed = includeDeleted || !gone;
       const isFolder = recFlags.get(n) & 4;
@@ -1251,7 +1254,7 @@ window.JEB_WORKER = function jebWorker() {
     while (headLen < 262144 && (chunk = await next())) { headParts.push(chunk); headLen += chunk.length; }
     const head = join(headParts, headLen);
     if (isMft(head)) {
-      await readRawMft(head, next, includeDeleted);
+      await readRawMft(head, next, includeDeleted, onRead);
       return "raw";
     }
     const encoding = encodingOf(head);
@@ -1286,6 +1289,7 @@ window.JEB_WORKER = function jebWorker() {
   // ``given`` is what was dropped: one listing, or a zip or folder with one in it.
   async function load(given, includeDeleted) {
     L = newListing();
+    keptBytes = 0;
     // Unpacking what is inside an archive comes before the reading, whose size is not known until it is done.
     let before = 0, opened = 0, told = 0, soFar = 0;
     const opening = (what, size) => {
@@ -1317,17 +1321,32 @@ window.JEB_WORKER = function jebWorker() {
     }
     const reading = sources.filter((s) => s === index);
     const total = reading.reduce((n, s) => n + s.packed, 0);
-    let read = 0, posted = 0, what = "";
+    // About how much memory this takes, in bytes, as measured: half a gigabyte to work in, what was unpacked, and about
+    // 400 bytes for each file. A $MFT has 1 KB for each, and a line of any other list is some 150 bytes.
+    const table = !!index && /^\$?mft$/i.test(index.name), needs = 5e8 + keptBytes + (index ? index.size * (table ? 0.4 : 2.7) : 0);
+    // A $MFT is read quickly. Checking the names in it takes longer than all the rest and reads nothing, so it
+    // counts as twice what there is to read: without that the bar stands still for most of the wait.
+    let read = 0, posted = 0, what = "", extra = table ? total * 2 : 0, checked = 0;
     const onRead = (n) => {
       read += n;
       if (performance.now() - posted < 150) return;
       posted = performance.now();
-      self.postMessage({ type: "progress", fraction: soFar + (1 - soFar) * (total ? Math.min(1, read / total) : 1), files: L.names.length, what });
+      const part = total ? Math.min(1, (read + checked) / (total + extra)) : 1;
+      self.postMessage({ type: "progress", fraction: soFar = Math.max(soFar, start + (1 - start) * part), files: L.names.length, what, needs });
+    };
+    const start = soFar;
+    onRead.checking = (share) => {
+      extra = total * 2;
+      checked = extra * share;
+      what = share ? "Checking each name" : "Reading the file list";
+      onRead(0);
     };
     if (!index && sources.every((s) => s.kind === "other" && !s.tar)) throw new ListingError(`None of these ${sources.length.toLocaleString("en-GB")} files is the only listing, so it is not clear which to read. Drop one listing at a time.`);
     let format = "collection";
-    if (index) format = await readListing(index, includeDeleted, onRead);
-    else {
+    if (index) {
+      format = await readListing(index, includeDeleted, onRead);
+      checked = extra;
+    } else {
       for (const s of sources) addFile(s.folder, s.name, s.size, s.when, "", null);
       L.warnings.push("There is no list of files in this archive, so these are the files in the archive itself.");
     }
