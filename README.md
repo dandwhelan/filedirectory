@@ -329,10 +329,15 @@ Trawl shows the same list at the top of the Evidence page.
 **Refresh and Back.** Back and Forward in the browser move between the places you
 have been: a step, a folder, a tool, a file opened in it. After a refresh in
 Chrome or Edge, Trawl opens the same files again and returns to where you were.
-It keeps the browser's own pointers to the files, on this computer, for a day at
-most, and never the files or what is in them. The browser may ask first whether
+It keeps the browser's own pointers to the files, on this computer, and never the
+files or what is in them. The browser may ask first whether
 it can read them again. Firefox and Safari have no such pointers: choose the same
 file again there and your place comes back. Made-up data comes back by itself.
+
+**Opened before.** The start page lists the last ten listings and collections you
+opened, in any tab, for seven days. Press one to go back to where you left it.
+What you ticked comes back too. What you typed into a search is not kept on the
+list. **Forget all** clears it, which is worth doing on a shared machine.
 
 **Toolkit** opens each kind of record as a tool of its own: Prefetch, Amcache,
 the change journal, sign-ins, browser history, data sent, USB drives, web logs,

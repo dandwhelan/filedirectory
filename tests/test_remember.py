@@ -43,6 +43,13 @@ class RememberTest(unittest.TestCase):
     def test_folder_handles_give_the_paths_a_drop_does(self):
         self.assertEqual(self.out["walked"], ["Case/sub/y", "Case/z.csv", "a.csv"])
 
+    def test_the_list_keeps_nothing_that_was_typed(self):
+        trimmed = self.out["trimmed"]
+        self.assertNotIn("Jane", json.dumps(trimmed))
+        self.assertEqual(trimmed["find"], {"v": 1, "base": 0, "pos": 0, "ticks": [4], "stack": [{"place": "folder", "folder": 7}], "inv": {"view": "time", "q": ""}})
+        self.assertEqual(trimmed["tool"]["stack"], [{"place": "toolkit", "folder": 0, "tk": {"tool": "prefetch", "mark": 12}}])
+        self.assertIsNone(trimmed["none"])
+
     def test_permission_is_only_asked_for_after_a_click(self):
         self.assertEqual(self.out["allowed"], {"open": True, "quiet": False, "askedQuietly": 0, "yes": True, "no": False})
 
@@ -56,7 +63,17 @@ class PageTest(unittest.TestCase):
     def test_only_pointers_go_into_the_database(self):
         script = (DOCS / "remember.js").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"s\.(?:put|add)\((.*?)\);", script),
-                         ["{ tab: tab(), when: Date.now(), handles: list }"])
+                         ["{ tab: tab(), when: Date.now(), handles: list }", "entry"])
+        # What the list on the start page keeps of each listing, and nothing else.
+        entry = re.search(r"Remember\.recent\.put\(\{(.*?)\}\)", (DOCS / "app.js").read_text(encoding="utf-8"), re.S)[1]
+        self.assertEqual(re.findall(r"(\w+): ", re.sub(r"\? .*", "", entry)), ["id", "when", "label", "made", "real", "used", "place", "handles"])
+
+    def test_the_list_outlives_the_tab_and_says_so(self):
+        page = (DOCS / "index.html").read_text(encoding="utf-8")
+        script = (DOCS / "remember.js").read_text(encoding="utf-8")
+        self.assertIn("WEEK = 7 * DAY, MOST = 10", script)
+        self.assertIn("last ten things you opened", page)
+        self.assertIn("for seven days", page)
 
 
 if __name__ == "__main__":

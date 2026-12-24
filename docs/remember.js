@@ -1,13 +1,15 @@
 "use strict";
-// What lets someone carry on after a refresh, for app.js. Two things are kept, and
-// only in this browser:
+// What lets someone carry on after a refresh, or with something they opened before,
+// for app.js. Three things are kept, and only in this browser:
 //  - this tab's sessionStorage: what was open (name, size, last change) and the
 //    place in it. It goes when the tab closes.
 //  - IndexedDB: the browser's own pointers to the chosen files (file handles),
 //    under this tab's id, for a day at most. Never the files or anything in them.
+//  - IndexedDB: the list of what was opened last, for any tab: the same pointers,
+//    the name and the place, without what was typed into a search. Ten, for a week.
 // Storage can be off or full. Every call here then answers "nothing" or "no".
 window.Remember = (() => {
-  const TAB = "trawl-tab", PLACE = "trawl-place", DB = "trawl", STORE = "handles", DAY = 864e5, MOST_FILES = 200000;
+  const TAB = "trawl-tab", PLACE = "trawl-place", DB = "trawl", STORE = "handles", LIST = "recent", DAY = 864e5, WEEK = 7 * DAY, MOST = 10, MOST_FILES = 200000;
 
   let id = "";
   function tab() {
@@ -41,18 +43,22 @@ window.Remember = (() => {
   }
 
   // One transaction. Answers ``otherwise`` if IndexedDB is off, full or stuck.
-  function store(mode, work, otherwise) {
+  function store(mode, work, otherwise, from = STORE) {
     return new Promise((resolve) => {
       const give = (value) => { clearTimeout(stuck); resolve(value); };
       const stuck = setTimeout(() => give(otherwise), 3000);
       try {
-        const opening = indexedDB.open(DB, 1);
-        opening.onupgradeneeded = () => opening.result.createObjectStore(STORE, { keyPath: "tab" });
+        const opening = indexedDB.open(DB, 2);
+        opening.onupgradeneeded = () => {
+          const has = opening.result.objectStoreNames;
+          if (!has.contains(STORE)) opening.result.createObjectStore(STORE, { keyPath: "tab" });
+          if (!has.contains(LIST)) opening.result.createObjectStore(LIST, { keyPath: "id" });
+        };
         opening.onerror = opening.onblocked = () => give(otherwise);
         opening.onsuccess = () => {
           const db = opening.result;
           try {
-            const going = db.transaction(STORE, mode), request = work(going.objectStore(STORE));
+            const going = db.transaction(from, mode), request = work(going.objectStore(from));
             going.oncomplete = () => { db.close(); give(request ? request.result : true); };
             going.onerror = going.onabort = () => { db.close(); give(otherwise); };
           } catch { db.close(); give(otherwise); }
@@ -78,6 +84,30 @@ window.Remember = (() => {
       };
     }, false),
   };
+
+  // The list on the start page, newest first. An entry is { id, when, label, made, real, used, place, handles }.
+  const fresh = (entry) => Date.now() - entry.when < WEEK;
+  const recent = {
+    put: (entry) => store("readwrite", (s) => {
+      s.put(entry);
+      s.getAll().onsuccess = (e) => {
+        const old = e.target.result.sort((a, b) => b.when - a.when).filter((one, i) => i >= MOST || !fresh(one));
+        for (const one of old) s.delete(one.id);
+      };
+    }, false, LIST),
+    list: async () => ((await store("readonly", (s) => s.getAll(), null, LIST)) || []).filter(fresh).sort((a, b) => b.when - a.when),
+    drop: (id) => store("readwrite", (s) => { s.delete(id); }, false, LIST),
+    clear: () => store("readwrite", (s) => { s.clear(); }, false, LIST),
+  };
+  // A place as the list keeps it: the last step only, and nothing that was typed, which may be somebody's name.
+  function trim(place) {
+    if (!place || !Array.isArray(place.stack)) return null;
+    const { key, inv, ...rest } = place, here = place.stack[place.pos] || place.stack[0] || {};
+    const step = !here.place || here.place === "find" ? { place: "folder", folder: here.folder || 0 } : { ...here };
+    delete step.q;
+    if (step.tk) { step.tk = { ...step.tk }; delete step.tk.q; }
+    return { ...rest, base: 0, pos: 0, stack: [step], ...(inv ? { inv: { ...inv, q: "" } } : {}) };
+  }
 
   function forget() {
     try { sessionStorage.removeItem(PLACE); } catch { /* storage is off */ }
@@ -125,5 +155,5 @@ window.Remember = (() => {
     return true;
   }
 
-  return { read, write, forget, handles, filesFrom, print, byPath, allowed };
+  return { read, write, forget, handles, recent, trim, filesFrom, print, byPath, allowed };
 })();

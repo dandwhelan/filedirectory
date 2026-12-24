@@ -367,6 +367,10 @@ Frontend (`frontend/src/`):
   listing (`plainly` turns an open file's path into a number and drops filters
   that are names). New state worth keeping goes in
   `snapshot()` and `putBack()` in `web/explorer.js`. `tests/test_remember.py`.
+- "Opened before" on the start page is `Remember.recent` (IndexedDB, ten
+  entries, a week) and `drawList` in `docs/app.js`. It outlives the tab, so
+  `Remember.trim` keeps one step and drops everything typed. A new field in the
+  snapshot that holds typed text has to be dropped there too.
 - "Still set to run on this machine" on the Evidence page is the collector's
   `Live/persistence.csv` (`stillSet` in the worker, `stillRunning` in the
   explorer). It ranks and explains, and prints the command that would turn
