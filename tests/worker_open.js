@@ -41,7 +41,7 @@ global.postMessage = async (data) => {
       out.review.spoiled = [await load("{"), await load("[]"), await load(JSON.stringify({ ...r, v: 2 }), true), await load(JSON.stringify({ ...r, ticks: [["x", 1], 5, null] }), true)];
     }
     // The offline copy: its results have no file name, and are opened as they are.
-    if (copied) { process.stdout.write(JSON.stringify({ ...copied, copy: { summary: out.summary, files: out.files } })); process.exit(0); }
+    if (copied) { process.stdout.write(JSON.stringify({ ...copied, copy: { summary: out.summary, files: out.files } })); process.stdout.write("", () => process.exit(0)); return; }
     copied = out;
     await ask("choices", { ticks: [] });
     const pack = await ask("pack", { name: "A share", countries: [] });

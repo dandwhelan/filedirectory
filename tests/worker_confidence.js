@@ -39,7 +39,7 @@ global.postMessage = async (data) => {
       out.lines = require("zlib").gunzipSync(zipped).toString("utf8").split("\n").filter(Boolean);
     }
     process.stdout.write(JSON.stringify(out));
-    process.exit(0);
+    process.stdout.write("", () => process.exit(0));
   } catch (e) { stop(String(e && e.stack || e)); }
 };
 window.JEB_WORKER();

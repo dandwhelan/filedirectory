@@ -37,7 +37,7 @@ const said = [];
 global.postMessage = (data) => {
   if (data.type === "error") { console.error(data.message); process.exit(1); }
   if (data.type === "progress") said.push(data);
-  if (data.type === "done") { process.stdout.write(JSON.stringify({ said, files: data.summary.files })); process.exit(0); }
+  if (data.type === "done") { process.stdout.write(JSON.stringify({ said, files: data.summary.files })); process.stdout.write("", () => process.exit(0)); }
 };
 window.JEB_WORKER();
 const R = window.JEB_RULES;

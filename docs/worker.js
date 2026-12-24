@@ -1229,7 +1229,8 @@ window.JEB_WORKER = function jebWorker() {
   // its own (C\Windows, uploads\auto\C%3A\Windows), so what follows the drive letter is the path on the machine.
   function placeOf(given) {
     let p = given;
-    if (p.includes("%")) { try { p = decodeURIComponent(p); } catch (e) { /* not that kind of name */ } }
+    // Windows writes "/" in a log's name as "%4": the firewall's is "...Security%4Firewall.evtx", which is no code for "O".
+    if (p.includes("%")) { try { p = decodeURIComponent(p.replace(/%4(?=[a-z])/gi, "%254")); } catch (e) { /* not that kind of name */ } }
     const parts = p.replaceAll("/", "\\").split("\\").filter((x) => x && x !== ".");
     let drive = -1;
     for (let i = 0; i < Math.min(5, parts.length - 1) && drive < 0; i++) if (/^[a-z]:?$/i.test(parts[i])) drive = i;

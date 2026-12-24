@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-Odu72TQOUL47gUlL3BtUAhuQzP4pGjIZhGk8Nw6ebNw=' 'sha256-NrmrejL+GvCPn1XqdRRighmcdZjdCRL4qPlJw3AyOrU=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-WRLGJcI8KmnVV8+VPGiMqSvyHqAmzbiyDVWcWEO/KF8=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-LsHk3fKKMNej28Gw19ZX/9kY1UvIcBrjHW2+7O2bAQ8='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-Odu72TQOUL47gUlL3BtUAhuQzP4pGjIZhGk8Nw6ebNw=' 'sha256-NrmrejL+GvCPn1XqdRRighmcdZjdCRL4qPlJw3AyOrU=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-zqtY8rFhQH08zWoBfyLvWowusqVVgrpxYLI20eIiGbM=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-LsHk3fKKMNej28Gw19ZX/9kY1UvIcBrjHW2+7O2bAQ8='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -3414,7 +3414,8 @@ window.JEB_WORKER = function jebWorker() {
   // its own (C\Windows, uploads\auto\C%3A\Windows), so what follows the drive letter is the path on the machine.
   function placeOf(given) {
     let p = given;
-    if (p.includes("%")) { try { p = decodeURIComponent(p); } catch (e) { /* not that kind of name */ } }
+    // Windows writes "/" in a log's name as "%4": the firewall's is "...Security%4Firewall.evtx", which is no code for "O".
+    if (p.includes("%")) { try { p = decodeURIComponent(p.replace(/%4(?=[a-z])/gi, "%254")); } catch (e) { /* not that kind of name */ } }
     const parts = p.replaceAll("/", "\\").split("\\").filter((x) => x && x !== ".");
     let drive = -1;
     for (let i = 0; i < Math.min(5, parts.length - 1) && drive < 0; i++) if (/^[a-z]:?$/i.test(parts[i])) drive = i;
