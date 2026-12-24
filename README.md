@@ -59,6 +59,7 @@ It reads any of these, zipped or not, and works out which one it has been given:
 | `$MFT` records flagged by Chainsaw | the `mft.csv` from a Chainsaw hunt. It lists only the records Chainsaw flagged, not every file, and Trawl says so when it reads one |
 | CSV with a path column | `tools/Get-FileListing.ps1 -Path D:\Share -OutFile C:\Temp\listing.csv` |
 | `dir /s` output | `dir "D:\Share" /s /a-d /-c > listing.txt` |
+| Bodyfile | `bodyfile/bodyfile.txt` in a UAC collection of a Linux machine, or `fls -m` from The Sleuth Kit |
 | Text list of paths | `dir "D:\Share" /s /b /a-d > listing.txt` or `find /srv/share -type f` |
 | JSON | the export format below, or PowerShell `ConvertTo-Json` |
 
@@ -237,6 +238,18 @@ it. Up close, the findings in view are also listed in the order they happened.
 Each finding gives its times, what it shows, what it cannot show and what to do
 next. The checklist has one line for each kind of file found: tick it
 once it has been looked at. The server keeps the ticks with the listing's name.
+
+**Dates.** A machine's findings go back to the day it was installed. **Last 7,
+30 or 90 days**, or a first and a last date of your own, keep the time line, the
+list and **Next** to the days that matter. A finding stays when any record of it
+is in those dates, so a tool copied on years ago and run last week is still
+there, placed at the time it ran. One with no date at all is kept and counted.
+The report covers the same dates and says how many findings it leaves out.
+
+**Not relevant.** Press it on a finding you can explain, with a reason if you
+like. It moves to a list of its own, from which it can be put back, and the
+report lists it apart with your reason, so nothing disappears without a trace.
+The server keeps these with the listing's name, as it does the ticks.
 The browser-only version keeps them until the tab is closed.
 
 A `$MFT`, raw or as an MFTECmd CSV, gives the most: created, last changed,
@@ -274,7 +287,7 @@ holds the triage results only.
 ### Evidence: reading a collection
 
 The browser-only version also takes a collection: a zip, or a dropped folder,
-from KAPE, CyLR or Velociraptor. It finds these by their names and reads them
+from KAPE, CyLR or Velociraptor, or a `.tar.gz` from UAC. It finds these by their names and reads them
 inside the tab, beside the file list:
 
 | Record | Where it is | What it adds |
@@ -336,8 +349,8 @@ file again there and your place comes back. Made-up data comes back by itself.
 
 **Opened before.** The start page lists the last ten listings and collections you
 opened, in any tab, for seven days. Press one to go back to where you left it.
-What you ticked comes back too. What you typed into a search is not kept on the
-list. **Forget all** clears it, which is worth doing on a shared machine.
+What you ticked and what you set aside come back too. What you typed, into a
+search or as a reason, is not kept on the list. **Forget all** clears it, which is worth doing on a shared machine.
 
 **Toolkit** opens each kind of record as a tool of its own: Prefetch, Amcache,
 the change journal, sign-ins, browser history, data sent, USB drives, web logs,
@@ -404,8 +417,20 @@ Investigate page too.
 
 The file list is the collection's `$MFT`. Without one, Triage lists only the
 files that were collected, and the journal has names but not the folders they
-were in. A zip with a password, and a `.tar.gz` or `.7z` collection, has to be
-unpacked first. The browser keeps the newest 4.9 million journal changes.
+were in. A zip with a password, and a `.7z`, `.rar` or `.tar.xz` collection, has
+to be unpacked first. The browser keeps the newest 4.9 million journal changes.
+
+A zip whose collection is in another zip inside it opens as it is, and so does
+one packed with Deflate64, which Windows and KAPE use. If it holds collections
+from more than one machine, Trawl says so and opens none of them, because they
+would share one time line.
+
+For a UAC collection of a Linux machine the file list is its bodyfile, so it is
+every file on the machine. Trawl reads what it knows by name, such as web server
+logs and SSH's `known_hosts`, and leaves UAC's other output alone. Files over
+8 MB that it does not read are listed but cannot be opened from a `.tar.gz`:
+unpack it and drop the folder to open those. A `.tar.gz` that was cut short opens
+with what came before the cut, and says so.
 
 The local server does not read evidence yet: this is the browser-only version
 only. Each reader is a file in `docs/evidence/`, written for this and with no

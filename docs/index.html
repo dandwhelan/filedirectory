@@ -35,7 +35,7 @@
     <div>
       <h1>Find where the personal data is likely to be</h1>
       <p class="lead">Drop in a list of files from a server or drive. Browse it like a normal file window, with the sensitive folders marked.</p>
-      <label class="dropzone" for="file"><span id="drop-art"></span><span><b>Drop a listing or a collection here, or choose files</b><small>A listing is a $MFT, CSV, JSON, <code>dir /s</code> output or a list of paths. A collection is a zip or folder from Trawl's own collector, KAPE, CyLR or Velociraptor: the registry, event logs, browser history and more are read too.</small><input id="file" type="file" class="sr" multiple><input id="more" type="file" class="sr" multiple tabindex="-1" aria-hidden="true"></span></label>
+      <label class="dropzone" for="file"><span id="drop-art"></span><span><b>Drop a listing or a collection here, or choose files</b><small>A listing is a $MFT, CSV, JSON, <code>dir /s</code> output or a list of paths. A collection is a zip or folder from Trawl's own collector, KAPE, CyLR or Velociraptor, or a <code>.tar.gz</code> from UAC: the registry, event logs, browser history and more are read too.</small><input id="file" type="file" class="sr" multiple><input id="more" type="file" class="sr" multiple tabindex="-1" aria-hidden="true"></span></label>
       <div class="under">
         <button id="demo" type="button" class="second-button">Try it with made-up data</button>
         <button id="demo-investigate" type="button" class="second-button" aria-expanded="false" aria-controls="stories">See a made-up break-in</button>
@@ -59,7 +59,7 @@
     <h2>What happens to your file</h2>
     <ul class="steps">
       <li><h3>It stays in this tab</h3><p>Your file is read inside this browser tab. This page has no code that sends it anywhere, and its security policy tells the browser to refuse network requests from its scripts.</p></li>
-      <li><h3>Kept so you can carry on</h3><p>So that a refresh does not lose your place, this tab keeps the folder, filters, ticks and checked findings, anything typed into a search, any collected file open in the Toolkit, and the name, size and date of what you opened. In Chrome and Edge the browser can also keep a pointer to the file, so it can read it again. The last ten things you opened are also listed on the start page for seven days, with their names, where you were and what you ticked, but not what you searched for. It never keeps a copy of a file or what is in it.</p></li>
+      <li><h3>Kept so you can carry on</h3><p>So that a refresh does not lose your place, this tab keeps the folder, filters, ticks, checked findings and findings set aside, anything typed into a search or as a reason, any collected file open in the Toolkit, and the name, size and date of what you opened. In Chrome and Edge the browser can also keep a pointer to the file, so it can read it again. The last ten things you opened are also listed on the start page for seven days, with their names, where you were, what you ticked and what you set aside, but not what you typed. It never keeps a copy of a file or what is in it.</p></li>
       <li><h3>How to clear it</h3><p>Press Forget all on the start page, or Forget this beside one listing. Anything older than seven days is cleared the next time this page is opened. On a machine other people use, press Forget all before you leave. Clearing this site's data in the browser removes everything.</p></li>
       <li><h3>Mind the machine</h3><p>That policy cannot protect you from browser extensions, page translation, online spell checkers or a changed copy of this page. For client data, use a copy of the page and a machine you trust.</p></li>
       <li><h3>No upload limit</h3><p>Nothing is uploaded, so the limit is this computer's memory. The largest tested are a 1.3 GB raw $MFT and an 800 MB CSV of 1.3 million files. JSON stops at 250 MB.</p></li>
@@ -70,6 +70,7 @@
 <noscript><p>This page needs JavaScript.</p></noscript>
 <script src="patterns.js"></script>
 <script src="worker.js"></script>
+<script src="unpack.js"></script>
 <script src="visuals.js"></script>
 <script src="targets.js"></script>
 <script src="toolkit.js"></script>

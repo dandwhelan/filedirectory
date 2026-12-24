@@ -369,6 +369,31 @@ class EvidenceTests(unittest.TestCase):
         mine = [f for f in got["findings"] if f["name"] == "rclone.exe" and f.get("ran")]
         self.assertTrue(mine, got["findings"])
 
+    def test_a_journal_cut_part_way_through_a_record(self):
+        # Some collectors leave the first bytes off, and then no record starts on eight bytes.
+        names = ["rclone.exe", "a.txt", "minutes of a meeting.docx"] * 40
+        whole = b"".join(usn(200 + i, 77, f"2026-03-12 23:{i % 60:02}:00", 0x80000102, name) + (bytes(512) if i % 7 == 0 else b"") for i, name in enumerate(names))
+        with tempfile.TemporaryDirectory() as tmp:
+            read = lambda data: self.run_worker(*self.files({"C/$Extend/$J": data, "C/$Recycle.Bin/S-1-5-21-1/$IABCDEF.txt": recycled(2, "C:\\a.txt", "2026-03-13 02:00:00", 9)}, Path(tmp)))["evidence"]
+            full = read(whole)
+            self.assertEqual((full["journal"]["seen"], full["journal"].get("cut")), (120, None))
+            for gone in (1, 2, 3, 5, 7):
+                with self.subTest(gone=gone):
+                    got = read(whole[gone:])
+                    self.assertEqual((got["journal"]["seen"], got["journal"]["cut"]), (119, True))
+                    self.assertEqual((got["kinds"]["journal"]["read"], got["failed"]), (1, []))
+            # A piece missing in the middle: what follows is still found.
+            middle = read(whole[:3001] + b"\x55" * 70001 + whole[3001:])
+            self.assertGreater(middle["journal"]["seen"], 110)
+
+    def test_a_journal_with_nothing_in_it_says_so(self):
+        for data, why in ((bytes(70000), "It is empty: it holds nothing but zeros."), (b"\x55\x01" * 9000, "It has data in it, but no change records Trawl can read.")):
+            with self.subTest(why), tempfile.TemporaryDirectory() as tmp:
+                got = self.run_worker(*self.files({"C/$Extend/$J": data, "C/$Recycle.Bin/S-1-5-21-1/$IABCDEF.txt": recycled(2, "C:\\a.txt", "2026-03-13 02:00:00", 9)}, Path(tmp)))["evidence"]
+                self.assertIsNone(got["journal"])
+                self.assertEqual([x["why"] for x in got["failed"]], [why])
+                self.assertEqual(got["kinds"]["journal"]["read"], 0)
+
     def test_a_journal_from_another_drive_is_not_read(self):
         # Record numbers belong to one drive, so D:'s journal must not be given C:'s folders.
         with tempfile.TemporaryDirectory() as tmp:

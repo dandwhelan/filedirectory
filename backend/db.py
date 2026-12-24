@@ -319,6 +319,22 @@ def _migrate(conn: sqlite3.Connection) -> None:
             )
         _mark_applied(conn, 9)
 
+    # 010: findings a reviewer has set aside as not relevant, kept by the
+    # listing's name as listing_checks is. ``finding`` is listings._finding_key.
+    if not _applied(conn, 10):
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS listing_asides (
+                listing_name TEXT NOT NULL,
+                finding INTEGER NOT NULL,
+                why TEXT NOT NULL DEFAULT '',
+                set_at TEXT NOT NULL,
+                PRIMARY KEY (listing_name, finding)
+            ) WITHOUT ROWID
+            """
+        )
+        _mark_applied(conn, 10)
+
     conn.commit()
 
 

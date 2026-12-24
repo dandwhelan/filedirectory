@@ -147,8 +147,9 @@ Frontend (`frontend/src/`):
 | `POST` | `/api/listings?name=&file=` | Import a listing (raw file as the body) |
 | `GET`  | `/api/listing/<id>/{summary,folders,hot-folders,files,reviews,export.csv}` | Query a listing |
 | `GET`  | `/api/listing/<id>/confidence` | Matches by their points (0 to 6) and where the bar is. Every listing query takes `confidence=N` |
-| `GET`  | `/api/listing/<id>/findings` | What Investigate found, the catalogue and the ticked checks |
+| `GET`  | `/api/listing/<id>/findings` | What Investigate found, the catalogue, the ticked checks and what was set aside |
 | `POST` | `/api/listing/<id>/check` | Tick or untick one kind of file on the checklist (`{rule, on}`) |
+| `POST` | `/api/listing/<id>/aside` | Set one finding aside as not relevant, or put it back (`{key, on, why}`) |
 | `GET`  | `/api/listing/<id>/package.html` | Download the ticked folders as an offline copy |
 | `POST` | `/api/listing/<id>/ticks` | Set the ticked folders (`{ticks: {path: bool}}` or `{only_copied: true}`) |
 | `POST` | `/api/listing/<id>/review` | Record a folder decision (append-only) |
@@ -239,7 +240,8 @@ Frontend (`frontend/src/`):
   (`listing_findings`, `listing_forensics`), so a listing from before needs
   importing again. A deleted record is shown to the `Spotter` but only listed as
   a file when deleted records were asked for. Checks are kept by listing name in
-  `listing_checks`; the website keeps them in memory.
+  `listing_checks`, and findings set aside in `listing_asides`; the website
+  keeps both in memory.
 - The Investigate page is `investigate` in `web/explorer.js` and its drawing is
   `V.investigate` in `web/visuals.js`. The switch is only there when the source
   has `findings`, so an offline copy has none. Each question has a colour,
@@ -282,6 +284,17 @@ Frontend (`frontend/src/`):
   `RULE_LEARN` says which card a file rule gets and `SRC_LEARN` which a source
   gets; an event rule names its own (`learn`). "Check this yourself" under a
   finding is `yourself()`, made from the same words.
+- `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar
+  and bodyfiles. `docs/app.js` puts it into the worker as `TRAWL_OPEN`; an
+  offline copy has none, so the worker checks `OPEN` first. `sourcesOf` lays out
+  every archive. `innerZips` opens zips one level deep, and only when the outer
+  zip is not a collection (`COLLECTED`); it refuses two collections together. A
+  source's `path` is unique and has the inner zip's name in front, and `inside`
+  is the path without it, which is what `placeOf` is given. `tarFiles` keeps the
+  files that may be wanted later in one Blob, so a source with `file: null` is
+  listed but `openSource` refuses it. `bodyRow` mirrors `_read_body` in
+  `backend/readers.py`, so change both. `tests/archives.py` writes made-up
+  Deflate64, which Python cannot.
 - Other kinds of evidence are read by a reader in `docs/evidence/<kind>.js`
   (`docs/evidence/README.md` has the contract). `docs/app.js` puts each
   reader's text into the worker ahead of `JEB_WORKER`, as `TRAWL_READ`; with no
@@ -367,6 +380,14 @@ Frontend (`frontend/src/`):
   listing (`plainly` turns an open file's path into a number and drops filters
   that are names). New state worth keeping goes in
   `snapshot()` and `putBack()` in `web/explorer.js`. `tests/test_remember.py`.
+- The dates and "Not relevant" in Investigate are `arrange`, `placeOf` and
+  `setAside` in `web/explorer.js`. `data.findings` is always everything;
+  `data.items` is what the chosen dates leave, so anything that says what was
+  *not* found has to count from `data.findings`. A finding set aside is known by
+  its `key`, a number made from its rule, folder, name and date (`findingKey` in
+  the worker, `_finding_key` in `backend/listings.py`: keep them the same). The
+  report and the findings CSV get the dates as `scope`, from
+  `explorer.scope()`. `tests/test_choices.py`.
 - "Opened before" on the start page is `Remember.recent` (IndexedDB, ten
   entries, a week) and `drawList` in `docs/app.js`. It outlives the tab, so
   `Remember.trim` keeps one step and drops everything typed. A new field in the
@@ -499,5 +520,5 @@ tens of GB. Key facts for planning:
 - Bulk import from .zip or drag-and-drop multi-file.
 - Local auth (password gate + session cookie) for shared LAN use.
 - "Explain this score" — per-import breakdown of score contributions.
-- Evidence still to read: `.tar.gz` and `.7z` collections, and the server
-  version reading evidence at all.
+- Evidence still to read: `.7z` collections, what UAC writes besides its
+  bodyfile, and the server version reading evidence at all.

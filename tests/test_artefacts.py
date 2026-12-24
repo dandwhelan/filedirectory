@@ -221,6 +221,19 @@ class ListingTests(_PiiTestBase):
         with self.assertRaises(ListingError):
             listings.set_check(self.conn, lid, {"rule": "no-such-rule", "on": True})
 
+    def test_a_finding_set_aside_is_kept_by_listing_name(self):
+        lid, got = self.load()
+        key = got["findings"][0]["key"]
+        self.assertEqual(got["aside"], {})
+        self.assertEqual(len({f["key"] for f in got["findings"]}), len(got["findings"]))
+        listings.set_aside(self.conn, lid, {"key": key, "on": True, "why": " Installed by IT "})
+        lid, got = self.load(replace=True)
+        self.assertEqual({k: v[1] for k, v in got["aside"].items()}, {str(key): "Installed by IT"})
+        self.assertEqual(listings.set_aside(self.conn, lid, {"key": str(key), "on": False})["aside"], {})
+        for bad in (12, "no", None, 2 ** 70, -1, float("inf")):
+            with self.assertRaises(ListingError):
+                listings.set_aside(self.conn, lid, {"key": bad, "on": True})
+
     def test_a_listing_from_before_investigate(self):
         lid, _ = self.load()
         self.conn.execute("DELETE FROM listing_forensics WHERE listing_id = ?", (lid,))
