@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+sL+/HKuFkWoE4S53J8rkp2m37ZsX/cVp6asfI8L3d0=' 'sha256-iKyefLGzbF7YNjL19+2Ud0KvNnoqbzXyWLxyNJPkfJo=' 'sha256-Y43kkYZClcBz0t4dzCxeEnuEjpchWmzKYYVT8ui7d4Y=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-JWfF4amJuL4zi67HM5YVbNgBX3EM6e5cCyD6J2b2pDE=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-wuX0fuBv30h6E+4jJsYmIinbipaavDlYSnaqMDXF2ZQ='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+sL+/HKuFkWoE4S53J8rkp2m37ZsX/cVp6asfI8L3d0=' 'sha256-iKyefLGzbF7YNjL19+2Ud0KvNnoqbzXyWLxyNJPkfJo=' 'sha256-Gkvku41FqQEcEGgZyCxIsgFA+AuH+LvZXeNEN7sWTeg=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-JWfF4amJuL4zi67HM5YVbNgBX3EM6e5cCyD6J2b2pDE=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-NX+I/0x8vFnNLv4ZfFqCwoQKtGlI/CZHvGeypklJs30='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -263,7 +263,8 @@ i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .inv-brush { fill:color-mix(in srgb, var(--accent) 14%, transparent); stroke:var(--accent); stroke-width:1.5; pointer-events:none; } .inv:not([data-view="time"]) .inv-brush { display:none; }
 .inv-ring { fill:none; stroke:var(--ink); stroke-width:2; pointer-events:none; } .inv-span { fill:var(--c); fill-opacity:.45; pointer-events:none; } .inv-sweep { stroke:var(--accent); stroke-width:2; pointer-events:none; }
 .finding { margin-top:16px; border:1px solid var(--line); border-radius:12px; padding:14px 20px 18px; background:var(--side); overflow-wrap:anywhere; }
-.finding-top { display:flex; align-items:center; gap:8px; } .finding-top .gap { flex:1; } .finding-top button { padding:4px 12px; border-radius:8px; border:1px solid var(--line); background:var(--panel); font-size:14px; } .finding-top button:hover:not(:disabled) { background:var(--hover); } .finding-top button:disabled { opacity:.45; }
+.finding-top { display:flex; align-items:center; gap:8px; } .finding-top .gap { flex:1; } .finding-top button { padding:4px 12px; white-space:nowrap; border-radius:8px; border:1px solid var(--line); background:var(--panel); font-size:14px; } .finding-top button:hover:not(:disabled) { background:var(--hover); } .finding-top button:disabled { opacity:.45; }
+@media (max-width:560px) { .finding-top { flex-wrap:wrap; } .finding-top > .small { flex:1 0 100%; } .finding-top .gap { display:none; } }
 .finding-q { display:flex; align-items:center; gap:8px; margin:12px 0 2px; font-size:14px; color:var(--soft); }
 .weight { margin-left:6px; padding:0 9px; border-radius:20px; font-size:12.5px; border:1px solid var(--line); color:var(--ink); } .weight.w3 { background:var(--ink); color:var(--panel); border-color:transparent; font-weight:600; } .weight.w2 { border-color:var(--soft); }
 .finding h3 { font-size:21px; margin:0; } .finding-when { margin:6px 0 0; } .gone-tag { margin-left:12px; padding:0 8px; border-radius:6px; border:1.5px solid currentColor; font-size:13px; }
@@ -2855,7 +2856,7 @@ window.Explorer = (() => {
           justNow(f),
           el("div", { className: "finding-top" }, el("span", { className: "small" }, `${marks === "marks" ? "Mark" : "Finding"} ${num(place + 1)} of ${num(shownNow.length)}, in time order`), el("span", { className: "gap" }),
             source.aside ? el("button", { type: "button", className: "aside-button", title: away ? "Show it with the others again" : "Set this one finding aside. It can be put back.", onclick: () => setAside(f, !away) }, away ? "Put back" : "Not relevant") : "", step(-1), step(1)),
-          away ? el("div", { className: "set-aside" }, el("p", {}, el("b", {}, "Set aside as not relevant"), " on " + clock(data.aside[f.key][0]) + " UTC. The report lists it apart from the others."), reasonOf(f)) : "",
+          away ? el("div", { className: "set-aside" }, el("p", {}, el("b", {}, "Set aside as not relevant"), " on " + clock(data.aside[f.key][0]) + " UTC. " + (report ? "The report lists it apart from the others." : "It stays set aside for this listing until it is put back.")), reasonOf(f)) : "",
           el("p", { className: "finding-q" }, el("i", { className: "dot q" + it.q }), questions[it.q].title, el("span", { className: "weight w" + r.weight }, WEIGHTS[r.weight])),
           el("h3", {}, r.title, explain(learnOf(r))),
           el("p", { className: "finding-when" }, ...when, tag ? el("span", { className: "gone-tag" }, tag) : ""),
@@ -3131,7 +3132,7 @@ window.Explorer = (() => {
       function asideList() {
         const mine = items.filter((it) => isAside(it.f) && !it.run), rows = mine.slice(0, 200).map((it) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { inv.aside = true; if (it.f.calm) inv.calm = true; inv.from.clear(); inv.picked = it.index; refilter(); choose(it.index, true); } }, it.rule.title + (label(it) ? ": " + label(it) : "")),
           whyLine(it.f), el("button", { type: "button", className: "link back", ariaLabel: "Put back: " + it.rule.title, onclick: () => setAside(it.f, false) }, "Put back")));
-        return el("details", { className: "absent", open: inv.asideOpen, ontoggle: (e) => { inv.asideOpen = e.target.open; } }, el("summary", {}, `Not relevant (${num(mine.length)})`), el("p", { className: "small" }, "You set these aside. The report lists them apart from the others."),
+        return el("details", { className: "absent", open: inv.asideOpen, ontoggle: (e) => { inv.asideOpen = e.target.open; } }, el("summary", {}, `Not relevant (${num(mine.length)})`), el("p", { className: "small" }, "You set these aside. " + (report ? "The report lists them apart from the others." : "They stay set aside for this listing until they are put back.")),
           el("ul", { className: "calm-list" }, ...rows), mine.length > rows.length ? el("p", { className: "small" }, `And ${num(mine.length - rows.length)} more. Press Not relevant above to see them all.`) : "");
       }
       function paintList() {
