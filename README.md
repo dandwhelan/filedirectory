@@ -244,11 +244,13 @@ once it has been looked at. The server keeps the ticks with the listing's name.
 list and **Next** to the days that matter. A finding stays when any record of it
 is in those dates, so a tool copied on years ago and run last week is still
 there, placed at the time it ran. One with no date at all is kept and counted.
-The report covers the same dates and says how many findings it leaves out.
+The browser-only version's report covers the same dates and says how many
+findings it leaves out.
 
 **Not relevant.** Press it on a finding you can explain, with a reason if you
 like. It moves to a list of its own, from which it can be put back, and the
-report lists it apart with your reason, so nothing disappears without a trace.
+browser-only version's report lists it apart with your reason, so nothing
+disappears without a trace.
 The server keeps these with the listing's name, as it does the ticks.
 The browser-only version keeps them until the tab is closed.
 

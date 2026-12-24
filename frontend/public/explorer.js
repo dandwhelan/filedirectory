@@ -1212,7 +1212,7 @@ window.Explorer = (() => {
           justNow(f),
           el("div", { className: "finding-top" }, el("span", { className: "small" }, `${marks === "marks" ? "Mark" : "Finding"} ${num(place + 1)} of ${num(shownNow.length)}, in time order`), el("span", { className: "gap" }),
             source.aside ? el("button", { type: "button", className: "aside-button", title: away ? "Show it with the others again" : "Set this one finding aside. It can be put back.", onclick: () => setAside(f, !away) }, away ? "Put back" : "Not relevant") : "", step(-1), step(1)),
-          away ? el("div", { className: "set-aside" }, el("p", {}, el("b", {}, "Set aside as not relevant"), " on " + clock(data.aside[f.key][0]) + " UTC. The report lists it apart from the others."), reasonOf(f)) : "",
+          away ? el("div", { className: "set-aside" }, el("p", {}, el("b", {}, "Set aside as not relevant"), " on " + clock(data.aside[f.key][0]) + " UTC. " + (report ? "The report lists it apart from the others." : "It stays set aside for this listing until it is put back.")), reasonOf(f)) : "",
           el("p", { className: "finding-q" }, el("i", { className: "dot q" + it.q }), questions[it.q].title, el("span", { className: "weight w" + r.weight }, WEIGHTS[r.weight])),
           el("h3", {}, r.title, explain(learnOf(r))),
           el("p", { className: "finding-when" }, ...when, tag ? el("span", { className: "gone-tag" }, tag) : ""),
@@ -1488,7 +1488,7 @@ window.Explorer = (() => {
       function asideList() {
         const mine = items.filter((it) => isAside(it.f) && !it.run), rows = mine.slice(0, 200).map((it) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { inv.aside = true; if (it.f.calm) inv.calm = true; inv.from.clear(); inv.picked = it.index; refilter(); choose(it.index, true); } }, it.rule.title + (label(it) ? ": " + label(it) : "")),
           whyLine(it.f), el("button", { type: "button", className: "link back", ariaLabel: "Put back: " + it.rule.title, onclick: () => setAside(it.f, false) }, "Put back")));
-        return el("details", { className: "absent", open: inv.asideOpen, ontoggle: (e) => { inv.asideOpen = e.target.open; } }, el("summary", {}, `Not relevant (${num(mine.length)})`), el("p", { className: "small" }, "You set these aside. The report lists them apart from the others."),
+        return el("details", { className: "absent", open: inv.asideOpen, ontoggle: (e) => { inv.asideOpen = e.target.open; } }, el("summary", {}, `Not relevant (${num(mine.length)})`), el("p", { className: "small" }, "You set these aside. " + (report ? "The report lists them apart from the others." : "They stay set aside for this listing until they are put back.")),
           el("ul", { className: "calm-list" }, ...rows), mine.length > rows.length ? el("p", { className: "small" }, `And ${num(mine.length - rows.length)} more. Press Not relevant above to see them all.`) : "");
       }
       function paintList() {
