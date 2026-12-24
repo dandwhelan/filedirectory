@@ -5,3 +5,12 @@
 .carry-buttons { display:flex; flex-wrap:wrap; gap:12px; margin-top:14px; }
 .start .carry:not([hidden]) + .landing { margin-top:28px !important; }
 .carry:not([hidden]) + .landing > :first-child { padding-top:0; }
+/* Beside the card, or under it, what was opened before: one row each, and what went wrong with a row stays in it. */
+.carry-list:not(:empty) { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); } .carry-now:empty + .carry-list { margin-top:0; padding-top:0; border-top:0; }
+.carry-top { display:flex; align-items:baseline; justify-content:space-between; gap:14px; } .carry-list h3 { font-size:16px; } .carry-list .link { font-size:15px; }
+.carry-list ul { margin:6px -10px 0; } .carry-list li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; } .carry-list li + li { border-top:1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.carry-open { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 14px; padding:9px 10px; border-radius:9px; } .carry-open:hover { background:var(--hover); } .carry-open b { font-weight:600; overflow-wrap:anywhere; } .carry-open:hover b { color:var(--accent); }
+.carry-list .round { color:var(--soft); } .carry-list .round .icon { width:17px; height:17px; } .carry-list li > .small, .carry-list li > .carry-buttons { grid-column:1 / -1; margin:0; padding:0 10px 10px; } .carry-list .second-button { padding:6px 13px; font-size:15px; } .carry-list > .link { margin-top:8px; }
+@media (min-width:961px) {
+  .start .carry:not([hidden]):has(.carry-now:not(:empty)):has(.carry-list:not(:empty)) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:0 34px; } .carry-now:not(:empty) + .carry-list:not(:empty) { margin-top:0; padding:2px 0 0 34px; border-top:0; border-left:1px solid var(--line); }
+}

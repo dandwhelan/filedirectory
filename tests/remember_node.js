@@ -53,5 +53,11 @@ const folder = (name, ...inside) => ({ kind: "directory", name, async *entries()
     yes: await Remember.allowed([locked("granted")], true),
     no: await Remember.allowed([locked("denied")], true),
   };
+  const step = { place: "folder", folder: 1 };
+  out.trimmed = {
+    find: Remember.trim({ v: 1, key: "k", base: 3, pos: 1, ticks: [4], stack: [step, { place: "find", folder: 7, q: "Jane Example" }], inv: { view: "time", q: "Jane" } }),
+    tool: Remember.trim({ v: 1, base: 0, pos: 1, stack: [{ place: "find", q: "Jane" }, { place: "toolkit", folder: 0, q: "Jane", tk: { tool: "prefetch", mark: 12, q: "Jane" } }] }),
+    none: Remember.trim(null),
+  };
   console.log(JSON.stringify(out));
 })();

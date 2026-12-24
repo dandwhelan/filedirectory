@@ -137,9 +137,15 @@
       live.saved = Remember.write({ v: 1, label: live.label, made: live.made, real: live.real, handles: !!live.stored,
         aside: $("browser").hidden, used: live.used, place: live.place });
       if (live.stored && Date.now() - live.touched > 36e5) { live.touched = Date.now(); Remember.handles.put(live.handles); }
+      if (live.listed && !listing) listing = setTimeout(() => { listing = 0; if (live) enlist(live); }, 3000);
     }
     guardLeaving();
   }
+  // The list of what was opened before. A listing is on it once its files have been looked at again.
+  let recents = [], listing = 0, asking = null, allRows = false;
+  const idOf = (job) => job.real ? job.real.print + "|" + (job.made ? job.made.story || "made" : "") : "";
+  const enlist = (job) => job.listed ? Remember.recent.put({ id: idOf(job), when: Date.now(), label: job.label, made: job.made, real: job.real,
+    used: job.used, place: Remember.trim(job.place), handles: job.stored || job.pointed ? job.handles : null }) : Promise.resolve(false);
   // Keep the pointers to the files, but only if reading them again gives the same files. Some browsers leave
   // files out of a folder, shortcuts among them.
   async function keepHandles(job) {
@@ -152,34 +158,92 @@
     if (!stored) await Remember.handles.drop();
     if (live !== job) return;
     if (job.forgotten) { Remember.handles.drop(); return; }
-    job.stored = !!stored;
+    job.stored = job.pointed = !!stored;
+    job.listed = !!job.real;
     job.touched = Date.now();
+    enlist(job);
     keep();
   }
   addEventListener("pagehide", () => {
     if (!live || live.forgotten) return;
     if (live.place && live.explorer?.snapshot) live.place = live.explorer.snapshot();
     keep();
+    enlist(live);
   });
 
   // ------------------------------------------------------------- the card on the start page
 
+  const carryNow = el("div", { className: "carry-now" }), carryList = el("div", { className: "carry-list" });
+  $("carry").append(carryNow, carryList);
+  const showCarry = () => { $("carry").hidden = !carryNow.childNodes.length && !carryList.childNodes.length; };
   function card(label, words, buttons) {
-    $("carry").replaceChildren(el("h2", {}, "Carry on with ", el("span", {}, label)), el("p", { role: "status" }, words),
+    carryNow.replaceChildren(el("h2", {}, "Carry on with ", el("span", {}, label)), el("p", { role: "status" }, words),
       el("div", { className: "carry-buttons" }, ...buttons.map(([text, act], i) => el("button", { type: "button", className: i === buttons.length - 1 ? "second-button" : "main-button", onclick: act }, text))));
-    $("carry").hidden = false;
+    showCarry();
+    drawList();
   }
-  const noCard = () => { $("carry").hidden = true; $("carry").replaceChildren(); };
+  const noCard = () => { carryNow.replaceChildren(); showCarry(); drawList(); };
+
+  const ago = (when) => {
+    const minutes = Math.round((Date.now() - when) / 6e4), hours = Math.round(minutes / 60), days = Math.round(hours / 24);
+    return minutes < 2 ? "just now" : minutes < 60 ? `${minutes} minutes ago` : hours < 2 ? "an hour ago" : hours < 24 ? `${hours} hours ago` : days < 2 ? "yesterday" : `${days} days ago`;
+  };
+  // What was opened before, under the card: a press opens it where it was left.
+  function drawList() {
+    const own = live ? idOf(live) : pending ? idOf(pending) : "", rows = recents.filter((r) => r.id !== own), few = 3;
+    if (!rows.length) { carryList.replaceChildren(); showCarry(); return; }
+    const on = carryNow.childNodes.length;
+    const row = (was) => {
+      const said = el("p", { className: "small", role: "status" }), more = el("div", { className: "carry-buttons" }), item = el("li", {});
+      const tell = (words, buttons) => {
+        said.textContent = words;
+        more.replaceChildren(...buttons.map(([text, act]) => el("button", { type: "button", className: "second-button", onclick: act }, text)));
+        if (!said.isConnected) item.append(said, more);
+      };
+      const files = was.real.count;
+      item.append(el("button", { type: "button", className: "carry-open", onclick: () => resume(true, was, tell) },
+        el("b", {}, was.label), el("small", {}, `${files > 1 ? num(files) + " files, " : ""}${size(+was.real.print.split(".")[1])}, opened ${ago(was.when)}`)),
+      el("button", { type: "button", className: "round", title: "Forget this", ariaLabel: "Forget " + was.label, onclick: () => forgetOne(was) }, icon("close")));
+      return item;
+    };
+    carryList.replaceChildren(
+      el("div", { className: "carry-top" }, el(on ? "h3" : "h2", {}, "Opened before"), el("button", { type: "button", className: "link", onclick: forgetAll }, "Forget all")),
+      el("ul", {}, ...rows.slice(0, allRows ? rows.length : few).map(row)),
+      ...(rows.length > few && !allRows ? [el("button", { type: "button", className: "link", onclick: () => { allRows = true; drawList(); } }, `Show ${rows.length - few} more`)] : []));
+    showCarry();
+  }
+  async function readList() {
+    recents = await Remember.recent.list();
+    drawList();
+  }
+  async function forgetOne(was) {
+    recents = recents.filter((r) => r !== was);
+    drawList();
+    await Remember.recent.drop(was.id);
+  }
+  function forgetAll() {
+    if (live) live.listed = false;
+    recents = [];
+    drawList();
+    Remember.recent.clear();
+  }
 
   function startPage() {
     screen("start");
     if (live) card(live.label, "It is still open in this tab, where you left it.", [["Carry on", goBackIn], ["Forget this", forgetIt]]);
     else if (pending) offer();
     else noCard();
+    readList();
   }
 
   function forgetIt() {
+    const was = live || pending;
     Remember.forget();
+    if (was && was.real) {
+      was.listed = false;
+      recents = recents.filter((r) => r.id !== idOf(was));
+      Remember.recent.drop(idOf(was));
+    }
     pending = null;
     if (live) dispose(live);
     live = null;
@@ -208,30 +272,39 @@
   const storyOf = (made) => made && window.JEB_SAMPLE.stories.find((s) => s.id === made.story) || null;
 
   // Read a listing from before a refresh again. ``clicked`` is true from the card's button, when the browser
-  // may be asked for permission.
-  async function resume(clicked) {
-    const was = pending;
+  // may be asked for permission. One from the list brings ``tell``, which says what went wrong in its own row.
+  async function resume(clicked, was = pending, tell = null) {
     if (!was) return;
+    asking = was;
     let real = [], handles = null;
-    const stale = () => pending !== was || next || live;
+    const stale = () => asking !== was || next || (!tell && (pending !== was || live));
+    const trouble = (words, buttons) => tell ? tell(words, buttons) : card(was.label, words, [...buttons, ["Forget this", forgetIt]]);
     if (was.real) {
-      handles = was.handles ? await Remember.handles.get() : null;
+      handles = tell ? was.handles : was.handles ? await Remember.handles.get() : null;
       if (stale()) return;
-      if (!handles) { was.handles = false; offer(); return; }
+      if (!handles) {
+        if (tell) tell(chooseAgain(was), [[was.real.count > 1 ? "Choose the files" : "Choose the file", () => pick(false)]]);
+        else { was.handles = false; offer(); }
+        return;
+      }
       const may = await Remember.allowed(handles, clicked);
       if (stale()) return;
-      if (!may) { offer(clicked ? DENIED : ""); return; }
+      if (!may) {
+        if (tell) tell("The browser did not allow it.", [["Try again", () => resume(true, was, tell)]]);
+        else offer(clicked ? DENIED : "");
+        return;
+      }
       try { real = await Remember.filesFrom(handles); } catch (e) {
-        if (!stale()) card(was.label, e && e.name === "NotFoundError"
+        if (!stale()) trouble(e && e.name === "NotFoundError"
           ? "It could not be found. It may have been moved, renamed or deleted since you were last here."
           : "It could not be read. It may be in use, or the drive it is on may be gone.",
-          [["Try again", () => resume(true)], ["Forget this", forgetIt]]);
+          [["Try again", () => resume(true, was, tell)]]);
         return;
       }
       if (stale()) return;
       if (Remember.print(real) !== was.real.print) {
-        card(was.label, "It has changed since you were last here, so your earlier place cannot be used.",
-          [["Open it as it is now", () => load({ real, handles, made: was.made })], ["Forget this", forgetIt]]);
+        trouble("It has changed since you were last here, so your earlier place cannot be used.",
+          [["Open it as it is now", () => { Remember.recent.drop(idOf(was)); load({ real, handles, made: was.made }); }]]);
         return;
       }
     }
@@ -242,7 +315,11 @@
   function chosenFiles(real, handles) {
     if (!real.length) return;
     const was = !live && pending && pending.real ? pending : null;
-    if (was && Remember.print(real) === was.real.print) load({ real, handles, made: was.made, was });
+    const print = Remember.print(real), known = recents.find((r) => !r.made && r.real.print === print);
+    // One from the list goes back to its place too, unless it was asked for with other countries or records this time.
+    const alike = known && (asking === known || JSON.stringify(known.used) === JSON.stringify({ countries, deleted: $("deleted").checked }));
+    if (was && print === was.real.print) load({ real, handles, made: was.made, was });
+    else if (alike && known.place && !(live && idOf(live) === known.id)) load({ real, handles, was: known, note: "You have opened this before, so this is where you left it." });
     else load({ real, handles, note: was ? "This is not the same file as before, so your earlier place was not used." : "" });
   }
 
@@ -257,6 +334,7 @@
     const fromListing = !!(live && !$("browser").hidden) || !!next?.fromListing;
     if (live && !$("browser").hidden) live.resumeAt = position();
     dropNext();
+    if (live) enlist(live);
     if (was) {
       countries = was.used.countries.filter((code) => known.has(code));
       for (const box of $("countries").querySelectorAll("input")) box.checked = countries.includes(box.value);
@@ -272,9 +350,9 @@
       // A made-up break-in opens on Investigate.
       start: told && !was && !more ? "investigate" : "",
       used: { countries: [...countries], deleted: $("deleted").checked },
-      // Pointers that have just been read back are already kept.
-      stored: !!(was && handles), touched: Date.now(),
-      place: was ? was.place : null,
+      // Pointers that have just been read back are already kept. One from the list has an ``id``: it is new to this tab.
+      stored: !!(was && handles && !was.id), touched: Date.now(),
+      place: was && was.place ? was.id ? { ...was.place, key: "explorer" + Date.now() + Math.random() } : was.place : null,
       waiting: new Map(), custom: false, explorer: null,
     };
     next = job;
@@ -443,8 +521,13 @@
     say([job.note, ...(s.warnings.length ? [`Read as ${s.format}.`, ...s.warnings] : [])].filter(Boolean).join(" "), true);
   }
 
-  // The start page, with the listing held until another is opened. What was kept about it is cleared.
+  // The start page, with the listing held until another is opened. A refresh no longer brings it back, but it stays
+  // on the list of what was opened before.
   function openAnother() {
+    if (live.explorer?.snapshot && live.place) live.place = live.explorer.snapshot();
+    enlist(live);
+    held = false;
+    say("");
     live.forgotten = true;
     live.stored = live.saved = false;
     Remember.forget();
@@ -611,6 +694,7 @@
     // Read it straight away, unless they were on the start page or the browser has to ask first.
     if (!pending.aside && (!pending.real || pending.handles)) resume(false);
   } else toHome();
+  readList();
 
   if (!window.DecompressionStream) say("This browser is old. Zip and gzip files will not open. Use a current Chrome, Edge or Firefox.");
 })();
