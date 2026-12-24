@@ -102,12 +102,13 @@ window.Remember = (() => {
   // A place as the list keeps it: the last step only, and nothing that was typed, which may be somebody's name.
   function trim(place) {
     if (!place || !Array.isArray(place.stack)) return null;
-    const { key, inv, aside, ...rest } = place, here = place.stack[place.pos] || place.stack[0] || {};
+    const { key, inv, relevant, aside, ...rest } = place, here = place.stack[place.pos] || place.stack[0] || {};
     const step = !here.place || here.place === "find" ? { place: "folder", folder: here.folder || 0 } : { ...here };
     delete step.q;
     if (step.tk) { step.tk = { ...step.tk }; delete step.tk.q; }
-    // What was set aside in Investigate stays set aside, without the reason somebody typed.
-    const put = aside ? { aside: Object.fromEntries(Object.entries(aside).map(([finding, [when]]) => [finding, [when, ""]])) } : {};
+    // What was marked in Investigate stays marked, without the note somebody typed.
+    const put = {};
+    for (const [as, marks] of [["relevant", relevant], ["aside", aside]]) if (marks) put[as] = Object.fromEntries(Object.entries(marks).map(([finding, [when]]) => [finding, [when, ""]]));
     return { ...rest, ...put, base: 0, pos: 0, stack: [step], ...(inv ? { inv: { ...inv, q: "" } } : {}) };
   }
 

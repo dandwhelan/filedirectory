@@ -67,7 +67,7 @@ function sourceFor(names, copied) {
     findings: () => call(`/api/listing/${listing.id}/findings`),
     learn: window.TRAWL_LEARN || {},
     check: (o) => post("check", o),
-    aside: (o) => post("aside", o),
+    mark: (o) => post("mark", o),
     // The confidence bar: with a number it is moved there. It is kept for as long as the listing is open.
     bar: async (level) => {
       if (level === undefined) return call(url("confidence"));

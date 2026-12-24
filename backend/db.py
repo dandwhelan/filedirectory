@@ -335,6 +335,12 @@ def _migrate(conn: sqlite3.Connection) -> None:
         )
         _mark_applied(conn, 10)
 
+    # 011: the same table also keeps the findings marked relevant, and ``why``
+    # is then the note on one. A finding has one mark or none.
+    if not _applied(conn, 11):
+        conn.execute("ALTER TABLE listing_asides ADD COLUMN relevant INTEGER NOT NULL DEFAULT 0")
+        _mark_applied(conn, 11)
+
     conn.commit()
 
 

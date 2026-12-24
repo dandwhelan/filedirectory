@@ -46,7 +46,7 @@ class RememberTest(unittest.TestCase):
     def test_the_list_keeps_nothing_that_was_typed(self):
         trimmed = self.out["trimmed"]
         self.assertNotIn("Jane", json.dumps(trimmed))
-        self.assertEqual(trimmed["find"], {"v": 1, "base": 0, "pos": 0, "ticks": [4], "aside": {"12345": ["2026-03-12T10:00:00Z", ""]}, "stack": [{"place": "folder", "folder": 7}], "inv": {"view": "time", "q": ""}})
+        self.assertEqual(trimmed["find"], {"v": 1, "base": 0, "pos": 0, "ticks": [4], "relevant": {"777": ["2026-03-12T11:00:00Z", ""]}, "aside": {"12345": ["2026-03-12T10:00:00Z", ""]}, "stack": [{"place": "folder", "folder": 7}], "inv": {"view": "time", "q": ""}})
         self.assertEqual(trimmed["tool"]["stack"], [{"place": "toolkit", "folder": 0, "tk": {"tool": "prefetch", "mark": 12}}])
         self.assertIsNone(trimmed["none"])
 

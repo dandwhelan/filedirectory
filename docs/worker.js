@@ -352,7 +352,7 @@ window.JEB_WORKER = function jebWorker() {
       // Investigate: last opened as Unix seconds, and what the artefact rules found.
       accessed: new Numbers(Uint32Array), spots: new Map(), copies: new Set(), hereOf: [], examined: 0, goneSeen: 0,
       checked: new Map(),
-      aside: new Map(), // findings set aside by hand as not relevant: the finding's key, then when and why
+      relevant: new Map(), aside: new Map(), // findings marked by hand as relevant or not: the finding's key, then when and the note
     };
   }
 
@@ -3139,13 +3139,58 @@ window.JEB_WORKER = function jebWorker() {
     return found;
   }
   // The choices made by hand, so a page that was refreshed can put them back. Folders are given by number.
-  function choices({ ticks, checked, aside }) {
+  const listed = (marks) => Object.fromEntries(marks);
+  function choices({ ticks, checked, relevant, aside }) {
     if (ticks) { L.ticks = new Map(ticks.filter(([seq]) => L.paths[seq] !== undefined).map(([seq, on]) => [L.paths[seq], !!on])); applyTicks(); }
     if (checked) L.checked = new Map(Object.entries(checked).map(([rule, when]) => [rule, String(when)]));
-    if (aside) L.aside = new Map(Object.entries(aside).map(([key, [when, why]]) => [key, [String(when), String(why)]]));
+    for (const [as, given] of [["relevant", relevant], ["aside", aside]]) if (given) L[as] = new Map(Object.entries(given).map(([key, [when, why]]) => [key, [String(when), String(why)]]));
     const out = [];
     if (L.ticks.size) L.paths.forEach((path, seq) => { if (L.ticks.has(path)) out.push([seq, L.ticks.get(path)]); });
-    return { custom: L.ticks.size > 0, ticks: out, checked: Object.fromEntries(L.checked), aside: Object.fromEntries(L.aside) };
+    return { custom: L.ticks.size > 0, ticks: out, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside) };
+  }
+
+  // A review is what a person did here, saved as a file to carry on from another day or on another computer: folders
+  // ticked, kinds checked, findings marked, notes and the chosen dates. Folders and findings are numbers (markOf), so
+  // the only words in it are the listing's name and what was typed.
+  const REVIEW = "Trawl review", isTime = (x, shape) => typeof x === "string" && shape.test(x) && Number.isFinite(Date.parse(x));
+  const isStamp = (x) => isTime(x, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/), isDay = (x) => isTime(x, /^\d{4}-\d\d-\d\d$/);
+  const printOf = () => markOf(L.paths.length + "\n" + L.paths.join("\n"));
+  function review({ name, dates = null }) {
+    const made = { what: REVIEW, v: 1, saved: nowStamp(), listing: { name: String(name || ""), files: L.examined, print: printOf() },
+      ticks: [...L.ticks].map(([path, on]) => [markOf(path), on]), checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside), dates };
+    return new Blob([JSON.stringify(made, null, 1), "\n"], { type: "application/json" });
+  }
+  // Put a saved review back. It could come from anywhere, so nothing in it is used that is not of the right shape.
+  // One from another listing is only described, until ``sure``. What is marked here already stays, unless the file's
+  // mark on the same finding is newer: two people's reviews can be put together like that.
+  function restore({ text, sure = false }) {
+    let r = null;
+    try { r = JSON.parse(String(text).replace(/^\ufeff/, "")); } catch { /* said below */ }
+    if (!r || r.what !== REVIEW) throw new ListingError("That is not a saved review. Choose a file that Save review made.");
+    if (r.v !== 1) throw new ListingError("That review was saved by a newer copy of Trawl than this one. Use the newer copy to load it.");
+    const pairs = (x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.entries(x) : []);
+    const marks = (as) => pairs(r[as]).filter(([key, v]) => /^\d{1,16}$/.test(key) && Array.isArray(v) && isStamp(v[0])).map(([key, [when, why]]) => [key, as, when, noteOf(why)]);
+    const got = findings(), here = new Set(got.ready ? got.findings.map((f) => String(f.key)) : []), kinds = new Set(got.ready ? got.catalogue.rules.map((x) => x.id) : []);
+    const marked = [...marks("relevant"), ...marks("aside")], fits = marked.filter(([key]) => here.has(key)).length;
+    const from = r.listing && typeof r.listing === "object" ? r.listing : {};
+    const same = from.print === printOf() || (marked.length > 0 && fits === marked.length);
+    if (!same && !sure) return { other: true, name: String(from.name || "").slice(0, 200), files: Number(from.files) || 0, saved: isStamp(r.saved) ? r.saved : "", marks: marked.length, fits };
+    for (const [key, as, when, why] of marked) {
+      const now = L.relevant.get(key) || L.aside.get(key);
+      if (now && now[0] > when) continue;
+      L.relevant.delete(key);
+      L.aside.delete(key);
+      L[as].set(key, [when, why]);
+    }
+    let checked = 0;
+    for (const [rule, when] of pairs(r.checked)) if (kinds.has(rule) && isStamp(when)) { checked++; if (!(L.checked.get(rule) > when)) L.checked.set(rule, when); }
+    const ticks = new Map((Array.isArray(r.ticks) ? r.ticks : []).filter((x) => Array.isArray(x) && Number.isSafeInteger(x[0])).map(([mark, on]) => [mark, !!on]));
+    let ticked = 0;
+    if (ticks.size) for (const path of L.paths) { const mark = markOf(path); if (ticks.has(mark)) { L.ticks.set(path, ticks.get(mark)); ticked++; } }
+    if (ticked) applyTicks();
+    const day = (x) => (isDay(x) ? x : ""), d = r.dates && typeof r.dates === "object" ? { from: day(r.dates.from), to: day(r.dates.to) } : null;
+    const fit = (as) => marked.filter(([key, is]) => is === as && here.has(key)).length;
+    return { relevant: fit("relevant"), aside: fit("aside"), checked, ticked, missing: marked.length - fits, custom: L.ticks.size > 0, dates: d && (d.from || d.to) && !(d.from && d.to && d.from > d.to) ? d : null };
   }
 
   const nameOf = (path) => path.slice(path.lastIndexOf("\\") + 1);
@@ -3399,7 +3444,7 @@ window.JEB_WORKER = function jebWorker() {
     return rows.map((r, n) => (of[n].length < rule.pack ? [r] : of[n][0] === n ? of[n].map((k) => rows[k]) : null)).filter(Boolean);
   }
 
-  // What a finding is known by when it is set aside: a number, so it says nothing of the name. It has to stay the
+  // What a finding is known by when it is marked: a number, so it says nothing of the name. It has to stay the
   // same when more evidence is added. As listings._finding_key.
   const findingKey = (...parts) => markOf(parts.join("|"));
 
@@ -3465,14 +3510,17 @@ window.JEB_WORKER = function jebWorker() {
         catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules, ...extra.rules].map((r) => Object.fromEntries(shown.map((k) => [k, r[k]]))) } };
     }
     return { ready: true, format: FORMATS[L.format], utc: ["raw", "mft", "chainsaw", "body"].includes(L.format), partial: L.format === "chainsaw",
-      examined: L.examined, gone: L.goneSeen, ...L.found, checked: Object.fromEntries(L.checked), aside: Object.fromEntries(L.aside),
+      examined: L.examined, gone: L.goneSeen, ...L.found, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside),
       unread: E && !E.journal && E.kinds.get("journal") ? ["journal"] : [] };
   }
 
-  // Set one finding aside as not relevant, with a reason or without, or put it back.
-  function aside({ key, on, why }) {
-    if (on) L.aside.set(String(key), [new Date().toISOString().slice(0, 19) + "Z", String(why || "").trim().slice(0, 300)]); else L.aside.delete(String(key));
-    return { aside: Object.fromEntries(L.aside) };
+  const nowStamp = () => new Date().toISOString().slice(0, 19) + "Z", noteOf = (text) => String(text || "").trim().slice(0, 300);
+  // Mark one finding "relevant" or "aside" (not relevant), with a note or without, or take its mark off.
+  function mark({ key, as, why }) {
+    L.relevant.delete(String(key));
+    L.aside.delete(String(key));
+    if (as === "relevant" || as === "aside") L[as].set(String(key), [nowStamp(), noteOf(why)]);
+    return { relevant: listed(L.relevant), aside: listed(L.aside) };
   }
 
   // Kept for as long as the page is open.
@@ -3514,11 +3562,11 @@ window.JEB_WORKER = function jebWorker() {
       const where = (f) => (f.source === "journal" ? "Change journal" : f.source === "bin" ? "Recycle Bin" : f.source === "event" ? f.event.by : f.source === "record" ? [...new Set(f.said.map((x) => x.by))].join(", ") : "File list");
       const told = (x) => [x.t, x.by + ":", x.what, x.who ? "(" + x.who + ")" : "", x.detail].filter(Boolean).join(" ");
       if (kind === "findings") {
-        write(["Question", "Finding", "Strength", "Checked", "Not relevant", "Why not relevant", "In the chosen dates", "Folder", "File", "Size (bytes)", "When", "Created", "Last changed", "Last opened", "State", "Seen in",
+        write(["Question", "Finding", "Strength", "Checked", "Marked", "Note", "In the chosen dates", "Folder", "File", "Size (bytes)", "When", "Created", "Last changed", "Last opened", "State", "Seen in",
           "Times run", "Last runs", "In the change journal", "Other records", "Where to look", "Shows", "Cannot show", "Next"]);
         for (const f of got.findings) {
-          const r = rules.get(f.rule), away = got.aside[f.key];
-          write([questions.get(r.question), r.title, strength[r.weight], got.checked[r.id] ? "Yes" : "", away ? "Yes" : "", away ? away[1] : "", scope ? (scope.at[f.id] === undefined ? "No" : "Yes") : "", f.folder, f.name, f.source === "journal" ? "" : f.size, f.when, f.created, f.modified, f.accessed,
+          const r = rules.get(f.rule), kept = got.relevant[f.key], away = got.aside[f.key];
+          write([questions.get(r.question), r.title, strength[r.weight], got.checked[r.id] ? "Yes" : "", kept ? "Relevant" : away ? "Not relevant" : "", (kept || away || ["", ""])[1], scope ? (scope.at[f.id] === undefined ? "No" : "Yes") : "", f.folder, f.name, f.source === "journal" ? "" : f.size, f.when, f.created, f.modified, f.accessed,
             f.source === "bin" ? "In the Recycle Bin" : f.source === "record" ? "Not in the file list" : f.gone ? "Deleted" : "", where(f) + (f.log && !f.source ? ", change journal" : "") + (f.ran ? ", Prefetch" : ""),
             f.ran ? f.ran.count : "", f.ran ? f.ran.runs.join("; ") : "", f.log ? f.log.events.map(([t, what, other]) => t + " " + what + (other ? " (" + other + ")" : "")).join("; ") : "",
             f.event ? [f.event.what, f.event.who ? "(" + f.event.who + ")" : "", f.event.detail, f.event.n > 1 ? `${f.event.n} times, first ${f.first}` : ""].filter(Boolean).join(" ") : f.said ? f.said.map(told).join("; ") : "",
@@ -3592,11 +3640,12 @@ window.JEB_WORKER = function jebWorker() {
   // it shows, what it cannot show and what to do next. Nothing in it runs, and every name is escaped, because
   // a file name is whatever somebody chose to call a file.
   // ``scope`` is the dates chosen in Investigate, and the finding ids with a record in them, each with the time it is
-  // put at. What was set aside by hand is left out of the findings too, and listed at the end.
+  // put at. What was marked relevant by hand comes first, whatever its dates. What was set aside is left out of the
+  // findings, and listed at the end.
   function report({ name, learn = {}, scope = null }) {
     const whole = findings();
     if (!whole.ready) throw new ListingError(whole.why);
-    const away = whole.findings.filter((f) => whole.aside[f.key]), dated_ = whole.findings.filter((f) => !scope || scope.at[f.id] !== undefined);
+    const kept = whole.findings.filter((f) => whole.relevant[f.key]), away = whole.findings.filter((f) => whole.aside[f.key]), dated_ = whole.findings.filter((f) => !scope || scope.at[f.id] !== undefined);
     const got = { ...whole, findings: dated_.filter((f) => !whole.aside[f.key]) }, part = got.findings.length < whole.findings.length;
     const atOf = (f) => (scope && scope.at[f.id]) || f.when;
     const esc = (v) => String(v === undefined || v === null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -3615,7 +3664,7 @@ window.JEB_WORKER = function jebWorker() {
       "h3{font-size:17px;margin:22px 0 4px}.sub{color:#506076;margin:2px 0 0}table{border-collapse:collapse;width:100%;margin:10px 0}th,td{text-align:left;vertical-align:top;padding:8px 14px 8px 0;border-bottom:1px solid #e3e9f2}",
       "th{font-size:13px;color:#506076;font-weight:600}.facts td:first-child{width:22%;min-width:8.5em;overflow-wrap:normal}.facts td:nth-child(2){width:30%;overflow-wrap:anywhere}code,.p{font-family:'Cascadia Mono',Consolas,ui-monospace,monospace;font-size:13.5px;overflow-wrap:anywhere}",
       "a{color:#1d4ed8;text-underline-offset:2px}.tag{display:inline-block;border:1px solid #8a97aa;border-radius:20px;padding:1px 9px;font-size:12.5px;line-height:1.5;margin-left:8px;white-space:nowrap;vertical-align:1px;font-weight:400;letter-spacing:0}",
-      ".w3{border-color:#b4231f;color:#b4231f}.w2{border-color:#a35600;color:#a35600}",
+      ".w3{border-color:#b4231f;color:#b4231f}.w2{border-color:#a35600;color:#a35600}.kept{border-color:#087a5d;color:#087a5d;font-weight:600}",
       // The time line: a heading for each day, a rail down the side, and a dot for each finding.
       ".day{font-size:14px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:#506076;margin:30px 0 6px;font-family:inherit}",
       ".tl{list-style:none;margin:0;padding:0;border-left:2px solid #d8e1ed;margin-left:5px}.tl li{display:grid;grid-template-columns:84px minmax(0,1fr);gap:0 14px;padding:9px 0 9px 20px;margin:0;position:relative;break-inside:avoid;color:#16202e}",
@@ -3630,8 +3679,14 @@ window.JEB_WORKER = function jebWorker() {
       "<p>Trawl reads names, sizes and times, and the records Windows keeps about a machine. It does not open any document. A name is not proof: each finding says what it shows and what it cannot.</p>\n");
     const dayWords = (day) => { const [y, m, d] = day.split("-"); return `${+d} ${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][m - 1]} ${y}`; };
     if (scope) put("<p><b>Dates chosen: ", scope.from && scope.to ? esc(dayWords(scope.from)) + " to " + esc(dayWords(scope.to)) : scope.from ? "from " + esc(dayWords(scope.from)) : "up to " + esc(dayWords(scope.to)), ".</b> ", n(dated_.length), " of the ", many(whole.findings.length, "finding"),
-      " in this case ", dated_.length === 1 ? "has" : "have", " a record in those dates, or no date at all. The other ", n(whole.findings.length - dated_.length), " are not in this report.</p>\n");
+      " in this case ", dated_.length === 1 ? "has" : "have", " a record in those dates, or no date at all. The other ", n(whole.findings.length - dated_.length), " are not in this report", kept.some((f) => scope.at[f.id] === undefined) ? ", apart from those marked relevant" : "", ".</p>\n");
+    if (kept.length) put("<p><b>", many(kept.length, "finding"), kept.length === 1 ? " was" : " were", " marked relevant by hand.</b> ", kept.length === 1 ? "It comes" : "They come", " first, with any note given.</p>\n");
     if (away.length) put("<p><b>", many(away.length, "finding"), away.length === 1 ? " was" : " were", " set aside by hand as not relevant.</b> ", away.length === 1 ? "It is" : "They are", " listed at the end, with any reason given.</p>\n");
+
+    const byHand = (some, marks, none, did) => some.slice(0, 2000).map((f) => "<tr><td><b>" + esc(rules.get(f.rule).title) + "</b><br><span class=\"p\">" + esc(what(f)) + "</span></td><td>" + esc(f.when || "No date")
+      + (marks === whole.relevant && scope && scope.at[f.id] === undefined ? "<br><small>Outside the chosen dates</small>" : "") + "</td><td>" + esc(marks[f.key][1] || none) + "<br><small>" + did + " " + esc(marks[f.key][0].slice(0, 16).replace("T", " ")) + " UTC</small></td></tr>\n").join("");
+    if (kept.length) put("<h2>Marked relevant</h2>\n<p class=\"sub\">Somebody looked at each of these and marked it as part of what happened.</p>\n<table><tr><th>Finding</th><th>When</th><th>Note</th></tr>\n",
+      byHand([...kept].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), whole.relevant, "No note", "Marked"), "</table>\n");
 
     // In short: what the strongest findings are about, in sentences made from the findings themselves.
     const strong = got.findings.filter((f) => rules.get(f.rule).weight === 3), spans = strong.map(atOf).filter(Boolean).sort();
@@ -3678,7 +3733,7 @@ window.JEB_WORKER = function jebWorker() {
       for (const f of dated.slice(0, 400)) {
         const r = rules.get(f.rule), at = atOf(f), mine = at.slice(0, 10);
         if (mine !== day) { put(day ? "</ol>\n" : "", "<h3 class=\"day\">", esc(dayOf(at)), "</h3>\n<ol class=\"tl\">\n"); day = mine; }
-        put("<li class=\"w", r.weight, "\"><time>", esc(at.slice(11, 19) || "no time"), "</time><div><b>", esc(r.title), "</b><span class=\"tag w", r.weight, "\">", strength[r.weight], "</span>",
+        put("<li class=\"w", r.weight, "\"><time>", esc(at.slice(11, 19) || "no time"), "</time><div><b>", esc(r.title), "</b><span class=\"tag w", r.weight, "\">", strength[r.weight], "</span>", whole.relevant[f.key] ? "<span class=\"tag kept\">Marked relevant</span>" : "",
           state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", "<span class=\"p\">", esc(what(f)), "</span>", at !== f.when && f.when ? "<small>" + (f.event ? "It first happened " + esc(f.first) + " and last " + esc(f.when) : "Put here by a record of it in the chosen dates. Its own date is " + esc(f.when)) + ".</small>" : "", "</div></li>\n");
       }
       put("</ol>\n");
@@ -3703,7 +3758,7 @@ window.JEB_WORKER = function jebWorker() {
           if (f.log) more.push("change journal: " + f.log.events.slice(0, 4).map(([t, w]) => w.toLowerCase() + " " + t).join(", "));
           for (const x of (f.said || []).slice(0, 6)) more.push(x.by + ": " + x.what.toLowerCase() + (x.who ? " (" + x.who + ")" : "") + (x.t ? " " + x.t : "") + (x.detail ? ", " + x.detail : ""));
           put("<li>", f.when ? "<b>" + esc(f.when) + "</b> " : "", "<span class=\"p\">", esc(what(f)), "</span>", !f.event && !f.source && f.size ? " <small>" + bytes(f.size) + "</small>" : "",
-            state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", more.length ? "<br><small>" + esc(more.join(". ")) + ".</small>" : "",
+            whole.relevant[f.key] ? "<span class=\"tag kept\">Marked relevant</span>" : "", state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", more.length ? "<br><small>" + esc(more.join(". ")) + ".</small>" : "",
             f.event && f.event.from ? "<br><small>Read in <span class=\"p\">" + esc(f.event.from) + "</span></small>" : "", "</li>\n");
         }
         put("</ul>\n", total > Math.min(rows.length, 25) && !r.many ? "<p><small>" + n(total - Math.min(rows.length, 25)) + " more are in the findings download.</small></p>\n" : "", "</div>\n");
@@ -3711,7 +3766,7 @@ window.JEB_WORKER = function jebWorker() {
     }
     if (away.length) {
       put("<h2>Set aside as not relevant</h2>\n<p class=\"sub\">Somebody looked at each of these and set it aside. Nothing was deleted.</p>\n<table><tr><th>Finding</th><th>When</th><th>Why</th></tr>\n");
-      for (const f of away.slice(0, 2000)) put("<tr><td><b>", esc(rules.get(f.rule).title), "</b><br><span class=\"p\">", esc(what(f)), "</span></td><td>", esc(f.when || "No date"), "</td><td>", esc(whole.aside[f.key][1] || "No reason given"), "<br><small>Set aside ", esc(whole.aside[f.key][0].slice(0, 16).replace("T", " ")), " UTC</small></td></tr>\n");
+      put(byHand(away, whole.aside, "No reason given", "Set aside"));
       put("</table>\n");
     }
     const lists = ev ? ev.more.lists.filter((l) => l.rows.some((row) => row.note)) : [];
@@ -3742,7 +3797,7 @@ window.JEB_WORKER = function jebWorker() {
     return new Blob(out, { type: "text/html" });
   }
 
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, aside, bar, evidence, events, toolkit, tool, look, choices, named, report };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, report };
 
   self.onmessage = async ({ data }) => {
     try {

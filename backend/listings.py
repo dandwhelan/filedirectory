@@ -1019,7 +1019,7 @@ _FINDING_COLUMNS = ("rule", "folder", "name", "size", "created", "modified", "ch
 
 
 def _finding_key(*parts) -> int:
-    """What a finding is known by when it is set aside: a number, so it says nothing of the name.
+    """What a finding is known by when it is marked: a number, so it says nothing of the name.
     The same sum as ``markOf`` in docs/worker.js, over UTF-16 as JavaScript has it."""
     a, b, low = 0xDEADBEEF, 0x41C6CE57, 0xFFFFFFFF
     wide = "|".join(str(p) for p in parts).encode("utf-16-le", "surrogatepass")
@@ -1074,17 +1074,20 @@ def findings(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
         "catalogue": artefacts.catalogue(), "findings": found,
         "checked": dict(conn.execute("SELECT rule, checked_at FROM listing_checks WHERE listing_name = ?",
                                      (listing["name"],)).fetchall()),
-        "aside": _set_aside(conn, listing["name"]),
+        **_marks(conn, listing["name"]),
     }
 
 
-def _set_aside(conn: sqlite3.Connection, name: str) -> dict:
-    return {str(r["finding"]): [r["set_at"], r["why"]] for r in conn.execute(
-        "SELECT finding, set_at, why FROM listing_asides WHERE listing_name = ?", (name,))}
+def _marks(conn: sqlite3.Connection, name: str) -> dict:
+    """The findings marked by hand: those that are relevant, and those set aside as not relevant."""
+    out: dict = {"relevant": {}, "aside": {}}
+    for r in conn.execute("SELECT finding, set_at, why, relevant FROM listing_asides WHERE listing_name = ?", (name,)):
+        out["relevant" if r["relevant"] else "aside"][str(r["finding"])] = [r["set_at"], r["why"]]
+    return out
 
 
-def set_aside(conn: sqlite3.Connection, listing_id: int, data: dict) -> dict:
-    """Set one finding aside as not relevant, with a reason or without, or put it back."""
+def set_mark(conn: sqlite3.Connection, listing_id: int, data: dict) -> dict:
+    """Mark one finding "relevant" or "aside" (not relevant), with a note or without, or take its mark off."""
     name = get_listing(conn, listing_id)["name"]
     try:
         key = int(data.get("key"))
@@ -1092,16 +1095,17 @@ def set_aside(conn: sqlite3.Connection, listing_id: int, data: dict) -> dict:
             raise ValueError
     except (TypeError, ValueError, OverflowError):
         raise ListingError("Unknown finding.") from None
-    if not data.get("on"):
+    if data.get("as") not in ("relevant", "aside"):
         conn.execute("DELETE FROM listing_asides WHERE listing_name = ? AND finding = ?", (name, key))
     else:
         if key not in {_finding_key(*r) for r in conn.execute(
                 "SELECT rule, folder, name, at, gone FROM listing_findings WHERE listing_id = ?", (listing_id,))}:
             raise ListingError("Unknown finding.")
-        conn.execute("INSERT OR REPLACE INTO listing_asides (listing_name, finding, why, set_at) VALUES (?, ?, ?, ?)",
-                     (name, key, str(data.get("why") or "").strip()[:300], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+        conn.execute("INSERT OR REPLACE INTO listing_asides (listing_name, finding, why, set_at, relevant) VALUES (?, ?, ?, ?, ?)",
+                     (name, key, str(data.get("why") or "").strip()[:300], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                      int(data["as"] == "relevant")))
     conn.commit()
-    return {"aside": _set_aside(conn, name)}
+    return _marks(conn, name)
 
 
 def set_check(conn: sqlite3.Connection, listing_id: int, data: dict) -> dict:
