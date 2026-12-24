@@ -111,7 +111,7 @@ func TestJournalWording(t *testing.T) {
 	v, ix := openTestVolume(t, ti)
 	run := func(ix *Index) *Manifest {
 		man := NewManifest("H", time.Now(), true)
-		if err := collectJournal(NewArchive(io.Discard, man, time.Now()), v, ix, "C"); err != nil {
+		if err := collectJournal(NewArchive(io.Discard, man, time.Now()), v, ix, "C", map[string]*Looked{}); err != nil {
 			t.Fatal(err)
 		}
 		return man

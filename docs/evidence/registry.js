@@ -13,14 +13,20 @@
 // Besides the usual parts, a result can have `accounts` (account numbers and names), `zone` ({ bias, name }: UTC is
 // local time plus `bias` minutes) and `counts` (pairs of words and a number). A "browsed" event has `visit`: true
 // when its time is when the folder was opened, false when it is only the folder's own time.
+//
+// A hive copied from a running machine is behind the times: its newest changes are in the .LOG1 and .LOG2 files beside
+// it. Given their bytes as `where.logs`, `replay` puts them back first, on a copy, the way Windows does.
+//
+// `look` opens one hive to walk through and search. Its rules on what is never shown are in `secret` and `scrub`.
 (function (root) {
   "use strict";
   function reader() {
     const BASE = 4096, NONE = 0xffffffff, PIECE = 16344;
-    const SZ = 1, EXPAND_SZ = 2, BINARY = 3, DWORD = 4, DWORD_BE = 5, MULTI_SZ = 7, QWORD = 11;
+    const SZ = 1, EXPAND_SZ = 2, BINARY = 3, DWORD = 4, DWORD_BE = 5, LINK = 6, MULTI_SZ = 7, QWORD = 11;
     // Nothing is followed further than this, however long a damaged hive says it is.
     const MOST = { cells: 1e7, subkeys: 200000, values: 20000, data: 16 * 1024 ** 2, copied: 256 * 1024 ** 2,
-      services: 5000, devices: 2000, folders: 20000, deep: 64, item: 4096, keys: 5000, programs: 50000, entries: 5000, rows: 200, events: 200000 };
+      services: 5000, devices: 2000, folders: 20000, deep: 64, item: 4096, keys: 5000, programs: 50000, entries: 5000, rows: 200, events: 200000,
+      branches: 2000, hits: 5000, page: 1000, cell: 300, whole: 4096, seconds: 3 };
     const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
     const u16 = (b, o) => b[o] | (b[o + 1] << 8);
     const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
@@ -32,11 +38,120 @@
     const upTo = (s) => { const end = s.indexOf("\0"); return end < 0 ? s : s.slice(0, end); };
     const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
 
+    // ---- changes waiting in the .LOG files
+    // Windows writes a change to a log first and to the hive some time later. The hive's header has two numbers, which
+    // differ until everything is in the hive. There are two kinds of log, and both start with a copy of that header:
+    //   from Windows 8.1, sets of changes ("HvLE") numbered in a row, each with two hashes and the pages it changed;
+    //   before that, one set: "DIRT", a bit for each 512 bytes of the hive that changed, and then those bytes.
+    // What is accepted here is what Windows was seen to accept: a log with the same time in its header as the hive, whose
+    // first number is not below the hive's second one. Where one log does not follow on from the other, only the newer is used.
+    const REGF = 0x66676572, HVLE = 0x454c7648, DIRT = 0x54524944, HBIN = 0x6e696268;
+    // The header ends with a sum of the 508 bytes before it.
+    function sound(b) {
+      if (b.length < 512 || u32(b, 0) !== REGF) return false;
+      let sum = 0;
+      for (let o = 0; o < 508; o += 4) sum ^= u32(b, o);
+      return (sum === -1 ? 0xfffffffe : sum === 0 ? 1 : sum >>> 0) === u32(b, 508);
+    }
+    // The hash on a set of changes: Marvin32, which Windows always starts from the same number here.
+    function hashed(b, from, to, at) {
+      let lo = 0x7a4e55c5, hi = 0x82ef4d88 | 0, rest = 0x80, o = from;
+      const mix = (v) => {
+        lo = (lo + v) | 0; hi ^= lo;
+        lo = (((lo << 20) | (lo >>> 12)) + hi) | 0; hi = ((hi << 9) | (hi >>> 23)) ^ lo;
+        lo = (((lo << 27) | (lo >>> 5)) + hi) | 0; hi = (hi << 19) | (hi >>> 13);
+      };
+      for (; o + 4 <= to; o += 4) mix(b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24));
+      for (let i = to - 1; i >= o; i--) rest = (rest << 8) | b[i];
+      mix(rest); mix(0);
+      return lo >>> 0 === u32(b, at) && hi >>> 0 === u32(b, at + 4);
+    }
+    // The sets in a newer log, up to the first that is damaged or out of turn. What follows the last good one is usually
+    // left over from before Windows started the log again, and has a lower number. A higher one means some are missing.
+    function setsIn(log, most) {
+      const sets = [], first = u32(log, 4);
+      let o = 512, damaged = false;
+      while (o + 40 <= log.length && u32(log, o) === HVLE) {
+        const number = u32(log, o + 12);
+        if (number !== first + sets.length) { damaged = number > first + sets.length; break; }
+        const size = u32(log, o + 4), bins = u32(log, o + 16), count = u32(log, o + 20), pages = [];
+        damaged = !hashed(log, o, o + 32, o + 32) || size < 40 || o + size > log.length || (size & 511) !== 0 || count > (size - 40) / 8 || (bins & 4095) !== 0 || bins > most || !hashed(log, o + 40, o + size, o + 24);
+        for (let i = 0, from = o + 40 + count * 8; !damaged && i < count; i++) {
+          const to = u32(log, o + 40 + i * 8), length = u32(log, o + 44 + i * 8);
+          if (to + length > bins || from + length > o + size) damaged = true;
+          pages.push([to, log.subarray(from, from + length)]);
+          from += length;
+        }
+        if (damaged) break;
+        sets.push({ bins, pages });
+        o += size;
+      }
+      return { log, first, sets, damaged, end: first + sets.length };
+    }
+    // The one set in an older log. Bits that follow each other are one stretch of bytes.
+    function setIn(log, most) {
+      const bins = u32(log, 0x28), sectors = bins / 512, pages = [];
+      let from = Math.ceil((516 + sectors / 8) / 512) * 512, damaged = (bins & 4095) !== 0 || bins > most || u32(log, 4) !== u32(log, 8) || from > log.length;
+      for (let i = 0; !damaged && i < sectors; i++) {
+        if (!((log[516 + (i >> 3)] >> (i & 7)) & 1)) continue;
+        if (from + 512 > log.length) { damaged = true; break; }
+        const last = pages[pages.length - 1];
+        if (last && last[0] + last[2] === i * 512) last[2] += 512; else pages.push([i * 512, from, 512]);
+        from += 512;
+      }
+      const first = u32(log, 4);
+      return { log, first, sets: damaged ? [] : [{ bins, pages: pages.map(([to, at, length]) => [to, log.subarray(at, at + length)]) }], damaged, end: first + 1 };
+    }
+    // How many places a bin should start and does not.
+    function broken(b) {
+      const end = Math.min(b.length, BASE + u32(b, 0x28));
+      let bad = 0;
+      for (let p = BASE; p + 32 <= end;) {
+        const size = u32(b, p + 8), good = u32(b, p) === HBIN && u32(b, p + 4) === p - BASE && size >= BASE && !(size & 4095);
+        if (!good) bad++;
+        p += good ? size : BASE;
+      }
+      return bad;
+    }
+    // The hive with the changes in its logs put back, and a sentence on what was done: { bytes, said }. The bytes given are
+    // never changed. A log that is missing, damaged or another hive's leaves the hive as it was.
+    function replay(b, logs) {
+      const as = { bytes: b, said: "" };
+      if (b.length < BASE + 40 || u32(b, 0) !== REGF || u32(b, 0x1c) !== 0) return as;
+      const good = sound(b), behind = u32(b, 4) !== u32(b, 8), given = (Array.isArray(logs) ? logs : []).filter((log) => ArrayBuffer.isView(log) && log.length > 516);
+      if (good && !behind) return as;
+      const START = "This hive was not closed cleanly, ", LOST = ", so its newest changes may be missing.";
+      if (!given.length) return behind ? { bytes: b, said: START + "so its newest changes may be in the .LOG files beside it, which are missing or empty." } : as;
+      const most = b.length + 64 * 1024 ** 2; // no hive grows further than this between two writes
+      const mine = given.filter((log) => sound(log) && (!good || (u32(log, 12) === u32(b, 12) && u32(log, 16) === u32(b, 16))));
+      const newer = mine.filter((log) => u32(log, 0x1c) === 6 && u32(log, 512) === HVLE), older = mine.filter((log) => u32(log, 0x1c) === 1 && u32(log, 512) === DIRT);
+      // A log from before the hive was last closed has nothing the hive has not.
+      const old = (log) => good && sound(log) && u32(log, 4) < u32(b, 8), logged = given.filter((log) => u32(log, 0) === REGF);
+      const kind = newer.length ? newer : older, fresh = kind.filter((log) => !good || u32(log, 4) >= u32(b, 8));
+      const all = fresh.map((log) => (newer.length ? setsIn : setIn)(log, most)).sort((x, y) => x.first - y.first);
+      let use = all.filter((one) => one.sets.length);
+      if (use.length > 1 && (kind === older || use[use.length - 2].end !== use[use.length - 1].first)) use = use.slice(-1);
+      const last = use[use.length - 1], no = { bytes: b, said: behind ? START + (logged.length && logged.every(old) ? "and the .LOG files beside it are older than it is" : "and the .LOG files beside it are damaged or do not match it") + LOST : "" };
+      if (!last) return no;
+      const after = last.damaged || all.some((one) => one.first > last.first), before = (kind === newer && all.some((one) => one.first < use[0].first)) || logged.some((log) => !mine.includes(log) && !old(log));
+      const lost = after ? " What came after that was damaged, so anything newer is missing." : before ? " Others could not be used, so a few changes may be missing." : "";
+      const sets = use.flatMap((one) => one.sets), bins = sets[sets.length - 1].bins, out = new Uint8Array(sets.reduce((n, set) => Math.max(n, BASE + set.bins), b.length)), dv = new DataView(out.buffer);
+      out.set(b);
+      if (!good) out.set(last.log.subarray(0, 512)); // the header itself is damaged, and the log has a copy
+      for (const set of sets) for (const [to, bytes] of set.pages) out.set(bytes, BASE + to);
+      dv.setUint32(4, last.end - 1, true);
+      dv.setUint32(8, last.end - 1, true);
+      dv.setUint32(0x1c, 0, true);
+      dv.setUint32(0x28, bins, true);
+      if (broken(out) > broken(b)) return no;
+      return { bytes: out, said: (newer.length ? `Its newest changes were in the .LOG files beside it: ${thousands(sets.length)} ${sets.length === 1 ? "set of them was" : "sets of them were"} put back.` : "Its newest changes were in the .LOG file beside it, and were put back.") + lost };
+    }
+
     // ---- the format
     // Opens a hive: null when the bytes are not one. Nothing is read until a key is asked for.
     function parse(b) {
       const n = b.length;
-      if (n < 4 || u32(b, 0) !== 0x66676572) return null; // "regf"
+      if (n < 4 || u32(b, 0) !== REGF) return null;
       if (n < BASE + 40) throw new Error("This registry hive is cut short: nothing after its first block is there.");
       const dv = new DataView(b.buffer, b.byteOffset, n);
       const minor = u32(b, 0x18), size = u32(b, 0x28);
@@ -60,7 +175,7 @@
         if (count > len - 0x4c) return null;
         // A name with only Latin-1 letters is kept one byte a letter, and flagged.
         const name = u16(b, at + 2) & 0x20 ? latin(from, count) : wide(b, from, from + count);
-        return { name, path: parent ? parent + "\\" + name : parent === null ? "" : name, t: fileTime(b, at + 4),
+        return { name, off, path: parent ? parent + "\\" + name : parent === null ? "" : name, t: fileTime(b, at + 4),
           subkeys: u32(b, at + 0x14), list: u32(b, at + 0x1c), count: u32(b, at + 0x24), values: u32(b, at + 0x28) };
       }
 
@@ -111,14 +226,15 @@
       function values(k) {
         if (!k || !k.count || !cell(k.values)) return NOTHING;
         const out = new Map(), from = at, count = Math.min(k.count, len >> 2, MOST.values);
-        for (let i = 0; i < count; i++) {
-          if (!cell(u32(b, from + i * 4)) || len < 0x14 || u16(b, at) !== 0x6b76) continue; // "vk"
-          const named = u16(b, at + 2), sized = u32(b, at + 4);
-          if (named > len - 0x14) continue;
-          const name = u16(b, at + 0x10) & 1 ? latin(at + 0x14, named) : wide(b, at + 0x14, at + 0x14 + named);
-          out.set(name.toLowerCase(), { name, type: u32(b, at + 12), size: sized & 0x7fffffff, held: sized >= 0x80000000, data: u32(b, at + 8), at: at + 8 });
-        }
+        for (let i = 0; i < count; i++) { const v = value(u32(b, from + i * 4)); if (v) out.set(v.name.toLowerCase(), v); }
         return out;
+      }
+      function value(off) {
+        if (!cell(off) || len < 0x14 || u16(b, at) !== 0x6b76) return null; // "vk"
+        const named = u16(b, at + 2), sized = u32(b, at + 4);
+        if (named > len - 0x14) return null;
+        const name = u16(b, at + 0x10) & 1 ? latin(at + 0x14, named) : wide(b, at + 0x14, at + 0x14 + named);
+        return { name, type: u32(b, at + 12), size: sized & 0x7fffffff, held: sized >= 0x80000000, data: u32(b, at + 8), at: at + 8 };
       }
       function data(v) {
         if (!v) return null;
@@ -156,7 +272,7 @@
         const end = Math.min(n, BASE + size);
         let keys = 0, p = BASE;
         while (p + 40 <= end) {
-          const sized = u32(b, p + 8), whole = u32(b, p) === 0x6e696268 && sized >= BASE && !(sized & 4095); // "hbin"
+          const sized = u32(b, p + 8), whole = u32(b, p) === HBIN && sized >= BASE && !(sized & 4095);
           const stop = Math.min(end, p + (whole ? sized : BASE));
           for (let c = p + 32; whole && c + 8 <= stop;) {
             const s = dv.getInt32(c, true), l = s < 0 ? -s : s;
@@ -169,12 +285,94 @@
         return keys;
       }
 
+      // Looks for text from a key down: in the names of keys, and in the names and the text of their values. Letters are
+      // compared where they lie, in small or capital, so nothing is made into a string until it matches. `keep(hit)` says
+      // whether a match may be told, and `until` is when to stop, in milliseconds. A key is looked at once, however often a
+      // damaged hive lists it, so a hive that goes round in a circle comes to an end. A step on the way is
+      // { off, up, name }: a key, and the one it is in.
+      function hunt(from, q, until, keep) {
+        const letters = (text, fn) => Array.from({ length: text.length }, (unused, i) => { const c = fn(text[i]); return (c.length === 1 ? c : text[i]).charCodeAt(0); });
+        const pairs = (text) => ({ low: letters(text, (c) => c.toLowerCase()), high: letters(text, (c) => c.toUpperCase()) });
+        const has = ({ low, high }, d, start, to, step) => {
+          const size = low.length, last = to - size * step, l = low[0], u = high[0];
+          for (let o = start; o <= last; o += step) {
+            const c = step === 1 ? d[o] : d[o] | (d[o + 1] << 8);
+            if (c !== l && c !== u) continue;
+            let i = 1;
+            for (; i < size; i++) { const c2 = step === 1 ? d[o + i] : u16(d, o + i * 2); if (c2 !== low[i] && c2 !== high[i]) break; }
+            if (i === size) return true;
+          }
+          return false;
+        };
+        const want = pairs(q), small = q.toLowerCase(), seen = new Uint8Array((n >> 6) + 1), out = { hits: [], keys: 0, stopped: "" };
+        // "CurrentVersion\Run" is the end of one key's name, a key in it, and so on: the last part is how a name starts.
+        const parts = q.toLowerCase().split("\\").filter(Boolean), part = parts.length > 1 ? pairs(parts[parts.length - 1]) : null;
+        const chain = (step) => {
+          for (let i = parts.length - 2, up = step.up; i >= 0; i--, up = up.up) {
+            const name = up && up.up ? nameOf(up).toLowerCase() : "";
+            if (!name || (i ? name !== parts[i] : !name.endsWith(parts[i]))) return false;
+          }
+          return true;
+        };
+        const nameOf = (step) => { if (step.name === undefined) { const k = key(step.off, ""); step.name = k ? k.name : ""; } return step.name; };
+        const tell = (hit) => { if (!keep || keep(hit)) out.hits.push(hit); return out.hits.length >= MOST.hits; };
+        // One value: true when it was one match too many.
+        const matches = (off, step) => {
+          if (!cell(off) || len < 0x14 || u16(b, at) !== 0x6b76) return false;
+          const vk = at, size = Math.min(u16(b, vk + 2), len - 0x14), sized = u32(b, vk + 4), type = u32(b, vk + 12), text = type === SZ || type === EXPAND_SZ || type === MULTI_SZ || type === LINK;
+          if (step.assist === 3 && type === BINARY ? readable((value(off) || { name: "" }).name).toLowerCase().includes(small) : has(want, b, vk + 0x14, vk + 0x14 + size, u16(b, vk + 0x10) & 1 ? 1 : 2)) return tell({ step, off, name: true });
+          if (sized >= 0x80000000 || sized < want.low.length * 2) return false;
+          if (sized > PIECE) { const whole = text ? data(value(off)) : null; return !!whole && has(want, whole, 0, whole.length, 2) && tell({ step, off }); }
+          if (!cell(u32(b, vk + 8))) return false;
+          let to = at + Math.min(sized, len);
+          // Bytes that start with text, as a recent file's name does, are searched to the end of that text.
+          if (!text) { let end = at; while (end + 1 < to && (b[end] || b[end + 1])) end += 2; to = end; }
+          return has(want, b, at, to, 2) && tell({ step, off });
+        };
+        // How far under UserAssist a key is. The third, Count, writes the names of its values in ROT13.
+        const assists = (step) => (step.up && step.up.assist ? step.up.assist + 1 : nameOf(step).toLowerCase() === "userassist" ? 1 : 0);
+        const above = [], stack = [from];
+        for (let one = from.up; one; one = one.up) above.unshift(one);
+        for (const one of above) one.assist = assists(one);
+        let clock = 0;
+        const late = () => (++clock & 511) === 0 && Date.now() > until;
+        while (stack.length) {
+          const step = stack.pop();
+          if (late()) { out.stopped = "time"; break; }
+          if (!cell(step.off) || len < 0x4c || u16(b, at) !== 0x6b6e) continue;
+          const nk = at, named = Math.min(u16(b, nk + 0x48), len - 0x4c), narrow = u16(b, nk + 2) & 0x20 ? 1 : 2, starts = nk + 0x4c;
+          out.keys++;
+          if (step !== from && (has(want, b, starts, starts + named, narrow) || (part && has(part, b, starts, starts + Math.min(named, part.low.length * narrow), narrow) && chain(step))) && tell({ step })) { out.stopped = "many"; break; }
+          if (named === 10 || (step.up && step.up.assist)) step.assist = assists(step);
+          const k = { subkeys: u32(b, nk + 0x14), list: u32(b, nk + 0x1c) }, count = u32(b, nk + 0x24);
+          if (count && cell(u32(b, nk + 0x28))) {
+            const list = at, many = Math.min(count, len >> 2, MOST.values);
+            for (let i = 0; i < many && !out.stopped; i++) {
+              if (late()) out.stopped = "time";
+              else if (matches(u32(b, list + i * 4), step)) out.stopped = "many";
+            }
+          }
+          if (out.stopped) break;
+          const kids = [];
+          each(k, (off) => {
+            const mark = off >>> 3;
+            if (late()) { out.stopped = "time"; return true; }
+            if (off < n && !(seen[mark >> 3] & (1 << (mark & 7)))) { seen[mark >> 3] |= 1 << (mark & 7); kids.push(off); }
+            return false;
+          }, MOST.subkeys);
+          for (let i = kids.length - 1; i >= 0; i--) stack.push({ off: kids[i], up: step });
+        }
+        if (!out.stopped && cells > MOST.cells) out.stopped = "tired";
+        return out;
+      }
+
       const top = key(u32(b, 0x24), null);
       const find = (path, from) => { let k = from || top; for (const part of path.split("\\")) if (part && k) k = child(k, part); return k; };
       return { root: top, key: find, child: (k, name) => k ? child(k, name) : null, subkeys, values, data, str, strings, num, count,
         text: (vals, name) => str(vals.get(name.toLowerCase())), int: (vals, name) => num(vals.get(name.toLowerCase())),
         raw: (vals, name) => data(vals.get(name.toLowerCase())) || null,
-        log: u32(b, 0x1c) !== 0, dirty: u32(b, 4) !== u32(b, 8), short: BASE + size > n, tired: () => cells > MOST.cells };
+        log: u32(b, 0x1c) !== 0, dirty: u32(b, 4) !== u32(b, 8), short: BASE + size > n, tired: () => cells > MOST.cells,
+        at: key, value, hunt, fresh: () => { cells = copied = 0; } };
     }
 
     // ---- small readers shared by the tables
@@ -214,6 +412,7 @@
       "{9E3995AB-1F9C-4F13-B827-48B24B6C7174}": "%USERPROFILE%\\AppData\\Roaming\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned",
       "{DFDF76A2-C82A-4D63-906A-5644AC457385}": "%PUBLIC%", "{C4AA340D-F20F-4863-AFEF-F87EF2E6BA25}": "%PUBLIC%\\Desktop",
     };
+    const readable = (name) => folders(rot13(name));
     const folders = (name) => name.replace(/^\{[0-9A-F-]{36}\}(?=\\)/i, (id) => FOLDERS[id.toUpperCase()] || id);
 
     // ---- shell items
@@ -388,9 +587,9 @@
 
     // ---- SYSTEM
     // Most of SYSTEM is under a control set, and Select\Current says which one the machine last ran with.
+    const currentSet = (h) => { const n = h.int(h.values(h.key("Select")), "Current"); return n ? "ControlSet" + String(n).padStart(3, "0") : ""; };
     function controlSet(x) {
-      const h = x.h, select = h.key("Select"), current = h.int(h.values(select), "Current");
-      const said = current ? "ControlSet" + String(current).padStart(3, "0") : "";
+      const h = x.h, select = h.key("Select"), said = currentSet(h);
       x.ccs = said && h.key(said) ? said : ["ControlSet001", "ControlSet002", "ControlSet003"].find((name) => h.key(name)) || "";
       if (x.ccs && x.ccs === said) x.fact("Current control set", said, x.from(select, "Current"));
       else if (x.ccs) x.note(`The hive does not say which control set is the current one, so ${x.ccs} was read.`);
@@ -459,7 +658,7 @@
         const dll = h.text(h.values(h.child(k, "Parameters")), "ServiceDll"), driver = (type & 0xf) && !(type & 0x130);
         const said = [k.name + (shown && shown[0] !== "@" && shown !== k.name ? ` (${shown})` : "") + ": starts " + (STARTS[start] || "in a way that is not known"),
           account && "runs as " + account, dll && "loads " + dll].filter(Boolean).join(", ");
-        x.event({ t: k.t, kind: "service", what: driver ? "Driver set up or changed" : "Service set up or changed", who: account, path: program(image), command: image,
+        x.event({ t: k.t, kind: "service", what: driver ? "Driver set up or changed" : "Service set up or changed", who: account, path: driver ? image.trim().replace(/^"([^"]*)"$/, "$1") : program(image), command: image, // a driver takes no arguments, so all of it is its file
           detail: said + ". The time is when its key last changed", from: x.from(k) });
       }
     }
@@ -831,20 +1030,29 @@
     }
 
     // Amcache lists program files Windows has seen, each with a SHA-1 of the file (of its first 31,457,280
-    // bytes when it is larger). A file being listed shows it was there, not that it ran.
+    // bytes when it is larger). A file being listed shows it was there, not that it ran. Newer versions of Windows
+    // keep no folder: often there is only the SHA-1, and a name in the entry's own name, "tool.exe|<16 hex digits>",
+    // which is cut short after 16 characters. The file is then given by that name alone.
+    const WHOLE = /\.(?:exe|dll|sys|com|scr|cpl|ocx|msi|bat|cmd|drv|efi)$/i;
     function amcacheFiles(x) {
       const h = x.h, top = h.key("Root\\InventoryApplicationFile");
       if (!top && h.key("Root\\File")) x.note("This Amcache is in the older layout (Root\\File), which is not read.");
+      let bare = 0, cuts = 0;
       for (const k of x.some(top, MOST.programs, "program files")) {
-        const v = h.values(k), path = h.text(v, "LowerCaseLongPath"), id = h.text(v, "FileId"), size = h.int(v, "Size") ?? (parseInt(h.text(v, "Size")) || null);
+        const v = h.values(k), long = h.text(v, "LowerCaseLongPath"), own = h.text(v, "Name"), key = (/^(.+)\|[0-9a-f]{1,16}$/i.exec(k.name) || [])[1] || "", path = long || own || key, id = h.text(v, "FileId"), size = h.int(v, "Size") ?? (parseInt(h.text(v, "Size")) || null);
         if (!path) continue;
+        const cut = !long && !own && key.length === 16 && !WHOLE.test(key);
+        if (!long) bare++;
+        if (cut) cuts++;
         const built = h.text(v, "LinkDate"), t = usDate(built), said = [];
         if (/^0000[0-9a-f]{40}$/i.test(id)) said.push({ label: size > 31457280 ? "SHA-1 of its first 30 MB" : "SHA-1", value: id.slice(4).toLowerCase() });
         if (size !== null) said.push({ label: "Size", value: thousands(size) + " bytes" });
         for (const [label, value] of [["Publisher", "Publisher"], ["Product", "ProductName"], ["Version", "Version"]]) if (h.text(v, value)) said.push({ label, value: h.text(v, value) });
         if (built) said.push({ label: "Built, by its own account", value: t ? stamp(t) : built });
+        if (cut) said.push({ label: "Name", value: "Cut short by Windows after 16 characters" });
         x.program({ path, by: "amcache", first: k.t, facts: said, from: x.from(k) });
       }
+      if (bare) x.note(`Amcache gives no folder for ${many(bare, "program file")}, because this version of Windows does not record it${cuts ? `, and ${thousands(cuts)} of the names ${cuts === 1 ? "is" : "are"} cut short after 16 characters` : ""}.`);
     }
     function amcacheApps(x) {
       const h = x.h;
@@ -858,8 +1066,9 @@
     }
 
     // ---- which hive it is, told from the keys it has, and what to read from it
-    // The order matters. SYSTEM has a Software key and a Keyboard Layout key of its own, and a real account's
-    // hive can have a stray Microsoft\Windows\CurrentVersion beside its Software key, as SOFTWARE does.
+    // The order matters. SYSTEM has a Software key and a Keyboard Layout key of its own, a real account's hive can have
+    // a stray Microsoft\Windows\CurrentVersion beside its Software key, as SOFTWARE does, and a real UsrClass.dat can
+    // have a stray Software\Microsoft, as an account's hive does.
     const has = (...paths) => (h) => paths.some((path) => h.key(path));
     const account = (h) => h.key("Software\\Microsoft") && ["Control Panel", "Environment", "AppEvents", "Console", "Keyboard Layout"].some((name) => h.key(name));
     const HIVES = [
@@ -869,13 +1078,13 @@
       { id: "Amcache.hve", is: has("Root\\InventoryApplicationFile", "Root\\InventoryApplication", "Root\\File", "Root\\Programs"), read: [amcacheFiles, amcacheApps] },
       { id: "SOFTWARE", is: (h) => h.key(CURRENT + "\\ProfileList") || (!account(h) && has(CURRENT, "Microsoft\\Windows\\CurrentVersion")(h)), soft: "",
         read: [facts, profiles, autostarts, winlogon, debuggers, installed, defender, networks] },
+      { id: "UsrClass.dat", is: (h) => h.key("Local Settings") && !account(h), user: true, read: [muiCache, bags] },
       { id: "NTUSER.DAT", is: (h) => account(h) || has("Software\\Microsoft", "Software\\Classes")(h), soft: "Software\\", user: true, read: [autostarts, winlogon, installed, userAssist, rdpOut, shares, lists, office, typed, dialogs, remotes, bags] },
-      { id: "UsrClass.dat", is: has("Local Settings"), user: true, read: [muiCache, bags] },
       { id: "BCD", is: (h) => h.key("Objects") && h.key("Description") },
     ];
 
     function read(bytes, where) {
-      const h = parse(bytes), file = where || {};
+      const file = where || {}, { bytes: whole, said: replayed } = replay(bytes, file.logs), h = parse(whole);
       if (!h) return null;
       if (h.log) return { what: "Registry transaction log (changes waiting to go into its hive; not read)", records: 0 };
       if (!h.root) throw new Error("This registry hive is damaged: its first key could not be read.");
@@ -903,7 +1112,7 @@
           return out.events.push(made) && 1;
         },
         program: (p) => out.programs.push({ path: p.path, by: p.by, who: text(p.who), first: p.first || 0, last: p.last || 0, count: p.count || 0, facts: p.facts || [], from: p.from, ...(p.modified ? { modified: p.modified } : {}) }) && 1 };
-      if (h.dirty) x.note("This hive was not closed cleanly, so its newest changes may be in the .LOG files beside it, which are not read.");
+      if (replayed) x.note(replayed);
       if (h.short) x.note("The file is shorter than the hive says it is, so what was in the missing part could not be read.");
       for (const part of hive.read) {
         try { part(x); } catch (e) { if (e instanceof RangeError) throw e; x.note("Part of this hive could not be read, and was left out."); }
@@ -917,7 +1126,291 @@
       for (const part of ["notes", "machine", "accounts", "events", "programs", "lists"]) if (!out[part].length) delete out[part];
       return out;
     }
-    return { read, parse };
+
+    // ---- one hive, opened to walk through and search
+    // Never shown, whatever hive it is in: a value named for a password, key or token, and what is in the places below.
+    const NAMED = /pass[\s_-]?w(?:or)?d|pwd|secret|token|(?:api|private)[\s_-]?key/i;
+    // Names that often go with something secret and often with a plain setting. A setting that is a number is shown, and
+    // so is a value named by a path, as in the lists of programs that ran.
+    const PERHAPS = /pass[\s_-]?(?:phrase|code)|credential|(?:licen[cs]e|product|access|encryption|session|master|shared|recovery)[\s_-]?key|digitalproductid/i;
+    const PLACES_HIDDEN = [/(?:^|\\)(?:passwords?|secrets?|tokens?|(?:api|private) ?keys?)(?:\\|$)/i, /\\IntelliForms\\(?:Storage\d*|SPW)(?:\\|$)/i, /\\Protected Storage System Provider(?:\\|$)/i,
+      /\\BTHPORT\\Parameters\\Keys(?:\\|$)/i, /\\WZCSVC\\/i, /(?:^|\\)Policy\\(?:Secrets|PolEKList|PolSecretEncryptionKey)(?:\\|$)/i];
+    const SPEECH = /\\Speech(?:_OneCore)?\\/i; // where a "token" is a voice
+    const HIDDEN = "(hidden)", isNumber = (type) => type === DWORD || type === DWORD_BE || type === QWORD;
+    // Of an account in SAM only the names are shown: its values hold the password hashes and the key to them.
+    const secret = (hive, path, v) => NAMED.test(v.name) || (!isNumber(v.type) && ((PERHAPS.test(v.name) && !v.name.includes("\\")) || (!SPEECH.test(path) && PLACES_HIDDEN.some((one) => one.test(path)))))
+      || ((hive === "SAM" || /(?:^|\\)SAM\\Domains\\/i.test(path)) && v.size > 0 && (!isNumber(v.type) || /(?:^|\\)Users\\[0-9a-f]{8}(?:\\|$)/i.test(path)));
+    // SNMP's passwords are the names of the values in this key, so there the name is what is hidden.
+    const nameless = (path) => /\\SNMP\\Parameters\\ValidCommunities$/i.test(path);
+    // A password inside a longer text, as in a web address or a command line, is taken out and the rest is shown.
+    // Every repeat that could start anywhere has a limit, so a long text without a match is still read once.
+    const IN_TEXT = [[/([a-z][a-z0-9+.-]{0,20}:\/\/[^\s/?#:@"]*):[^\s/?#"]*@/gi, "$1@"],
+      [/((?:^|[\s"'])(?:--?|\/)(?:pass(?:word|wd|phrase)?|pwd?|token|secret|api-?key|client-?secret)(?:\s+|[=:]\s*))(?:"[^"]*"|'[^']*'|[^\s"']+)/gi, "$1" + HIDDEN],
+      // A PublicKeyToken is part of the name of a .NET file and no secret.
+      [/((?:publickey)?(?:passw(?:or)?d|pwd|secret|token|api[_-]?key)\s*[=:]\s*)(?!\(hidden\))(?:"[^"]*"|'[^']*'|[^\s;&,"']+)/gi, (all, name) => /^publickey/i.test(name) ? all : name + HIDDEN],
+      [/(\s[-/]u\s+(?:"[^"]*"|\S+)\s+[-/]p\s+)(?:"[^"]*"|\S+)/gi, "$1" + HIDDEN], [/(\s[-/]p\s+)(?:"[^"]*"|\S+)(?=\s+[-/]u\s)/gi, "$1" + HIDDEN],
+      [/(\bnet1?(?:\.exe)?"?\s+user\s+(?:"[^"]*"|[^\s/]\S*)\s+)(?:"[^"]*"|[^\s/]\S*)/gi, "$1" + HIDDEN],
+      [/(\bnet1?(?:\.exe)?"?\s+use\s[^\n]{0,300}?\/user:(?:"[^"]*"|\S+)\s+)(?:"[^"]*"|[^\s/]\S*)/gi, "$1" + HIDDEN],
+      [/(\bnet1?(?:\.exe)?"?\s+use\s+(?:[a-z*]:?\s+)?\\\\(?:"[^"]*"|\S+)\s+)(?:"[^"]*"|[^\s/]\S*)(?=[^\n]{0,300}?\/user:)/gi, "$1" + HIDDEN]];
+    const scrub = (text) => IN_TEXT.reduce((said, [find, say]) => said.replace(find, say), text);
+    const visible = (text) => text.replace(/[\x00-\x1f\x7f]/g, (c) => c === "\x7f" ? "\u2421" : String.fromCharCode(0x2400 + c.charCodeAt(0))); // a name can start with a zero, to keep out of sight
+    const shorten = (text, most) => text.length > most ? text.slice(0, most - 1) + "\u2026" : text;
+    const TYPE_NAMES = ["REG_NONE", "REG_SZ", "REG_EXPAND_SZ", "REG_BINARY", "REG_DWORD", "REG_DWORD_BIG_ENDIAN", "REG_LINK", "REG_MULTI_SZ", "REG_RESOURCE_LIST", "REG_FULL_RESOURCE_DESCRIPTOR", "REG_RESOURCE_REQUIREMENTS_LIST", "REG_QWORD"];
+    const typeName = (type) => TYPE_NAMES[type] || "0x" + type.toString(16).padStart(8, "0");
+    const hexOf = (d, from, to) => { let s = ""; for (let i = from; i < to; i++) s += (i > from ? " " : "") + (d[i] < 16 ? "0" : "") + d[i].toString(16); return s; };
+    function dump(d) {
+      const lines = [], end = Math.min(d.length, MOST.whole);
+      for (let o = 0; o < end; o += 16) {
+        const to = Math.min(end, o + 16);
+        let text = "";
+        for (let i = o; i < to; i++) text += d[i] > 31 && d[i] < 127 ? String.fromCharCode(d[i]) : ".";
+        lines.push(o.toString(16).padStart(4, "0") + "  " + hexOf(d, o, to).padEnd(47) + "  " + text);
+      }
+      return lines.join("\n") + (end < d.length ? `\n\u2026 and ${thousands(d.length - end)} more bytes` : "");
+    }
+    // The text some bytes start with, up to its closing zero, or "" when they are not text. Any two bytes make some letter,
+    // so half of them at least must be Latin, Greek, Cyrillic, Hebrew or Arabic.
+    function startsWith(d) {
+      let end = 0, near = 0;
+      while (end + 1 < d.length && end < 1040 && (d[end] || d[end + 1])) { const page = d[end + 1]; if (!page || (page > 2 && page < 7)) near++; end += 2; }
+      if (end < 6 || end >= 1040 || near * 4 < end) return "";
+      const text = wide(d, 0, end);
+      return /^[\p{L}\p{N}\p{P}\p{S}\p{M}\p{Zs}]+$/u.test(text) ? text : "";
+    }
+    // Where a list of shell items leads, for the keys File Explorer keeps them in: { place, secret }.
+    const ITEMS = /\\(?:(BagMRU)(?:\\[\d\\]+)?|ComDlg32\\(?:OpenSavePidlMRU(?:\\[^\\]+)?|(LastVisitedPidlMRU(?:Legacy)?)))$/i;
+    function placeIn(path, v, d) {
+      const kind = /^\d+$/.test(v.name) ? ITEMS.exec(path) : null;
+      if (!kind) return null;
+      let from = 0, first = "";
+      if (kind[2]) { first = startsWith(d); from = first.length * 2 + 2; }
+      for (let o = from, i = 0; i < MOST.deep && o + 3 <= d.length && u16(d, o) >= 3; i++, o += u16(d, o)) if (d[o + 2] === 0x61) return { place: "", secret: true }; // an FTP site, whose password is among its bytes
+      const place = placeOf(d, from, { nameless: 0 });
+      return { place: place && first ? place + ", by " + first : place, secret: false };
+    }
+
+    // One value in words: { name, type, short, more }. `short` is for the list, and `more` for when it is opened.
+    function valueOf(h, hive, path, v) {
+      const assist = v.type === BINARY && /(?:^|\\)UserAssist\\[^\\]+\\Count$/i.test(path), more = [], add = (label, value) => { if (value) more.push({ label, value: String(value) }); };
+      const name = nameless(path) ? HIDDEN : v.name ? scrub(visible(assist ? readable(v.name) : v.name)) : "(default)", type = typeName(v.type);
+      let size = "";
+      const say = (short, whole) => { more.unshift({ label: "Value", value: whole }); add("Size", size); return { name, type, short: shorten(short, MOST.cell), more }; };
+      if (assist && v.name) add("Name as written in the hive", visible(v.name));
+      if (hive === "SAM" && !v.size && v.type > 11) add("Account number", v.type); // under Names, the type is the number of the account
+      if (secret(hive, path, v)) return say(HIDDEN, HIDDEN);
+      const d = h.data(v);
+      if (!d) return say("(could not be read)", "The hive says this value has " + thousands(v.size) + " bytes, but they are not there.");
+      size = many(v.size, "byte");
+      if (!d.length) return say("(empty)", "(empty)");
+      if (v.type === SZ || v.type === EXPAND_SZ || v.type === MULTI_SZ || v.type === LINK) {
+        const all = wide(d, 0, d.length), parts = v.type === MULTI_SZ ? all.split("\0").filter(Boolean) : [v.type === LINK ? all : upTo(all)];
+        const text = parts.map((part) => scrub(visible(part.slice(0, MOST.whole * 2))));
+        const whole = text.join("\n"), long = parts.reduce((n, part) => n + part.length, 0), rest = v.type === SZ || v.type === EXPAND_SZ ? all.slice(parts[0].length).replace(/\0/g, "") : "";
+        if (rest.length > 1) add("After the end of the text", shorten(scrub(visible(rest.slice(0, MOST.whole))), MOST.cell)); // Windows' own tools stop at the first zero
+        if (!whole) return say("(empty)", "(empty)");
+        return say(text.join("; "), whole.length > MOST.whole ? whole.slice(0, MOST.whole) + `\n\u2026 of ${thousands(long)} letters in all` : whole);
+      }
+      if ((v.type === DWORD || v.type === DWORD_BE) && d.length === 4) {
+        const n = h.num(v), said = `${n} (0x${n.toString(16).padStart(8, "0")})`;
+        if (n > 0x7fffffff) add("With a sign", n - 4294967296);
+        if (/(?:date|time)$/i.test(v.name) && n > 946684800 && sane(n)) add("As a date", stamp(n));
+        return say(said, said);
+      }
+      const t = d.length === 8 ? fileTime(d, 0) : 0;
+      if (v.type === QWORD && d.length === 8) {
+        const said = `${(BigInt(u32(d, 4)) << 32n) | BigInt(u32(d, 0))} (0x${u32(d, 4).toString(16).padStart(8, "0")}${u32(d, 0).toString(16).padStart(8, "0")})`;
+        if (t) add("As a date", stamp(t));
+        return say(t ? `${stamp(t)}, ${said}` : said, said);
+      }
+      // Bytes. What they mean comes first where that is known, and then the bytes.
+      const items = placeIn(path, v, d), raw = String.fromCharCode.apply(null, d.subarray(0, MOST.whole)).replace(/\0/g, "");
+      if ((items && items.secret) || scrub(raw) !== raw) return say(HIDDEN, HIDDEN);
+      let means = "";
+      if (t) add("As a date", means = stamp(t));
+      else if (items && items.place) add("Leads to", means = visible(items.place));
+      else if (assist && d.length >= 72) {
+        const last = fileTime(d, 60), front = u32(d, 12);
+        add("Times run", u32(d, 4) || "0");
+        add("Last run", last ? stamp(last) : "");
+        add("Time in front", front ? span(front) : "");
+        means = "run " + u32(d, 4) + (u32(d, 4) === 1 ? " time" : " times") + (last ? ", last " + stamp(last) : "");
+      } else if (/\\bam\\(?:State\\)?UserSettings\\/i.test(path) && d.length >= 8 && fileTime(d, 0)) add("Last run", means = stamp(fileTime(d, 0)));
+      else { const text = startsWith(d); if (text) add("Starts with the text", means = scrub(visible(text))); }
+      const bytes = hexOf(d, 0, Math.min(16, d.length)) + (d.length > 16 ? " \u2026" : "");
+      return say(means ? `${shorten(means, MOST.cell - 60)} (${bytes})` : bytes, dump(d));
+    }
+
+    // Where to start in each hive, and what each place answers. CCS is the control set the machine last ran with.
+    const EACH = [[RUN + "Run", "Run keys", "What starts at every sign-in"], [RUN + "RunOnce", "RunOnce key", "What starts once, at the next sign-in"]];
+    const GOOD = {
+      SYSTEM: [["CCS\\Services", "Services", "Which services and drivers are set up, and the program each one runs"],
+        ["CCS\\Enum\\USBSTOR", "USBSTOR", "Which USB drives were plugged in, each with its serial number"],
+        ["MountedDevices", "MountedDevices", "Which disk or USB drive had each drive letter"],
+        ["CCS\\Services\\bam\\State\\UserSettings", "BAM", "When each account last ran each program"],
+        ["CCS\\Control\\Terminal Server", "Remote Desktop", "Whether Remote Desktop is let in: fDenyTSConnections is 0 when it is"],
+        ["CCS\\Services\\Tcpip\\Parameters\\Interfaces", "Network addresses", "Which IP addresses the machine had"],
+        ["CCS\\Services\\LanmanServer\\Shares", "Shared folders", "Which folders others could open over the network"],
+        ["CCS\\Services\\SharedAccess\\Parameters\\FirewallPolicy", "Firewall", "Whether the firewall was on, and its rules"],
+        ["CCS\\Control\\ComputerName\\ComputerName", "Computer name", "What the machine is called"], ["CCS\\Control\\TimeZoneInformation", "Time zone", "Which time zone its clock showed"]],
+      SOFTWARE: [...EACH, ["WOW6432Node\\" + RUN + "Run", "Run keys, 32-bit", "What starts at every sign-in, for 32-bit programs"],
+        [RUN + "Uninstall", "Installed programs", "Which programs were installed, by whom they were made and when"], [CURRENT + "\\NetworkList\\Profiles", "NetworkList", "Which networks the machine joined, with the first and last time"],
+        [CURRENT + "\\ProfileList", "Accounts", "Which accounts have a folder on the machine"], [CURRENT + "\\Winlogon", "Winlogon", "What starts at sign-in: Shell and Userinit"],
+        [CURRENT + "\\Image File Execution Options", "Image File Execution Options", "Whether a program is set to start in place of another"], [CURRENT + "\\Schedule\\TaskCache\\Tree", "Scheduled tasks", "Which scheduled tasks are set up"],
+        ["Microsoft\\Windows Defender\\Exclusions", "Defender exclusions", "What virus scans were told to leave out"], ["Microsoft\\Windows Portable Devices\\Devices", "Portable devices", "What phones, cameras and USB drives were called"],
+        [CURRENT, "Windows version", "Which Windows this is and when it was installed"]],
+      "NTUSER.DAT": [...EACH, [EXPLORER + "UserAssist", "UserAssist", "Which programs the account started, how often and when last"], [EXPLORER + "RecentDocs", "RecentDocs", "Which files and folders were opened lately"],
+        [EXPLORER + "RunMRU", "RunMRU", "What was typed into the Run box"], [EXPLORER + "TypedPaths", "TypedPaths", "What was typed into File Explorer's address bar"], [EXPLORER + "WordWheelQuery", "WordWheelQuery", "What was searched for in File Explorer"],
+        [EXPLORER + "ComDlg32\\OpenSavePidlMRU", "Open and Save boxes", "Which files were chosen in an Open or Save As box"], ["Microsoft\\Terminal Server Client", "Terminal Server Client", "Which computers were connected to by Remote Desktop"],
+        [EXPLORER + "MountPoints2", "MountPoints2", "Which drives and network shares were used"], ["Microsoft\\Internet Explorer\\TypedURLs", "TypedURLs", "What was typed into Internet Explorer's address bar"],
+        ["SimonTatham\\PuTTY", "PuTTY", "Which servers PuTTY connected to"], ["Martin Prikryl\\WinSCP 2\\Sessions", "WinSCP", "Which servers files were copied to or from with WinSCP"], ["Microsoft\\Office", "Office", "Which documents were opened in Office, under File MRU"]]
+        .map(([place, ...rest]) => ["Software\\" + place, ...rest]),
+      "UsrClass.dat": [["Local Settings\\Software\\Microsoft\\Windows\\Shell\\BagMRU", "BagMRU", "Which folders were opened in File Explorer"], ["Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache", "MuiCache", "Which programs the account has started"]],
+      "Amcache.hve": [["Root\\InventoryApplicationFile", "InventoryApplicationFile", "Which program files were on the machine, each with its SHA-1"], ["Root\\InventoryApplication", "InventoryApplication", "Which programs were installed"],
+        ["Root\\InventoryDriverBinary", "InventoryDriverBinary", "Which drivers were on the machine"], ["Root\\InventoryDevicePnp", "InventoryDevicePnp", "Which devices were connected"], ["Root\\File", "File", "Which program files were on the machine, in the older layout"]],
+      SAM: [["SAM\\Domains\\Account\\Users\\Names", "Local accounts", "Which accounts are on the machine itself"], ["SAM\\Domains\\Builtin\\Aliases\\Names", "Local groups", "Which groups are on the machine, such as Administrators"]],
+    };
+    const ABOUT = ["displayname", "profilename", "profileimagepath", "friendlyname", "lowercaselongpath", "imagepath", "debugger", "hostname", "drivername", "driverdesc"];
+    const SEARCHED = [["key", "Name of a key"], ["name", "Name of a value"], ["text", "Text of a value"]];
+    const COLUMNS = [{ id: "name", label: "Name", type: "text" }, { id: "type", label: "Type", type: "text" }, { id: "value", label: "Value", type: "text" }];
+    const FOUND = [{ id: "in", label: "Found in", type: "text" }, { id: "key", label: "Key", type: "code" }, { id: "name", label: "Name", type: "text" }, { id: "value", label: "Value", type: "text" }, { id: "t", label: "Key last changed", type: "time" }];
+    const many = (n, one) => thousands(n) + " " + one + (n === 1 ? "" : "s");
+    const holds = (k) => k.subkeys || k.count ? [k.subkeys ? many(k.subkeys, "key") : "", k.count ? many(k.count, "value") : ""].filter(Boolean).join(", ") : "nothing in it";
+
+    function look(bytes, where) {
+      const file = where || {}, { bytes: whole, said: replayed } = replay(bytes, file.logs), h = parse(whole), called = typeof file.name === "string" ? file.name : "";
+      if (!h) return null;
+      if (h.log) return { view: () => ({ title: "Registry transaction log", notes: ["This file holds changes waiting to go into the hive beside it, which has the same name without .LOG. Open that one: the changes are put back first."] }) };
+      if (!h.root) throw new Error("This registry hive is damaged: its first key could not be read.");
+      // Nothing of the SECURITY hive is ever shown, so it is told by its file name and by any key only it has.
+      const policy = h.subkeys(h.root, 1000).find((k) => /^policy$/i.test(k.name));
+      if (/^security(?:\.|$)/i.test(called) || h.subkeys(policy, 1000).some((k) => /^(?:PolAdtEv|Secrets|PolEKList|PolSecretEncryptionKey|PolRevision|Accounts|PolAcDms\w|PolPrDms\w|DefQuota)$/i.test(k.name)))
+        return { view: () => ({ title: "SECURITY registry hive", notes: ["This hive holds saved passwords and the keys to them, so nothing in it is shown."] }) };
+      const known = HIVES.find((one) => one.is(h)) || { id: "" }, hive = /^sam(?:\.|$)/i.test(called) ? "SAM" : known.id;
+      const label = hive === "NTUSER.DAT" && /^default$/i.test(called) ? "DEFAULT" : hive || called || "Registry", ccs = hive === "SYSTEM" ? currentSet(h) : "";
+      const title = label + (/ hive$/i.test(label) ? "" : " registry hive") + (known.user && file.user ? ", " + file.user : "");
+      let total = -1, last = null;
+
+      // The keys from the top to one, each { off, up, name, k }. As many of them as there are, when a path leads nowhere.
+      function stepsTo(path) {
+        const steps = [{ off: h.root.off, name: "", k: h.root }];
+        for (const part of path.split("\\").filter(Boolean)) {
+          // A damaged list can have the wrong hash beside a name, so a key that is not found by it is looked for by name.
+          const up = steps[steps.length - 1], k = h.child(up.k, part) || h.subkeys(up.k).find((one) => one.name.toLowerCase() === part.toLowerCase());
+          if (!k) return { steps, lost: true };
+          steps.push({ off: k.off, up, name: k.name, k });
+        }
+        return { steps, lost: false };
+      }
+      const pathOf = (step) => { const names = []; for (let one = step; one.up; one = one.up) { if (one.name === undefined) one.name = (h.at(one.off, "") || { name: "" }).name; names.unshift(one.name); } return names.join("\\"); };
+      const whereIs = (path, name) => [label, path && visible(path), name].filter(Boolean).join(", ");
+      // A key named by a number often says what it is about in one of its values.
+      const about = (k) => {
+        const values = k.count && k.count < 200 ? h.values(k) : null;
+        for (const name of values ? ABOUT : []) {
+          const v = values.get(name), said = v && (v.type === SZ || v.type === EXPAND_SZ) && v.size > 2 && !secret(hive, k.path, v) ? valueOf(h, hive, k.path, v).short : "";
+          if (said && said[0] !== "@" && said !== k.name) return ": " + shorten(said, 120);
+        }
+        return "";
+      };
+      const branch = (k) => ({ at: k.path, name: visible(k.name) || "(no name)", note: holds(k) + about(k), t: k.t });
+
+      // The matches of a search are kept until another is asked for, so sorting and paging do not search again.
+      function search(q, steps) {
+        const from = steps[steps.length - 1], path = from.k.path, asked = path + "\0" + q;
+        if (last && last.asked === asked) return last;
+        // A path copied from Registry Editor starts with where Windows shows the hive, and has CurrentControlSet.
+        const bare = q.replace(/^(?:Computer\\)?(?:HKLM|HKEY_LOCAL_MACHINE|HKCU|HKEY_CURRENT_USER|HKU|HKEY_USERS)\\/i, "");
+        const inside = bare !== q ? bare.replace(hive === "NTUSER.DAT" ? /^S-1-5-[\d-]+\\/i : new RegExp("^" + label.replace(/[^\w]/g, "\\$&") + "\\\\", "i"), "") : q;
+        const text = ccs ? inside.replace(/^(?:SYSTEM\\)?CurrentControlSet(?=\\|$)/i, ccs) : inside, small = text.toLowerCase();
+        const until = Date.now() + MOST.seconds * 1000;
+        const found = h.hunt(from, text, until, (hit) => {
+          if (!hit.off) return true;
+          const path = pathOf(hit.step), v = h.value(hit.off);
+          if (!v || (hit.name && nameless(path))) return false;
+          if (hit.name) return true;
+          // What is hidden must not be found either: a match would give it away.
+          if (secret(hive, path, v)) return false;
+          const said = valueOf(h, hive, path, v);
+          if (said.short === HIDDEN) return false;
+          const d = h.data(v), all = !d ? "" : v.type === SZ || v.type === EXPAND_SZ || v.type === MULTI_SZ || v.type === LINK ? wide(d, 0, d.length) : startsWith(d), found = all.toLowerCase().indexOf(small);
+          return found >= 0 && scrub(all.slice(Math.max(0, found - 2000), found + small.length + 2000)).toLowerCase().includes(small);
+        });
+        return (last = { asked, ...found });
+      }
+
+      function view(ask) {
+        const want = ask || {}, text = (s) => typeof s === "string" ? s : "", q = text(want.q).trim(), notes = [], whole = (n, usual, most) => Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), most) : usual;
+        const offset = whole(want.offset, 0, 1e9), limit = whole(want.limit, 200, MOST.page), chosen = (id) => { const list = want.filters && want.filters[id]; return Array.isArray(list) && list.length ? new Set(list.map(String)) : null; };
+        h.fresh();
+        const { steps, lost } = stepsTo(text(want.at)), here = steps[steps.length - 1].k, at = here.path;
+        const out = { title, at, crumbs: steps.map((one) => ({ at: one.k.path, name: one.up ? visible(one.name) : label })), notes };
+        if (lost) notes.push("There is no such key in this hive, so the nearest one above it is shown.");
+        if (!at) {
+          if (replayed) notes.push(replayed);
+          if (h.short) notes.push("The file is shorter than the hive says it is, so what was in the missing part could not be read.");
+          if (total < 0) total = h.count();
+          if (!q) notes.push(`This hive has ${many(total, "key")}.`);
+        } else if (here.t && !q) notes.push(`This key last changed on ${stamp(here.t)}. Windows keeps one time for a key and all its values.`);
+
+        // What is listed, before it is put in order: `key` gives what a column is sorted by, and `row` the row itself.
+        let list, columns, kinds, filter, key, row;
+        if (q) {
+          const found = search(q, steps);
+          columns = FOUND; filter = "in"; kinds = SEARCHED;
+          list = found.hits.map((hit) => ({ hit, kind: !hit.off ? "key" : hit.name ? "name" : "text" }));
+          const full = (one) => {
+            if (one.cells) return one;
+            const { step, off } = one.hit, path = pathOf(step), k = h.at(step.off, ""), v = off ? h.value(off) : null, said = v ? valueOf(h, hive, path, v) : null;
+            one.at = path;
+            one.cells = [SEARCHED.find(([id]) => id === one.kind)[1], shorten(visible(path) || label, MOST.cell), shorten(said ? said.name : visible(k ? k.name : ""), MOST.cell), said ? said.short : k ? holds(k) : "", k ? k.t : 0];
+            one.more = [...(said ? said.more : []), { label: "Where", value: whereIs(path, said ? said.name : "") }, ...(k && k.t ? [{ label: "Key last changed", value: stamp(k.t) }] : [])];
+            return one;
+          };
+          key = (one, i) => { const cell = full(one).cells[i]; return typeof cell === "string" ? cell.toLowerCase() : cell; };
+          row = (one) => { const { cells, more, at } = full(one); return { cells, more, at }; };
+          if (found.stopped === "time") { if (total < 0) total = h.count(); notes.push(`The search stopped after ${MOST.seconds} seconds, with ${thousands(found.keys)} of the hive's ${many(total, "key")} looked at. Step into a key first to search only what is under it.`); }
+          else if (found.stopped === "many") notes.push(`The search stopped at ${thousands(MOST.hits)} matches. Search for more of the name, or step into a key first.`);
+          else if (found.stopped === "tired") notes.push("The search stopped early: the hive is damaged, or far larger than a hive should be.");
+        } else {
+          const values = [...h.values(here).values()], types = new Set(values.map((v) => v.type));
+          columns = COLUMNS; filter = "type"; kinds = types.size > 1 ? [...types].sort((a, b) => a - b).map((type) => [typeName(type), typeName(type)]) : [];
+          list = values.map((v) => ({ v, kind: typeName(v.type) }));
+          const full = (one) => one.said || (one.said = valueOf(h, hive, at, one.v));
+          key = (one, i) => i === 2 && isNumber(one.v.type) && !secret(hive, at, one.v) ? h.num(one.v) || 0 : [full(one).name, full(one).type, full(one).short][i].toLowerCase();
+          row = (one) => { const said = full(one); return { cells: [shorten(said.name, MOST.cell), said.type, said.short], more: [...said.more, { label: "Where", value: whereIs(at, said.name) }] }; };
+          if (here.count > MOST.values) notes.push(`Only the first ${thousands(MOST.values)} values of this key are listed: it has ${thousands(here.count)}.`);
+
+          out.branches = [];
+          if (!at) for (const [place, name, note] of GOOD[hive] || []) {
+            const k = h.key(place.replace(/^CCS(?=\\)/, ccs || "ControlSet001"));
+            if (k) out.branches.push({ at: k.path, name, note, t: k.t, group: "Good places to look" });
+          }
+          const kids = h.subkeys(here, MOST.branches - out.branches.length);
+          for (const k of kids) out.branches.push(at ? branch(k) : { ...branch(k), group: "Every key" });
+          if (kids.length < here.subkeys && kids.length >= MOST.branches - 40) notes.push(`Only the first ${thousands(kids.length)} of the ${thousands(here.subkeys)} keys here are listed. Search to find any of the others.`);
+        }
+
+        const counts = new Map();
+        for (const one of list) counts.set(one.kind, (counts.get(one.kind) || 0) + 1);
+        const options = kinds.filter(([id]) => counts.has(id)).map(([value, label]) => ({ value, label, n: counts.get(value) })), only = chosen(filter);
+        if (options.length > 1) out.filters = [{ id: filter, label: q ? "Found in" : "Type", options }];
+        if (only) list = list.filter((one) => only.has(one.kind));
+        const by = columns.findIndex((column) => column.id === want.sort);
+        if (by >= 0) {
+          const sign = want.desc === false ? 1 : -1, keys = new Map(list.map((one) => [one, key(one, by)]));
+          const compare = (a, b) => typeof a === typeof b ? (a < b ? -1 : a > b ? 1 : 0) : typeof a === "number" ? -1 : 1; // numbers before text
+          list.sort((a, b) => sign * compare(keys.get(a), keys.get(b)));
+        }
+        out.columns = columns;
+        out.rows = list.slice(offset, offset + limit).map(row);
+        out.total = list.length;
+        if (hive === "SAM" && /(?:^|\\)Users\\[0-9a-f]{8}$/i.test(at)) notes.push("What is hidden here holds the account's password hashes. Its sign-in times are with the other records of the machine.");
+        if (h.tired()) notes.push("Reading stopped early: the hive is damaged, or far larger than a hive should be.");
+        return out;
+      }
+      return { view };
+    }
+    return { read, look, parse, replay };
   }
   (root.TRAWL_READERS || (root.TRAWL_READERS = {})).registry = reader;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -63,12 +63,12 @@ EXPECTED = {
         (25, 4688, "process", "Program started", "EXAMPLE\\svc_backup", "C:\\Windows\\System32\\whoami.exe", None, "Asked for by EXAMPLE\\FS01$"),
         (26, 4698, "task", "Scheduled task created", "FS01\\j.example", "C:\\ProgramData\\update.exe", "C:\\ProgramData\\update.exe -k \"quiet\" & exit", "\\Updater"),
         (27, 4702, "task", "Scheduled task changed", "FS01\\j.example", "%windir%\\system32\\defrag.exe", None, "\\Microsoft\\Windows\\Defrag\\ScheduledDefrag"),
-        (28, 4697, "service-installed", "Service installed", "FS01\\j.example", "%SystemRoot%\\PSEXESVC.exe", "%SystemRoot%\\PSEXESVC.exe -accepteula", "PSEXESVC, runs as LocalSystem, starts when asked"),
+        (28, 4697, "service-installed", "Service installed", "FS01\\j.example", "%SystemRoot%\\PSEXESVC.exe", "%SystemRoot%\\PSEXESVC.exe -accepteula", "PSEXESVC, runs as LocalSystem, starts when asked, user mode service"),
         (29, 5140, "share", "Shared folder opened", "FS01\\j.example", "C:\\", None, "\\\\*\\C$, from 203.0.113.7"),
         (30, 1102, "log-cleared", "Security log cleared", "FS01\\j.example", "", None, ""),
     ],
     "System.evtx": [
-        (0, 7045, "service-installed", "Service installed", SID, "%SystemRoot%\\PSEXESVC.exe", None, "PSEXESVC, runs as LocalSystem, demand start, user mode service"),
+        (0, 7045, "service-installed", "Service installed", SID, "%SystemRoot%\\PSEXESVC.exe", "%SystemRoot%\\PSEXESVC.exe", "PSEXESVC, runs as LocalSystem, demand start, user mode service"),
         (1, 7045, "service-installed", "Service installed", "SYSTEM", "C:\\Program Files\\Updater\\up.exe", "\"C:\\Program Files\\Updater\\up.exe\" /service --quiet", "Updater, runs as LocalSystem, auto start, user mode service"),
         (2, 104, "log-cleared", "Application log cleared", "FS01\\j.example", "", None, ""),
         (3, 6005, "power", "Computer started", "", "", None, "The event log service started"),
@@ -109,7 +109,7 @@ EXPECTED = {
     ],
     "Microsoft-Windows-Windows Defender%4Operational.evtx": [
         (0, 1116, "defender-found", "Defender found a threat", "FS01\\j.example", "C:\\Users\\Public\\mimikatz.exe", None, "HackTool:Win32/Mimikatz.D, High, Tool, action: Not Applicable"),
-        (1, 1117, "defender-found", "Defender acted on a threat", "FS01\\j.example", "C:\\Users\\Public\\tools.zip", None, "HackTool:Win32/Mimikatz.D, High, Tool, action: Quarantine"),
+        (1, 1117, "defender-found", "Defender acted on a threat", "FS01\\j.example", "C:\\Users\\Public\\tools.zip", None, "HackTool:Win32/Mimikatz.D, High, Tool, action: Quarantine, inside it: mimikatz.exe"),
         (2, 5001, "defender-off", "Defender real-time protection turned off", "", "", None, ""),
         (3, 5010, "defender-off", "Defender spyware scanning turned off", "", "", None, ""),
         (4, 5012, "defender-off", "Defender virus scanning turned off", "", "", None, ""),
@@ -349,7 +349,8 @@ class EvtxTests(unittest.TestCase):
                 self.assertLessEqual(len(e["detail"]), 300)
                 self.assertLessEqual(len(e.get("command", "")), 4000)
                 self.assertTrue(e["from"].startswith(name + ", event "), e["from"])
-                self.assertLessEqual(set(e), {"t", "kind", "what", "who", "path", "detail", "from", "command"})
+                self.assertLessEqual(set(e), {"t", "kind", "what", "who", "path", "detail", "from", "command", "decoded"})
+                self.assertLessEqual(len(e.get("decoded", "")), 2000)
                 for key in ("who", "path", "detail"):
                     self.assertIsInstance(e[key], str)
         self.assertEqual(kinds, KINDS)  # every kind the reader can give is tested here
@@ -433,6 +434,141 @@ class EvtxTests(unittest.TestCase):
         # Every event of this log is one the table reads, which is the slowest a log can be.
         self.assertGreater(many["megabytes"], 100)
         self.assertGreater(many["perSecond"], 5, "megabytes a second")
+
+    # ---- what a command says, and what is not shown
+
+    def test_a_service_always_says_what_it_runs(self):
+        services = self.out["look"]["services"]
+        self.assertEqual(services["read"], [
+            ["C:\\Program Files\\Example Tool\\example.sys", "\\??\\C:\\Program Files\\Example Tool\\example.sys"],
+            ["%SystemRoot%\\System32\\drivers\\example.sys", "\\SystemRoot\\System32\\drivers\\example.sys"],
+            ["%SystemRoot%\\system32\\DRIVERS\\example.sys", "system32\\DRIVERS\\example.sys"],
+            ["C:\\Windows\\Temp\\example driver", "\\??\\C:\\Windows\\Temp\\example driver"],
+            ["C:\\Program Files\\Example Tool\\service.exe", "C:\\Program Files\\Example Tool\\service.exe -k run"],
+            ["C:\\Program Files\\Example Tool\\service.exe", "\"C:\\Program Files\\Example Tool\\service.exe\""],
+        ])
+        self.assertTrue(services["says"][0].endswith("example.sys. Example, demand start, kernel mode driver"))
+
+    def test_defender_names_the_file(self):
+        said = "Made:Up/Example.A, High, Tool, action: Not Applicable"
+        self.assertEqual(self.out["look"]["threats"]["read"], [
+            ["C:\\Users\\Public\\one.exe", None, said],
+            ["C:\\Users\\Public\\tools.zip", None, said + ", inside it: inside\\one.exe"],
+            ["C:\\Users\\Public\\one.exe", "C:\\Users\\Public\\one.exe --go -password (hidden)", said],
+            ["C:\\Users\\Public\\got.exe", None, said + ", from https://files.example.test/got.exe"],
+            ["C:\\Users\\Public\\ran.exe", None, said],
+        ])
+
+    def test_encoded_commands_are_decoded(self):
+        e, plain = self.out["look"]["encoded"], "Write-Output 'made up'; Get-Date"
+        # every way of shortening the option, in quotes, one with a secret in it, two that are not encoded, a long one
+        self.assertEqual(e["read"], [plain] * (e["ways"] + 1) + ["net user example (hidden) /add", None, None, 2000])
+        self.assertEqual(e["look"], [plain] * (e["ways"] + 1) + ["net user example (hidden) /add", None, None, 3000])
+        self.assertEqual(e["found"], e["ways"] + 1)     # a search looks in what was decoded
+        self.assertEqual(e["cut"], [False, True])       # the Base64 stops where the secret starts
+        self.assertEqual(self.out["look"]["oldLog"][:2], [plain, plain])
+        self.assertEqual([x.get("decoded") for x in self.out["logs"]["Windows PowerShell.evtx"]["events"]], ["IEX", None])
+
+    def test_no_secret_is_shown(self):
+        hidden = self.out["look"]["hidden"]
+        self.assertEqual((hidden["events"], hidden["leaks"]), (24, [0, 0, 0, 0]))  # read and look, of commands and of scripts
+        self.assertEqual(hidden["hidden"], [True] * 4)
+        self.assertEqual(hidden["found"], 0)                                      # nor can it be found by a search
+        self.assertEqual(hidden["commands"], ["example.exe -password (hidden)", "example.exe /p:(hidden) -u someone", "example.exe --api-key=(hidden)",
+                                              "example.exe --token \"(hidden)\"", "net user example (hidden) /add"])
+        self.assertEqual(self.out["look"]["notHidden"], [])                       # and what is no secret is left alone
+
+    def test_both_readers_hide_the_same(self):
+        blocks = []
+        for name in ("evtx.js", "links.js"):
+            text = (ROOT / "docs" / "evidence" / name).read_text(encoding="utf-8")
+            blocks.append(text[text.index("    // ---- what must not be shown"):text.index("    // ---- to here")])
+        self.assertEqual(*blocks)
+
+    # ---- opening one log
+
+    def test_look_at_a_log(self):
+        s = self.out["look"]["security"]
+        self.assertEqual((s["title"], s["total"], s["notes"]), ("Security event log", 32, []))
+        self.assertEqual([(c["id"], c["label"], c["type"]) for c in s["columns"]],
+                         [("t", "When", "time"), ("id", "Event", "text"), ("who", "Account", "text"), ("says", "What it says", "text")])
+        self.assertEqual([r[0] for r in s["cells"]], [T + 60 * i for i in range(31, -1, -1)])  # newest first
+        self.assertTrue({"title", "columns", "rows", "total", "filters", "notes"} <= set(s["keys"]))
+        rows = {(r[0] - T) // 60: r[1:] for r in s["cells"]}
+        self.assertEqual(rows[0], ["4624 Signed in", "FS01\\j.example", "Signed in by Remote Desktop. From 203.0.113.7, workstation WKS-7, with administrator rights"])
+        self.assertEqual(rows[14], ["4625 Failed to sign in", "FS01\\administrator", "Failed to sign in over the network. Wrong password, from 203.0.113.7, workstation KALI"])
+        self.assertEqual(rows[25], ["4688 Program started", "EXAMPLE\\svc_backup", "C:\\Windows\\System32\\whoami.exe. Asked for by EXAMPLE\\FS01$"])
+        self.assertEqual(rows[8][:2], ["4624 Signed in", "FS01\\j.example"])               # the time line leaves a service's sign-in out; here it is
+        self.assertTrue(rows[8][2].startswith("LogonType: 5 (a service); ProcessName: "), rows[8][2])
+        self.assertEqual(rows[31], ["4672 Signed in with special rights", "FS01\\j.example", "PrivilegeList: SeDebugPrivilege"])
+
+    def test_every_field_is_there(self):
+        fields = {m["label"]: m["value"] for m in self.out["look"]["security"]["more"]}
+        for name, value in {"Time (UTC)": "2026-03-13 23:56:00.0000000", "SubjectUserSid": "S-1-5-18 (SYSTEM)", "TargetUserName": "guest", "Status": "0xc0000234 (the account is locked out)", "LogonType": "10 (by Remote Desktop)",
+                            "IpAddress": "203.0.113.7", "Level": "Information", "Provider": "Microsoft-Windows-Security-Auditing", "Channel": "Security", "Computer": "FS01.example.test", "Record number": "16"}.items():
+            self.assertEqual(fields.get(name, "").lower(), value.lower(), name)
+        # every value Windows itself says is in the log is in the row, under its name
+        types, windows = self.out["look"]["types"], json.loads((DATA / "types.windows.json").read_text(encoding="utf-8"))[0]
+        own = [(m["label"], lines(m["value"])) for m in types["more"][1:]]
+        self.assertEqual(own[:len(windows[9]) // 2], list(zip(windows[9][::2], windows[9][1::2])))
+        self.assertEqual(types["more"][0]["value"], "2026-03-13 23:41:00.1234567")
+        system = dict(own[len(windows[9]) // 2:])
+        self.assertEqual({k: system[k] for k in ("Level", "Process", "Thread", "Task", "Opcode", "Version", "Keywords", "Record number", "Written by account", "Provider id")},
+                         {"Level": "Error", "Process": "1234", "Thread": "5678", "Task": "7", "Opcode": "1", "Version": "3", "Keywords": "0x8020000000000000", "Record number": "1", "Written by account": SID,
+                          "Provider id": "{54849625-5478-4994-a5ba-3e3b0328c30d}"})
+        self.assertEqual([m["label"] for m in types["second"][:3]], ["Time (UTC)", "Value 1", "Value 2"])  # values with no name
+        self.assertEqual((types["title"], types["total"], types["providers"]), ("Application event log", 59, 4))
+        self.assertLessEqual(types["longest"], 300)
+
+    def test_filters_and_pages(self):
+        s = self.out["look"]["security"]
+        self.assertTrue(s["noAsk"] and s["page"] and s["otherSort"])
+        self.assertEqual((s["pastEnd"], s["noRows"], s["oddAsk"]), (0, 0, 32))
+        self.assertEqual([r[0] for r in s["oldest"]], [T, T + 60, T + 120])
+        self.assertEqual([r[1][:4] for r in s["byId"]], ["1102", "4624", "4624", "4624"])
+        self.assertEqual([r[1][:4] for r in s["byIdDown"]], ["5140", "4756"])
+        ids = {f["id"]: f for f in s["filters"]}
+        self.assertEqual([f["label"] for f in s["filters"]], ["Event number", "Level", "Provider"])
+        self.assertEqual(ids["id"]["options"][:3], [{"value": "4624", "label": "4624 Signed in", "n": 14}, {"value": "4625", "label": "4625 Failed to sign in", "n": 2}, {"value": "4688", "label": "4688 Program started", "n": 2}])
+        self.assertEqual(ids["level"]["options"], [{"value": "4", "label": "Information", "n": 32}])
+        self.assertEqual([o["n"] for o in ids["provider"]["options"]], [31, 1])
+        # what is ticked in one filter does not empty it, and does change the counts of the others
+        self.assertEqual(s["picked"], [16, 17, [{"value": "Microsoft-Windows-Security-Auditing", "label": "Security-Auditing", "n": 16}]])
+        self.assertEqual((s["pickedBoth"], s["pickedNone"]), (1, [{"value": "31337", "label": "31337", "n": 0}]))
+        many = self.out["look"]["many"]
+        self.assertEqual((many["total"], many["rows"], many["ids"], many["keeps"], many["sorted"]), (1300, 1000, 60, True, True))
+        self.assertEqual([o["label"] for o in many["levels"]], ["Critical", "Error", "Warning", "Information", "Verbose"])
+
+    def test_search(self):
+        q = self.out["look"]["security"]["q"]
+        self.assertEqual((q["address"], q["caps"], q["words"], q["number"], q["nothing"]), (1, 1, 2, 1, 0))
+        self.assertEqual((q["name"], q["filtered"]), (5, 2))
+        self.assertEqual({o["value"]: o["n"] for o in q["counts"]}, {"4624": 1, "4625": 2, "5140": 1})
+
+    def test_a_script_in_several_parts_is_one_row(self):
+        s = self.out["look"]["scripts"]
+        self.assertEqual((s["total"], s["text"]), (3, ["First-Second-Third", "Alone", "Some-Of-it"]))
+        self.assertEqual(s["notes"], ["2 long PowerShell scripts were written as several events. Each is one row here, with its parts put together."])
+        self.assertEqual(s["cells"][0][3], "C:\\Scripts\\long.ps1. First-Second-Third")
+        self.assertEqual(s["written"], ["3 of 3 parts, record numbers 1, 2, 4", None, "2 of 4 parts, record numbers 5, 6. Not in this log: part 2, 4"])
+        self.assertEqual((s["across"], s["last"]), (1, 1))  # text that runs over the end of a part is found
+
+    def test_look_at_damage(self):
+        d = self.out["look"]["damage"]
+        self.assertEqual(d["threw"], [])
+        self.assertGreater(d["tried"], 250)
+        self.assertGreater(d["bad"], 10)  # an event cut short shows what there is, and says so
+        self.assertEqual(d["asks"], [60, True])
+        self.assertLess(d["slowest"], 8000)
+        self.assertEqual((d["empty"]["total"], d["empty"]["rows"], d["empty"]["notes"]), (0, [], ["The log has no events in it."]))
+
+    def test_look_at_a_large_log(self):
+        large = self.out["look"]["large"]
+        self.assertGreater(large["megabytes"], 50)
+        self.assertEqual((large["total"], large["found"]), (90000, 60))
+        self.assertLess(large["ms"]["opened"], 5000)
+        self.assertLess(max(large["ms"]["first"], large["ms"]["page"], large["ms"]["again"]), 1000)
+        self.assertLess(large["ms"]["search"], 10000)
 
     def test_what_the_maker_will_not_write(self):
         self.assertEqual(self.out["refused"], {

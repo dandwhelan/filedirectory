@@ -835,6 +835,10 @@ func (ix *Index) children(parent uint64) []link {
 	return ix.links[lo:hi]
 }
 
+// complete reports whether every record was seen, so that a name that is not in
+// the index is not on the drive.
+func (ix *Index) complete() bool { return !ix.Incomplete && !ix.Full && ix.Torn == 0 }
+
 // noJournal words the finding that $UsnJrnl is not in the index. It is only
 // "there is none" when every record was seen.
 func (ix *Index) noJournal() string {

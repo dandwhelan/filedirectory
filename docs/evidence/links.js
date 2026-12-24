@@ -11,9 +11,17 @@
 //   a jump list      An event `opened` for every entry of its DestList (versions 1, 3, 4 and Windows 11's 6), read
 //                    with the shortcut kept beside it. Entries with no time: the list "Recent files, from jump lists".
 //                    The list a program made for itself (custom) is the list "Jump list items a program set".
-//   a scheduled task An event `task` when it says when it was made, and always the program it starts, by `task`.
+//   a scheduled task An event `task` when it says when it was made, the program it starts, by `task`, and always
+//                    `task`: { name, program, command, handler, off, hidden, runsAs, when, author }. `program` and
+//                    `command` are its first program's, "" when it has none; `handler` is true when what it starts
+//                    is a part of Windows, by its class id, and not a program.
 //   the history      The list "PowerShell commands typed", newest first, with a note on a command worth a look,
 //                    and past 200 commands "Older PowerShell commands worth a look".
+//
+// look(bytes, where) opens one of these for a person: every field of a shortcut, a row for each entry of a jump
+// list or line of the history, what a task does and, one step in, the task's own XML.
+//
+// A password, key, token or cookie in a command is never given back: "(hidden)" takes its place.
 (function (root) {
   "use strict";
   function reader() {
@@ -48,7 +56,109 @@
     const cut = (s, most) => (s.length > most ? s.slice(0, most) + "…" : s);
     const stamp = (t) => new Date(t * 1000).toISOString().slice(0, 19).replace("T", " ");
     const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
-    const source = (where) => where.name + (where.folder ? ", in " + where.folder : "");
+    const source = (where) => hide(where.name + (where.folder ? ", in " + where.folder : "")); // a shortcut to a web page is named after its address
+
+    // ---- what must not be shown (evtx.js and links.js have the same lines, and a test compares them)
+    // A command or a script can have a password, key, token or cookie in it. Each pattern finds one kind of
+    // place for one and leaves the words around it, so that the line still reads as it did. A variable, another
+    // option or a call is left alone: it is not the secret itself. When in doubt the value is hidden. No pattern
+    // may look far for its end, because a script can be a megabyte with no space in it.
+    const HID = "(hidden)";
+    const NAMED = "(?:pass(?:words?|wd|phrase|code)|pwd|secret|token|cookies?|(?:api|access|account|auth|client|encryption|licen[cs]e|master|private|product|secret|shared|signing|storage)[-_ ]?key)";
+    const WORTH_HIDING = /pass|obscure|pwd|secret|token|key|cookie|credential|authorization|bearer|securestring|(?:^|\s)["']?[-/]{1,2}(?:p|rp|hp|u|ntlm|rc4|lm|aes|hash)|\bnet1?(?:\.exe)?["']?(?:\s{1,50}|<\/Command>\s{0,50}<Arguments>)use|[?&](?:sig|signature|code|auth)=|:\/\/[^\s\/@]{1,300}@|eyJ|gh[pousr]_|glpat-|AKIA|ASIA|AIza|xox|sk-|(?:[A-Z0-9]{5}-){4}[A-Z0-9]{5}/i;
+    // A value is in quotes (written &quot; inside XML) or goes on to the next space, or to the end of its XML element.
+    const INXML = "&quot;(?:[^&<\\r\\n]|&(?!quot;)){0,300}(?:&quot;)?", QUOTED = "\\\\?\"[^\"\\r\\n]*\"?|'[^'\\r\\n]*'?|" + INXML, VALUE = "(" + QUOTED + "|(?:[^\\s\"'<]|<(?!/))+)", PART = "(" + QUOTED + "|(?:[^\\s\"';<]|<(?!/))+)";
+    const isCode = (v) => v.length < 300 && (/^\(hidden/.test(v) || /^(?:\*|\$?(?:true|false|null)|0x[0-9a-f]{1,16}|%\w+%|<[^<>]*>|--?[a-z][\w-]*(?:[:=].*)?|\/[a-z?]{1,12}(?::.*)?|\([a-z$[(].*|\[[a-z].*|@[({].*|\$[({].*|\$(?:\w+:)?\w*(?:pass|pwd|cred|secret|token|key|cookie|auth|_|input|args)\w*(?:[.[].*)?)$/i.test(v));
+    // On the right of an equals sign there may also be a command (Read-Host), a call (f.x()) or the start of a list.
+    const isCall = (v) => v.length < 300 && /^(?:[{[(].*|none|(?:add|convertfrom|convertto|get|import|invoke|join|new|out|read|select|set)-[a-z]+\)?|[a-z_][\w.]*\(.*|\$\w+(?:[.:[].*)?)$/i.test(v);
+    const put = (v, call) => {
+      const q = /^(?:\\?["']|&quot;)/.exec(v), inside = q ? v.slice(q[0].length) : v;
+      if (q ? !inside || /^["']|^[\s),;]|^(?:\$\w+|\$\([^)]*\)|\(hidden\)|%\w+%)(?:\\?["']|&quot;)?$/.test(inside) : isCode(v) || (call && isCall(v))) return v; // an empty value, one that ends something else, or a variable in quotes
+      return q ? q[0] + HID + (/(?:["']|&quot;)$/.test(inside) ? q[0] : "") : HID;
+    };
+    const after = (all, before, v) => before + put(v), set = (all, before, v) => before + put(v, true), gone = (all, before) => before + HID;
+    const GAP = "(?:\\s{0,20}[:=]\\s{0,20}|[ \\t]{1,40})", WORD = "(?:\"[^\"\\r\\n]*\"|" + INXML + "|[^\\s\"/][^\\s\"]*)", TYPED = "(\"[^\"\\r\\n]*\"?|" + INXML + "|[^\\s\"/*(|&<>](?:[^\\s<]|<(?!/))*)";
+    const TO = "[\"']?(?:\\s{1,20}|</Command>\\s{0,50}<Arguments>)", NET = "\\bnet1?(?:\\.exe)?" + TO; // from a program to its arguments, also as a task writes them
+    const many = (text) => new RegExp(text, "gi");
+    // Programs that take a password as -p. The rest of the line is read with that in mind.
+    const TAKES_P = many("\\b(?:p[as]exec(?:64|svc)?|ps(?:kill|list|service|loggedon|info|shutdown)(?:64)?|wmic|schtasks|sqlcmd|osql|bcp|sshpass|plink|pscp|psftp|winscp|cmdkey|runas|crackmapexec|netexec|nxc|evil-winrm|xfreerdp|mysql\\w{0,12}|curl|(?:win|un)?rar|7z[arg]?)(?:\\.exe|\\.com)?" + TO + "[^\\r\\n]{0,4000}");
+    const APART = many("([\\s>][\"']?[-/](?:rp|pw|p)" + GAP + ")" + VALUE);
+    const withP = (line) => (/^(?:mysql|(?:win|un)?rar|7z)/i.test(line) ? line.replace(/(\s"-h?p)([^"\r\n]+)/g, gone).replace(/([\s>]'?-h?p)("[^"\r\n]*"?|(?:[^\s"'<]|<(?!\/))+)/g, gone)
+      : /^curl/i.test(line) ? line.replace(/(\s(?:-u|-U|--(?:proxy-)?user)\s{0,20}["']?[^\s:"']{1,200}:)([^\s"']+)/g, after) : line.replace(APART, after));
+    const HIDE = [
+      [/-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[^-]*(?:-----END [A-Z ]{0,40}PRIVATE KEY-----)?/g, HID],
+      // tokens that are known by their shape, and Windows product keys
+      [/\b(?:eyJ[\w-]{8,}\.[\w-]{4,}(?:\.[\w-]*)?|gh[pousr]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|A[KS]IA[0-9A-Z]{16}|AIza[\w-]{30,}|xox[a-z]-[\w-]{10,}|sk-[\w-]{20,}|(?:[A-Z0-9]{5}-){4}[A-Z0-9]{5})/g, HID],
+      [/(:\/\/[^\s:@\/"']{1,200}:)([^\s@"']{1,200})(?=@)/g, after],                                          // https://name:password@host
+      [many("([?&][\\w.-]{0,40}?(?:" + NAMED + "|sig|signature|code|auth|key)=)([^\\s&\"'<>]+)"), after],
+      [/(\bauthorization["']?\]?\s{0,20}[:=,]\s{0,20}["']?(?:(?:bearer|basic|token|digest|ntlm|negotiate)\s{1,20})?)([^\s"',;]+)/gi, (all, before, v) => before + (/^(?:bearer|basic|token|digest|ntlm|negotiate)$/i.test(v) ? v : put(v, true))],
+      [/(\bbearer\s{1,20})([\w.~+/=-]{16,})/gi, gone],
+      [/(\bcookie["']?\s{0,20}:\s{0,20}["']?)([^"'\s$(:][^"'\r\n]*)/gi, gone],
+      [/((?:"[^"\r\n]{1,300}"|'[^'\r\n]{1,300}'))(?=\s{0,20}\|\s{0,20}ConvertTo-SecureString)/gi, (v) => put(v)],
+      [many("(ConvertTo-SecureString\\s{1,20}(?:-String\\s{1,20})?)" + VALUE), after],
+      [many("((?:Network|PS)Credential[\"']?\\]?(?:::new)?\\s{0,20}(?:-ArgumentList\\s{0,20})?\\(?\\s{0,20}(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s\"',()]{1,200})\\s{0,20},\\s{0,20})" + PART), set],
+      [many("(<[\\w:.-]{0,60}?" + NAMED + "(?:\\s[^<>]{0,300})?>\\s{0,50}(?:<value>)?)([^<]+)"), gone],
+      [many("(" + NET + "user\\s{1,20}" + WORD + "\\s{1,20})" + TYPED), after],                               // net user name password /add
+      [many("(" + NET + "use\\s{1,20}(?:[^\\s\\\\]{1,20}\\s{1,20})?\"?\\\\\\\\[^\\s\"]+\"?\\s{1,20})" + TYPED), after], // net use X: \\server\share password
+      [many("(" + NET + "use\\s[^\\r\\n]{0,400}?/user:(?:\"[^\"\\r\\n]*\"|\\S+)\\s{1,20})" + TYPED), after],
+      [TAKES_P, withP],
+      // rclone takes its settings as pairs of words: rclone config create name sftp host x pass y
+      [many("\\brclone(?:\\.exe)?[\"']?\\s{1,20}(?:config\\s{1,20}(?:create|update|password)|obscure)\\s[^\\r\\n]{0,4000}"),
+        (line) => line.replace(many("(\\s(?:obscure|\\w{0,30}pass(?:word)?2?|token|bearer_token|key_pem|\\w{0,30}secret\\w{0,20}|api_key|key|\\w{0,30}credentials)\\s{1,20})" + VALUE), after)],
+      [/((?:^|\s)["']?[-/](?:ntlm|rc4|lm|aes128|aes256|hashes|hash|pth)(?:[:=]|\s{1,20}))((?:[0-9a-f]{32})?:[0-9a-f]{32}|[0-9a-f]{32,64})(?![\w])/gi, (all, before, v) => (/hash["']?.$/i.test(before) && !v.includes(":") ? all : before + HID)], // a password's hash, used in place of it
+      [many("((?:^|[\\s\"'(,;=|&`>])[-/]{1,2}(?!no[-_]?pass)(?!bypass)[\\w-]{0,40}?(?:" + NAMED + "|pass|pw)" + GAP + ")" + VALUE), after],   // -Password x, /password:x, --api-key=x
+      [many("((?:PublicKey)?(?:" + NAMED + "|\\bpass)\\\\?[\"']?\\]?\\s{0,20}(?:=(?!=)|:(?![:/\\\\]))\\s{0,20})" + PART), (all, before, v) => (/^publickey/i.test(before) ? all : set(all, before, v))],                          // password=x, "token": "x", $secret = 'x'
+      [many("((?:^|[\\s>])[\"']?[-/]p:)" + VALUE), (all, before, v) => (/^\w+=/.test(v) ? all : before + put(v))],                 // /p:x, but /p:Name=Value is a build setting
+    ];
+    function hide(text) {
+      let s = String(text === undefined || text === null ? "" : text);
+      if (WORTH_HIDING.test(s)) for (const [find, put] of HIDE) s = s.replace(find, put);
+      return s;
+    }
+    // A value whose own name says it is a secret. A number that points at one (a token's handle) is not one.
+    const SECRET_NAME = new RegExp("^(?!.*public).{0,200}(?:" + NAMED + "|credentials?)$", "i");
+    const shown = (name, value) => (typeof name === "string" && SECRET_NAME.test(name) && value && !/^(?:-|%%\d+|\d{1,3}|0x[0-9a-f]+|true|false|\{[^}]*\}|\(hidden\))$/i.test(value) ? HID : value);
+
+    // powershell -EncodedCommand <Base64 of UTF-16 text>, in any of the ways it may be shortened: -e, -enc, -ec.
+    // Gives back the command and what it says. When what it says has a secret in it, that is hidden and the
+    // Base64 is cut before it.
+    const ENCODED = /((?:^|[\s"'>;])[-/\u2013\u2014\u2015](e[a-z]{0,13})["']?(?:\s{1,2000}|:)["']?)([A-Za-z0-9+/]{8,})(={0,2})/gi;
+    function unpack(code) {
+      let text = "";
+      try {
+        const raw = atob(code.length % 4 === 1 ? code.slice(0, -1) : code);
+        for (let i = 0; i + 1 < raw.length; i += 8192) {
+          const units = [];
+          for (let k = i; k + 1 < raw.length && k < i + 8192; k += 2) units.push(raw.charCodeAt(k) | raw.charCodeAt(k + 1) << 8);
+          text += String.fromCharCode.apply(null, units);
+        }
+      } catch (e) { return ""; }
+      // Anything can be read as Base64. Text is mostly letters of one alphabet and has no control characters.
+      let odd = 0;
+      for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); if (c < 9 || (c > 13 && c < 32) || c > 0xfffc) return ""; if (c > 0x24f) odd++; }
+      return text.length < 3 || odd * 3 > text.length ? "" : text;
+    }
+    function plainly(command) {
+      const said = [];
+      const s = String(command === undefined || command === null ? "" : command).replace(ENCODED, (all, before, name, code) => {
+        const text = "encodedcommand".startsWith(name.toLowerCase()) || name.toLowerCase() === "ec" ? unpack(code) : "";
+        if (!text) return all;
+        const safe = hide(text);
+        said.push(safe);
+        if (safe === text) return all;
+        let same = 0;
+        while (same < safe.length && safe[same] === text[same]) same++;
+        return before + code.slice(0, Math.floor(same * 2 / 3) * 4) + HID;
+      });
+      return { text: hide(s), decoded: said.join("\n") };
+    }
+    // ---- to here
+    // A program and what it is told, with nothing in either that must not be shown. They are read together,
+    // because which option is a password depends on the program.
+    function safe(program, args) {
+      const given = tidy(args), first = tidy(program), all = plainly(given ? first + " " + given : first);
+      return { command: all.text, args: given ? (all.text.startsWith(first + " ") ? all.text.slice(first.length + 1) : plainly(given).text) : "", decoded: all.decoded };
+    }
 
     // ---- shortcuts
     const isLink = (b, o) => o + 76 <= b.length && u32(b, o) === 0x4c && u32(b, o + 4) === 0x00021401 && u32(b, o + 8) === 0 && u32(b, o + 12) === 0xc0 && u32(b, o + 16) === 0x46000000;
@@ -56,7 +166,8 @@
 
     // The list of places a shortcut walks through to reach its target (drive, folders, file), as a path. It is
     // only used when the shortcut has no plainer record, so the kinds of place that are not files are left out.
-    function idPath(b, from, to) {
+    const ADDRESS = /^[a-z][a-z0-9+.-]{1,40}:/i; // not a drive letter
+    function idPath(b, from, to, L) {
       let path = "";
       const add = (name) => { if (name) path = path ? path.replace(/\\$/, "") + "\\" + name : name; };
       for (let o = from, i = 0; i < 64 && o + 2 <= to; i++) {
@@ -73,12 +184,18 @@
             if (u32(b, p) !== 0xbeef0004) continue;
             const version = u16(b, p - 2), at = p - 4 + (version >= 9 ? 46 : version === 8 ? 42 : version >= 7 ? 38 : 20);
             long = wide(b, at, end);
+            // From version 7 on it also has the number of the file's record in the $MFT: 6 bytes, then how often it was used.
+            L.entry = version >= 7 && p + 24 <= end ? u32(b, p + 16) + u16(b, p + 20) * 4294967296 : 0;
+            L.sequence = L.entry ? u16(b, p + 22) : 0;
             break;
           }
           add(long || (b[o + 2] & 4 ? wide(b, o + 14, end) : narrow(b, o + 14, end)));
         } else if (sort === 0x40) {
           const place = narrow(b, o + 5, end);
           if (place.startsWith("\\\\")) path = place; else add(place);
+        } else if (b[o + 2] === 0x61 && n > 10) { // a web address, or another program's own (ms-settings:), with some data before it when it has any
+          const data = u16(b, o + 4), text = (from) => (b[o + 3] & 0x80 ? wide(b, from, end) : narrow(b, from, end));
+          for (const from of [o + 8 + data, o + 6 + data]) if (ADDRESS.test(text(from))) { path = text(from); break; }
         }
         o = end;
       }
@@ -119,12 +236,13 @@
       const flags = u32(b, at + 20), time = (o) => { const t = fileTime(b, o); return sane(t) ? t : 0; };
       const L = { made: time(at + 28), opened: time(at + 36), changed: time(at + 44), size: u32(b, at + 52), folder: !!(u32(b, at + 24) & 0x10),
         local: "", rest: "", share: "", device: "", drive: 0, label: "", serial: 0, volume: false,
-        name: "", relative: "", start: "", args: "", machine: "", env: "", ids: "", target: "", whole: false };
+        marks: u32(b, at + 24), iconIndex: u32(b, at + 56) | 0, show: u32(b, at + 60), hotkey: u16(b, at + 64), admin: !!(flags & 0x2000),
+        name: "", relative: "", start: "", args: "", icon: "", machine: "", droids: null, entry: 0, sequence: 0, env: "", ids: "", target: "", whole: false };
       const done = () => {
         const join = (a, rest) => (rest ? a.replace(/\\$/, "") + "\\" + rest : a);
         // The plainest record first: the path on this machine, then the share. After those the list of places when
         // it is a whole path, the path as typed (which can still have %windir% in it), and last a relative one.
-        L.target = tidy(L.local ? join(L.local, L.rest) : L.share ? join(L.share, L.rest) : (/^(?:[A-Za-z]:\\|\\\\)/.test(L.ids) && L.ids) || L.env || L.ids || L.relative);
+        L.target = tidy(L.local ? join(L.local, L.rest) : L.share ? join(L.share, L.rest) : ((/^(?:[A-Za-z]:\\|\\\\)/.test(L.ids) || ADDRESS.test(L.ids)) && L.ids) || L.env || L.ids || L.relative);
         L.args = L.args.replace(/\u0000+$/, "");
         return L;
       };
@@ -132,7 +250,7 @@
       if (flags & 1) {
         const n = u16(b, o);
         if (o + 2 + n > end) return done();
-        L.ids = idPath(b, o + 2, o + 2 + n);
+        L.ids = idPath(b, o + 2, o + 2 + n, L);
         o += 2 + n;
       }
       if (flags & 2) {
@@ -145,7 +263,7 @@
         if (!(flags & bit)) continue;
         const n = u16(b, o), size = flags & 0x80 ? n * 2 : n;
         if (o + 2 > end || o + 2 + size > end) return done();
-        if (key !== "icon") L[key] = flags & 0x80 ? utf16.decode(b.subarray(o + 2, o + 2 + size)) : narrow(b, o + 2, o + 2 + size);
+        L[key] = flags & 0x80 ? utf16.decode(b.subarray(o + 2, o + 2 + size)) : narrow(b, o + 2, o + 2 + size);
         o += 2 + size;
       }
       // The blocks after the strings. The tracker block names the machine the target was on; the environment
@@ -153,9 +271,9 @@
       for (let i = 0; i < 64 && o + 8 <= end; i++) {
         const n = u32(b, o), mark = u32(b, o + 4);
         if (n < 8 || o + n > end) break;
-        if (mark === 0xa0000003 && n >= 32) { const m = narrow(b, o + 16, o + 32); if (/^[\x21-\x7e]{1,15}$/.test(m)) L.machine = m; }
+        if (mark === 0xa0000003 && n >= 32) { const m = narrow(b, o + 16, o + 32); if (/^[\x21-\x7e]{1,15}$/.test(m)) L.machine = m; if (n >= 96) L.droids = [32, 48, 64, 80].map((k) => tracked(b, o + k)); }
         else if (mark === 0xa0000001 && n >= 788) L.env = wide(b, o + 268, o + 788) || narrow(b, o + 8, o + 268);
-        else if (mark === 0xa000000c && !L.ids) L.ids = idPath(b, o + 8, o + n); // the same list of places, kept here when the target could not be reached
+        else if (mark === 0xa000000c && !L.ids) L.ids = idPath(b, o + 8, o + n, L); // the same list of places, kept here when the target could not be reached
         o += n;
       }
       L.whole = true;
@@ -174,28 +292,37 @@
       else if (DRIVES[L.drive]) parts.push("on " + DRIVES[L.drive] + (drive ? " (" + drive + ")" : ""));
       else if (drive) parts.push("drive " + drive);
       if (machine || L.machine) parts.push("on the machine " + (machine || L.machine));
-      if (L.args && !short) parts.push((/\s{20,}/.test(L.args) ? "arguments padded with blank space, which hides them in the shortcut's own window: " : "arguments: ") + cut(tidy(L.args.replace(/\s{2,}/g, " ")), 160));
+      if (L.args && !short) parts.push((/\s{20,}/.test(L.args) ? "arguments padded with blank space, which hides them in the shortcut's own window: " : "arguments: ") + cut(safe(L.target, L.args.replace(/\s{2,}/g, " ")).args, 160));
       const file = [L.made && "made " + stamp(L.made), L.changed && "changed " + stamp(L.changed), !L.folder && (L.size || L.changed) && count(L.size) + " bytes"].filter(Boolean).join(", ");
       if (file && !short) parts.push("target " + file);
       const line = parts.join("; ");
       return cut(line.charAt(0).toUpperCase() + line.slice(1), short ? 119 : 400);
     }
-    const commandOf = (L) => (L.args ? cut(L.target + " " + tidy(L.args), 2000) : "");
+    // What a shortcut runs, when it says more than its target: { command, decoded }.
+    const runOf = (L) => { const run = safe(L.target, L.args); return { command: L.args ? cut(run.command, 2000) : "", decoded: L.args ? cut(run.decoded, 1999) : "" }; };
 
     function readShortcut(b, where) {
       const L = link(b, 0, b.length);
       if (!L) return null;
       const out = { what: "Shortcut", records: 1, notes: [] }, from = source(where);
       if (!L.whole) out.notes.push("The shortcut is cut short, so some of it could not be read.");
-      if (!L.target) { out.notes.push("The shortcut does not name its target as a path."); return out; }
+      if (!L.target) { out.notes.push("The shortcut does not name what it opens as a path or an address."); return out; }
       // Windows makes a shortcut in a Recent folder when a file is opened and writes it again each time, so
       // its own times are the first and the last opening. A shortcut anywhere else was put there by someone.
       const recent = !where.folder || /(?:^|\\)Recent(?:\\|$)/i.test(where.folder);
-      const kind = recent ? "opened" : "shortcut", detail = about(L, "", ""), command = commandOf(L);
+      const kind = recent ? "opened" : "shortcut", detail = about(L, "", ""), { command, decoded } = runOf(L), target = hide(L.target);
       const made = sane(where.created) ? where.created : 0, changed = sane(where.modified) ? where.modified : 0;
-      const event = (t, what) => { const e = { t, kind, what, who: where.user, path: L.target, detail, from }; if (command) e.command = command; return e; };
+      // An address has no path: Windows also keeps a shortcut to each web page that was opened from a document or an app.
+      const address = ADDRESS.test(target), page = /^https?:/i.test(target) ? "Web page" : "Address";
+      const event = (t, words) => {
+        const what = !address || !recent ? words : words === "Opened" ? page + " opened" : page + " first opened";
+        const e = { t, kind, what, who: where.user, path: address ? "" : target, detail: address ? cut([target, detail].filter(Boolean).join("; "), 399) : detail, from }; 
+        if (command) e.command = command;
+        if (decoded) e.decoded = decoded;
+        return e;
+      };
       if (!made && !changed) {
-        out.lists = [{ title: recent ? "Recent files, from shortcuts" : "Shortcuts", who: where.user, from, t: 0, rows: [{ text: command || L.target, note: about(L, "", "", true) }] }];
+        out.lists = [{ title: recent ? "Recent files, from shortcuts" : "Shortcuts", who: where.user, from, t: 0, rows: [{ text: command || target, note: about(L, "", "", true) }] }];
         return out;
       }
       out.events = [];
@@ -297,11 +424,38 @@
       de48a32edcbe79e4: "Adobe Acrobat Reader", f065ac336abcaa3e: "Adobe Acrobat", "23646679aaccfae0": "Adobe Reader", ee462c3b81abb6f6: "Adobe Reader", ff103e2cc310d0d: "Adobe Reader",
       "9fda41b86ddcf1db": "VLC media player", faef7def55a1d4b: "VLC media player", baacb5294867b833: "Notepad++", e70d383b15687e37: "Notepad++", "1ced32d74a95c7bc": "Visual Studio Code",
       "9390ee5b658e96e": "PuTTY", "6bb54d82fa42128d": "WinSCP", e107946bb682ce47: "FileZilla", "3df22b7648cec4c1": "TeamViewer",
+      ff99ba2fb2e34b73: "Calculator", "6bb98fb8cdc26d69": "Calculator", "9a165f62edbfa161": "Microsoft Store", "1c7a9be1b15a03ba": "Snipping Tool", "16f2f0042ddbe0e8": "Windows Terminal",
+      ea64ce14e5470c33: "PowerShell", "9d5f66f86ab736a4": "PowerShell", e5e8d6a9806e3122: "Paint", "6f39a16f693777f6": "Paint 3D", ae6df75df512bd06: "Media Player",
+      "4cb9c5750d51c07f": "Films & TV", dd7c3b1adb1c168b: "Game Bar", "497f749b9f1a5d16": "Xbox", f18460fded109990: "Settings", f7699cf2eed599ac: "Windows Security",
+      "573770283dc3d854": "Windows Security", c01827d56ff89056: "Sticky Notes", af562050be9059be: "Clock", "4cbeb0480f758c36": "Camera", "32f853cab6886b4f": "Sound Recorder",
+      "24728462b60c215d": "Maps", c1a23584164c3dce: "Microsoft To Do", "8e4e81d9adc545b8": "Phone Link", dfc4675a96730ede: "Feedback Hub", "69d97cdc8d4d5043": "Mail",
+      a97085ebdc30067f: "Calendar", "93fdc7888e5fc5b4": "Outlook", "8747c7d73d929c6a": "OneNote", a7ba40025dac9a67: "Microsoft 365", d67eec451f4b0a17: "Microsoft Teams",
+      a55ed4fbb973aefb: "Microsoft Teams", "25ae2a516f67fe5e": "Copilot", "43929ae4535c8dea": "Skype", "60522820a2d53a23": "OneDrive", "171bf8237635a2ce": "Visual Studio Code",
+      a622d0c5f59316dd: "Discord", "447e6aa2bbdfbc8a": "Slack", c830762833f50d19: "WhatsApp", "41f23bb65d5a09df": "Telegram", "532001fc78e4e796": "Spotify", "5b74df9d69366704": "Claude",
+      "352fd027c0e8f0e5": "Zoom", "9d78513a8998829c": "Run", "407962ce3d4220f": "Brave", "3373c9ebc3a5e445": "Chromium", b4ff8bc9b3de2a24: "Google Chrome", b45b72ca25b8cc96: "Google Chrome",
+      "69639df789022856": "Google Chrome", "9501e18d7c2ab92e": "Google Chrome", "225bb61db2f318c1": "Google Chrome", "48499db33039e897": "Google Chrome", ff13ca23fee04978: "Google Chrome",
+      "188f5ec9d11ded56": "Microsoft Edge", e4ed22b324357c2e: "Microsoft Edge", "53b77523eaecddc1": "Microsoft Edge", "39a55e8d68262d97": "Microsoft Edge",
+      "8eff091da6ff8c78": "Microsoft Edge", "9c08ad74ad8708df": "Publisher", add5cfb547126174: "Visio", d307185e028d05b8: "Project", "78f0afb5bd4bb278": "Skype for Business",
+      "48044e483d765274": "Excel 2016", beb8bc0ef1324736: "Excel 2016", bb334f6f3d6bab9f: "PowerPoint 2016", b84186c467d8bbb0: "Outlook 2016", "8fdb062f1e486cac": "PowerPoint 2013",
+      bd6943b2370ade2b: "Outlook 2013", "5f6e7bc0fb699772": "PowerPoint 2010", "5d6f13ed567aa2da": "Outlook 2010", "47bb2136fda3f1ed": "Word 2013", "69bacc0499d41c4": "Excel 2013",
+      "4293e440ad719476": "Word 2016", b4208a73591fc994: "Outlook 2007", d38a3ea7ec79fbed: "LibreOffice Writer", "83dd64e7fa560bd5": "LibreOffice Calc",
+      ecd1a5e2c3af9c46: "LibreOffice Impress", "7dca40fd2a5a971f": "LibreOffice", "6728dd69a3088f97": "Command Prompt", bc0c37e84e063727: "Command Prompt",
+      "7579c6d1089a8e": "Remote Desktop", "766c6474ef2adc83": "Registry Editor", bf5191a0bdb54f21: "Task Manager", "6642ee36ab1c2fda": "Microsoft Management Console",
+      cf02284227526d80: "PowerShell ISE", f8a80f11ae9ed95c: "PowerShell ISE", "44be3b15926df2a4": "HTML Application host (mshta)", "9f5c7755804b850a": "Windows Script Host",
+      fa3801b9c2f0793a: "rundll32", e36bfc8972e5ab1d: "XPS Viewer", "3925129437c1c391": "Character Map", "14a48fbe3d43239a": "System Information", "2a182467a7e7d083": "Internet Explorer",
+      "6758a3a018631c8d": "Firefox", "4444c839790412e": "WinSCP", "2a359834369a436c": "TeamViewer", a22bb0c44c1611cb: "AnyDesk", efb151a4f9c0d758: "RustDesk",
+      "157cc8f245a41cfc": "FileZilla", "786a2dba7474e9c8": "FileZilla", f46317c14162d1d6: "Pageant", f6e111df965c42: "PuTTYgen", "8fb96bf3df8e3b29": "PuTTY", "1e9c8a0aaad0d103": "PuTTY",
+      fe57f5df17b45fe: "Wireshark", d9fc2bd0eb9f97a4: "Advanced IP Scanner", d1e84cb0f3eb9044: "Everything", c62ffff28dbf17e9: "Everything", "2fc20fb544cbf2a9": "KeePass",
+      d97efdf3888fe7eb: "KeePass", f387adc2b77c5529: "KeePassXC", "23ef200ca6364eff": "VirtualBox", e4cc848987d177fa: "VMware Workstation", "59e2b861b6f62b20": "VMware Player",
+      b37f432ffcc36ce3: "Node.js", "588cea7e4abed698": "Adobe Acrobat", "91a7eda1dda690f4": "Adobe Acrobat", "7010c278903c2b0f": "Adobe Acrobat", "89b0d939f117f75c": "Adobe Acrobat",
+      "8a461f82e9eb4102": "Foxit Reader", a0c14af241d40144: "Foxit Reader", ecf56f5453131993: "SumatraPDF", "70d9ada92108d731": "IrfanView", c634153e7f5fce9c: "IrfanView",
+      "3866ff352d7719e1": "Paint.NET", "9c0b5be84aaf30a": "Sublime Text", "959668a81d4f220e": "Sublime Text", "83b03b46dcd30a0e": "iTunes", ec3e36af0cdcb3e1: "Steam",
+      f674c3a77cfe39d0: "Winamp", "4f1b0725a5cedd54": "Windows Media Player", "5c05855efcd9a868": "Windows Media Player", "53ed6beaec6cb380": "Dropbox",
     };
     function programOf(name) {
       const dot = name.indexOf("."), id = (dot < 0 ? name : name.slice(0, dot)).toLowerCase().replace(/^0+(?=.)/, "");
       const known = /^[0-9a-f]{1,16}$/.test(id) ? APPS[id] || "" : "";
-      return { name: known || "an unknown program", lead: "in the jump list of " + (known || "an unknown program" + (/^[0-9a-f]{1,16}$/.test(id) ? " (AppID " + id + ")" : "")) };
+      return { known, id: /^[0-9a-f]{1,16}$/.test(id) ? id : "", name: known || "an unknown program", lead: "in the jump list of " + (known || "an unknown program" + (/^[0-9a-f]{1,16}$/.test(id) ? " (AppID " + id + ")" : "")) };
     }
 
     // DestList: one entry for each file in the list, with its path, when it was last used and on which machine.
@@ -314,7 +468,7 @@
         const n = u16(d, o + head - 2), end = o + head + n * 2, t = fileTime(d, o + 100);
         if (end > d.length || (u64(d, o + 100) && !sane(t))) break; // a time that cannot be right: the entries are not where they should be
         const machine = narrow(d, o + 72, o + 88);
-        entries.push({ number: u32(d, o + 88), machine: /^[\x21-\x7e]{1,15}$/.test(machine) ? machine : "", t: sane(t) ? t : 0,
+        entries.push({ droids: [8, 24, 40, 56].map((k) => tracked(d, o + k)), number: u32(d, o + 88), machine: /^[\x21-\x7e]{1,15}$/.test(machine) ? machine : "", t: sane(t) ? t : 0,
           pinned: u32(d, o + 108) !== 0xffffffff, count: version === 1 ? 0 : u32(d, o + 116), path: tidy(utf16.decode(d.subarray(o + head, end))) });
         if (version === 1) { o = end; continue; }
         if (end + 4 > d.length) break;
@@ -323,9 +477,9 @@
       return { version, declared, entries };
     }
 
-    function readJumpList(b, where) {
-      const file = compound(b), program = programOf(where.name), from = where.name;
-      const out = { what: "Jump list of " + program.name, records: 0, notes: [] }, events = [], rows = [];
+    // The list of entries, or null, the shortcuts by their entry's number, and what to say of what could not be read.
+    function jumpList(b) {
+      const file = compound(b), notes = [];
       // Each numbered stream is a whole shortcut, named with its entry's number in hexadecimal.
       const links = new Map();
       let list = null;
@@ -335,18 +489,26 @@
         const data = file.read(s), L = data && link(data, 0, data.length);
         if (L) links.set(parseInt(s.name, 16), L);
       }
-      if (!links.size && !(list && list.entries.length)) out.notes.push("This jump list is empty.");
-      else if (!list) out.notes.push("The list of entries (the DestList stream) could not be read, so there are no times: what is listed comes from the shortcuts inside.");
+      if (!links.size && !(list && list.entries.length)) notes.push("This jump list is empty.");
+      else if (!list) notes.push("The list of entries (the DestList stream) could not be read, so there are no times: what is listed comes from the shortcuts inside.");
       else {
-        if (![1, 3, 4, 6].includes(list.version)) out.notes.push(`This jump list says it is version ${list.version}, which this reader has not seen: it was read as version 6.`);
-        if (list.entries.length < list.declared) out.notes.push(`${count(list.entries.length)} of its ${count(list.declared)} entries could be read.`);
+        if (![1, 3, 4, 6].includes(list.version)) notes.push(`This jump list says it is version ${list.version}, which this reader has not seen: it was read as version 6.`);
+        if (list.entries.length < list.declared) notes.push(`${count(list.entries.length)} of its ${count(list.declared)} entries could be read.`);
+      }
+      return { list, links, notes };
+    }
+    function readJumpList(b, where) {
+      const { list, links, notes } = jumpList(b), program = programOf(where.name), from = where.name;
+      const out = { what: "Jump list of " + program.name, records: 0, notes }, events = [], rows = [];
+      if (list) {
         for (const e of list.entries) {
-          const L = links.get(e.number), path = e.path || (L ? L.target : "");
+          const L = links.get(e.number), path = hide(e.path || (L ? L.target : ""));
           links.delete(e.number);
           if (!path) continue;
           const lead = program.lead + (e.count ? (e.count === 1 ? ", used once" : `, used ${count(e.count)} times`) : "") + (e.pinned ? ", pinned" : "");
           const line = (short) => (L ? about(L, lead, e.machine, short) : cut(lead.charAt(0).toUpperCase() + lead.slice(1) + (e.machine ? "; on the machine " + e.machine : ""), short ? 119 : 400));
-          if (e.t) events.push({ t: e.t, kind: "opened", what: "Opened", who: where.user, path, detail: line(false), from: `${from}, DestList entry ${e.number.toString(16)}` });
+          const page = /^https?:/i.test(path); // an address has no path
+          if (e.t) events.push({ t: e.t, kind: "opened", what: page ? "Web page opened" : "Opened", who: where.user, path: page ? "" : path, detail: page ? cut(path + "; " + line(false), 399) : line(false), from: `${from}, DestList entry ${e.number.toString(16)}` });
           else rows.push({ text: path, note: line(true) });
         }
         out.records = list.entries.length;
@@ -354,7 +516,7 @@
       // A shortcut with no entry: the list of entries was not read, or the entry is gone and its shortcut was left.
       for (const [number, L] of links) {
         if (!L.target || rows.length >= 200) continue;
-        rows.push({ text: L.target, note: about(L, program.lead + (list ? ", with no entry of its own" : ""), "", true) });
+        rows.push({ text: hide(L.target), note: about(L, program.lead + (list ? ", with no entry of its own" : ""), "", true) });
         if (!list) out.records++;
       }
       if (events.length) {
@@ -368,22 +530,25 @@
 
     // A custom jump list is what a program put in its own list (a browser's "most visited", its tasks): whole
     // shortcuts one after another, found here by the 20 bytes every shortcut starts with. None has a time.
-    function readCustomList(b, where) {
-      const program = programOf(where.name), rows = [], starts = [];
+    function customList(b, where) {
+      const program = programOf(where.name), starts = [];
       for (let o = 0; o + 76 <= b.length && starts.length < 5000; o++) if (b[o] === 0x4c && isLink(b, o)) { starts.push(o); o += 75; }
-      const found = starts.length;
-      starts.forEach((o, i) => {
-        const L = link(b, o, i + 1 < found ? starts[i + 1] : b.length);
-        if (!L || !L.target || rows.length >= 200) return;
-        const title = tidy(L.name);
-        rows.push({ text: commandOf(L) || L.target, note: cut(/^@/.test(title) ? "" : title, 119) }); // a name starting with @ is a pointer into a program's own words
-      });
+      const found = starts.length, links = starts.map((o, i) => link(b, o, i + 1 < found ? starts[i + 1] : b.length)).filter((L) => L && L.target);
       const named = /\.customdestinations-ms$/i.test(where.name), ends = b.length >= 4 && u32(b, b.length - 4) === 0xbabffbab;
       if (!found && !(named && (ends || u32(b, 0) === 2))) return null;
-      const out = { what: "Jump list " + program.name + " made for itself", records: found, notes: [] };
-      if (!found) out.notes.push("There are no shortcuts in it.");
-      else if (found > rows.length) out.notes.push(`${count(found - rows.length)} of its ${count(found)} shortcuts are not listed: they name no target, or the list is full.`);
-      if (rows.length) out.lists = [{ title: "Jump list items a program set", who: where.user, from: where.name + " (" + program.name + ")", t: sane(where.modified) ? where.modified : 0, rows }];
+      // A program that is not in the table is named by what its items start, when they all start the same.
+      const files = [...new Set(links.map((L) => L.target.split("\\").pop().toLowerCase()))], one = !program.known && files.length === 1 && /^[^"]{1,60}\.exe$/.test(files[0]) ? files[0] : "";
+      return { found, links, whose: one ? "a program whose items start " + one : program.name, what: one ? "Jump list of a program whose items start " + one : "Jump list " + program.name + " made for itself", notes: found ? [] : ["There are no shortcuts in it."] };
+    }
+    function readCustomList(b, where) {
+      const C = customList(b, where);
+      if (!C) return null;
+      const out = { what: C.what, records: C.found, notes: C.notes }, rows = C.links.slice(0, 200).map((L) => {
+        const title = tidy(L.name);
+        return { text: runOf(L).command || hide(L.target), note: cut(/^@/.test(title) ? "" : hide(title), 119) }; // a name starting with @ is a pointer into a program's own words
+      });
+      if (C.found > rows.length) out.notes.push(`${count(C.found - rows.length)} of its ${count(C.found)} shortcuts are not listed: they name no target, or the list is full.`);
+      if (rows.length) out.lists = [{ title: "Jump list items a program set", who: where.user, from: where.name + " (" + C.whose + ")", t: sane(where.modified) ? where.modified : 0, rows }];
       return out;
     }
 
@@ -459,29 +624,29 @@
     const SESSIONS = { ConsoleConnect: "someone signs in at the screen", ConsoleDisconnect: "someone leaves the screen", RemoteConnect: "someone connects by Remote Desktop",
       RemoteDisconnect: "a Remote Desktop session ends", SessionLock: "the screen is locked", SessionUnlock: "the screen is unlocked" };
 
-    // A few plain words for each trigger: what sets the task off.
+    // A few plain words for one trigger: what sets the task off.
+    function triggerOf(t) {
+      const start = said(t, "StartBoundary"), at = /T(\d\d:\d\d)/.exec(start), time = at ? " at " + at[1] : "";
+      const day = /^(\d{4}-\d\d-\d\d)T/.exec(start), every = lasting(said(kid(t, "Repetition"), "Interval"));
+      let words = "";
+      if (t.name === "BootTrigger") words = "When the computer starts";
+      else if (t.name === "LogonTrigger") words = said(t, "UserId") ? "When " + said(t, "UserId") + " signs in" : "When anyone signs in";
+      else if (t.name === "IdleTrigger") words = "When the computer is idle";
+      else if (t.name === "RegistrationTrigger") words = "As soon as the task is made or changed";
+      else if (t.name === "EventTrigger") words = "When a chosen event is logged";
+      else if (t.name === "SessionStateChangeTrigger") words = "When " + (SESSIONS[said(t, "StateChange")] || "a session changes");
+      else if (t.name === "TimeTrigger") words = "Once" + (day ? " on " + day[1] : "") + time;
+      else if (t.name === "CalendarTrigger") {
+        const days = kid(t, "ScheduleByDay"), weeks = kid(t, "ScheduleByWeek"), n = +said(days, "DaysInterval") || 1, w = +said(weeks, "WeeksInterval") || 1;
+        const names = weeks && kid(weeks, "DaysOfWeek") ? kid(weeks, "DaysOfWeek").kids.map((k) => k.name).join(", ") : "";
+        words = (days ? (n === 1 ? "Every day" : `Every ${n} days`) : weeks ? (w === 1 ? "Every week" : `Every ${w} weeks`) + (names ? " on " + names : "") : "On set days of the month") + time;
+      } else words = "When Windows signals a change (" + t.name.replace(/Trigger$/, "") + ")";
+      if (every) words += ", then every " + every;
+      if (said(t, "Enabled").toLowerCase() === "false") words += " (turned off)";
+      return words;
+    }
     function whenOf(triggers) {
-      const out = [];
-      for (const t of triggers ? triggers.kids : []) {
-        const start = said(t, "StartBoundary"), at = /T(\d\d:\d\d)/.exec(start), time = at ? " at " + at[1] : "";
-        const day = /^(\d{4}-\d\d-\d\d)T/.exec(start), every = lasting(said(kid(t, "Repetition"), "Interval"));
-        let words = "";
-        if (t.name === "BootTrigger") words = "When the computer starts";
-        else if (t.name === "LogonTrigger") words = said(t, "UserId") ? "When " + said(t, "UserId") + " signs in" : "When anyone signs in";
-        else if (t.name === "IdleTrigger") words = "When the computer is idle";
-        else if (t.name === "RegistrationTrigger") words = "As soon as the task is made or changed";
-        else if (t.name === "EventTrigger") words = "When a chosen event is logged";
-        else if (t.name === "SessionStateChangeTrigger") words = "When " + (SESSIONS[said(t, "StateChange")] || "a session changes");
-        else if (t.name === "TimeTrigger") words = "Once" + (day ? " on " + day[1] : "") + time;
-        else if (t.name === "CalendarTrigger") {
-          const days = kid(t, "ScheduleByDay"), weeks = kid(t, "ScheduleByWeek"), n = +said(days, "DaysInterval") || 1, w = +said(weeks, "WeeksInterval") || 1;
-          const names = weeks && kid(weeks, "DaysOfWeek") ? kid(weeks, "DaysOfWeek").kids.map((k) => k.name).join(", ") : "";
-          words = (days ? (n === 1 ? "Every day" : `Every ${n} days`) : weeks ? (w === 1 ? "Every week" : `Every ${w} weeks`) + (names ? " on " + names : "") : "On set days of the month") + time;
-        } else words = "When Windows signals a change (" + t.name.replace(/Trigger$/, "") + ")";
-        if (every) words += ", then every " + every;
-        if (said(t, "Enabled").toLowerCase() === "false") words += " (turned off)";
-        out.push(words);
-      }
+      const out = triggers ? triggers.kids.map(triggerOf) : [];
       if (!out.length) return "Only when something starts it";
       return out.slice(0, 4).join("; ") + (out.length > 4 ? `; and ${out.length - 4} more` : "");
     }
@@ -497,49 +662,60 @@
       return utf8.decode(b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf ? b.subarray(3) : b);
     }
 
-    function readTask(b, where) {
+    // What a task's file says, or null when it is not one.
+    function task(b, where) {
       if (b.length < 20 || b.length > 4 * 1024 ** 2) return null;
       // Only a file that starts with < (after its byte order mark) and names a Task near the top is decoded whole.
       const start = decoded(b.subarray(0, Math.min(b.length, 4096)));
       if (!/^\s*</.test(start) || !/<(?:[\w.-]+:)?Task[\s>]/.test(start)) return null;
-      const task = kid(xml(decoded(b)), "Task");
+      const text = decoded(b), top = kid(xml(text), "Task");
       const inTasks = /(?:^|\\)Windows\\(?:System32|SysWOW64)\\Tasks(?:\\|$)/i.exec(where.folder);
-      if (!task || !(/\/mit\/task/i.test(task.attrs.xmlns || "") || inTasks || kid(task, "Actions"))) return null;
+      if (!top || !(/\/mit\/task/i.test(top.attrs.xmlns || "") || inTasks || kid(top, "Actions"))) return null;
 
-      const info = kid(task, "RegistrationInfo"), settings = kid(task, "Settings"), actions = kid(task, "Actions");
+      const info = kid(top, "RegistrationInfo"), settings = kid(top, "Settings"), actions = kid(top, "Actions");
       const below = inTasks ? where.folder.slice(inTasks.index + inTasks[0].length) : "";
-      const name = inTasks ? "\\" + (below ? below + "\\" : "") + where.name : said(info, "URI") || where.name;
-      const date = taskDate(said(info, "Date")), writer = said(info, "Author"), author = /^\$\(@/.test(writer) ? "" : writer;
-      const who = /\\|^\S+$/.test(author) ? author : ""; // "FS01\\j.example" is an account, "Microsoft Corporation" is not
-      const first = kid(task, "Principals") ? kid(task, "Principals").kids.find((k) => k.name === "Principal") : undefined;
-      const user = said(first, "UserId"), group = said(first, "GroupId");
+      const writer = said(info, "Author"), author = /^\$\(@/.test(writer) ? "" : writer;
+      const principal = kid(top, "Principals") ? kid(top, "Principals").kids.find((k) => k.name === "Principal") : undefined;
+      const user = said(principal, "UserId"), group = said(principal, "GroupId"), highest = said(principal, "RunLevel") === "HighestAvailable";
       const account = user ? ACCOUNTS[user.toUpperCase().replace(/^NT AUTHORITY\\/, "")] || user : "";
-      const runsAs = (account || (group ? GROUPS[group.toUpperCase()] || "anyone in the group " + group : "the account that made it")) + (said(first, "RunLevel") === "HighestAvailable" ? ", with the highest rights it has" : "");
-      const when = whenOf(kid(task, "Triggers")), hidden = said(settings, "Hidden").toLowerCase() === "true", off = said(settings, "Enabled").toLowerCase() === "false";
-      const from = (where.folder ? where.folder + "\\" : "") + where.name;
+      const runs = (actions ? actions.kids : []).filter((k) => k.name === "Exec" && said(k, "Command")).slice(0, 50);
+      return { top, text, principal, actions, runs, highest, account, writer, author,
+        name: inTasks ? "\\" + (below ? below + "\\" : "") + where.name : said(info, "URI") || where.name,
+        handler: runs.length ? undefined : kid(actions, "ComHandler"), // a part of Windows started by its class id, and no program
+        date: taskDate(said(info, "Date")), when: whenOf(kid(top, "Triggers")),
+        runsAs: (account || (group ? GROUPS[group.toUpperCase()] || "anyone in the group " + group : "the account that made it")) + (highest ? ", with the highest rights it has" : ""),
+        hidden: said(settings, "Hidden").toLowerCase() === "true", off: said(settings, "Enabled").toLowerCase() === "false" };
+    }
+
+    function readTask(b, where) {
+      const K = task(b, where);
+      if (!K) return null;
+      const { name, author, date, runsAs, when, hidden, off } = K, who = /\\|^\S+$/.test(author) ? author : ""; // "FS01\\j.example" is an account, "Microsoft Corporation" is not
+      const from = (where.folder ? where.folder + "\\" : "") + where.name, windows = /^\\Microsoft\\Windows\\/i.test(name);
       const out = { what: "Scheduled task", records: 1, notes: [] };
       const line = cut([`Task ${name}`, "runs as " + runsAs, when.split("; ").map((w) => w.charAt(0).toLowerCase() + w.slice(1)).join("; "), hidden && "hidden", off && "turned off"].filter(Boolean).join("; "), 400);
 
-      const runs = (actions ? actions.kids : []).filter((k) => k.name === "Exec" && said(k, "Command")).slice(0, 50);
       const events = [], programs = [];
-      for (const run of runs) {
-        const program = said(run, "Command"), given = said(run, "Arguments"), command = cut(given ? program + " " + given : program, 2000);
-        if (date.t) events.push({ t: date.t, kind: "task", what: "Scheduled task made", who, path: program, command, detail: line, from: from + ", RegistrationInfo, Date" });
+      out.task = { name, program: "", command: "", handler: !!K.handler, off, hidden, runsAs, when, author };
+      for (const run of K.runs) {
+        const program = hide(said(run, "Command")), told = safe(said(run, "Command"), said(run, "Arguments")), command = cut(told.command, 2000);
+        if (!programs.length) { out.task.program = program; out.task.command = command; }
+        const made = { t: date.t, kind: "task", what: "Scheduled task made", who, path: program, command, detail: line, from: from + ", RegistrationInfo, Date" };
+        if (told.decoded) made.decoded = cut(told.decoded, 1999);
+        if (date.t) events.push(made);
         const facts = [{ label: "Task", value: name }, { label: "Runs as", value: runsAs }, { label: "When", value: when }];
-        if (given) facts.push({ label: "Arguments", value: cut(given, 1000) });
+        if (told.args) facts.push({ label: "Arguments", value: cut(told.args, 1000) });
         if (said(run, "WorkingDirectory")) facts.push({ label: "Starts in", value: said(run, "WorkingDirectory") });
         if (author) facts.push({ label: "Author", value: author });
         if (hidden) facts.push({ label: "Hidden", value: "Yes" });
         if (off) facts.push({ label: "Turned off", value: "Yes" });
-        programs.push({ path: program, by: "task", who: account, first: date.t, last: 0, count: 0, facts, from: from + ", Actions, Exec" });
+        programs.push({ path: program, by: "task", who: K.account, first: date.t, last: 0, count: 0, facts, from: from + ", Actions, Exec" });
       }
-      if (!runs.length) {
-        const handler = kid(actions, "ComHandler");
-        out.notes.push(handler ? `The task ${name} starts a part of Windows by its class id (${said(handler, "ClassId") || "not given"}), not a program, so no program is listed for it.` : `The task ${name} has no program to run.`);
-        if (date.t && handler) events.push({ t: date.t, kind: "task", what: "Scheduled task made", who, path: "", detail: line + "; starts a part of Windows, not a program", from: from + ", RegistrationInfo, Date" });
-      }
+      if (date.t && K.handler) events.push({ t: date.t, kind: "task", what: "Scheduled task made", who, path: "", detail: line + "; starts a part of Windows, not a program", from: from + ", RegistrationInfo, Date" });
+      // A PC has two hundred tasks of Windows' own, so what is true of nearly all of them is only said by look().
+      if (!programs.length && !K.handler && !windows) out.notes.push("This task has no program to run.");
       if (date.t && !date.zone) out.notes.push("A task's date is written in the machine's own time zone and does not say which: it is shown as written, so it can be hours away from the true time.");
-      if (!date.t) out.notes.push(`The task ${name} does not say when it was made: the file's own times in the file list are the next place to look.`);
+      if (!date.t && !windows) out.notes.push("This task does not say when it was made: the file's own times in the file list are the next place to look.");
       if (events.length) out.events = events;
       if (programs.length) out.programs = programs;
       return out;
@@ -578,14 +754,22 @@
       return note;
     }
 
-    function readHistory(b, where) {
+    const NO_TIMES = "This file keeps no times: it has the order the commands were typed in, not when.";
+    // Its lines, blank ones too, and whether it was cut; null when it is not text.
+    function history(b) {
       // The newest commands are at the end, so a file too long to be real is read from its last 16 MB.
       const most = 16 * 1024 ** 2, tail = b.length > most ? b.subarray(b.length - most) : b;
-      if (tail.length >= 2 && !(tail[0] === 0xff && tail[1] === 0xfe)) for (let i = 0, n = Math.min(tail.length, 4096); i < n; i++) if (!tail[i]) return null; // not text
-      const lines = decoded(tail).split(/\r?\n/).filter((line) => line.trim());
+      if (tail.length >= 2 && !(tail[0] === 0xff && tail[1] === 0xfe)) for (let i = 0, n = Math.min(tail.length, 4096); i < n; i++) if (!tail[i]) return null;
+      const lines = decoded(tail).split(/\r?\n/);
       if (b.length > most) lines.shift();
-      const from = source(where), t = sane(where.modified) ? where.modified : 0, row = (line) => ({ text: cut(line, 499), note: worth(line) });
-      const out = { what: "PowerShell command history", records: lines.length, notes: ["This file keeps no times: it has the order the commands were typed in, not when."] };
+      return { lines, cut: b.length > most };
+    }
+    function readHistory(b, where) {
+      const H = history(b);
+      if (!H) return null;
+      const lines = H.lines.filter((line) => line.trim());
+      const from = source(where), t = sane(where.modified) ? where.modified : 0, row = (line) => ({ text: cut(plainly(line).text, 499), note: worth(line) });
+      const out = { what: "PowerShell command history", records: lines.length, notes: [NO_TIMES] };
       if (!lines.length) { out.notes = ["The history is empty."]; return out; }
       const rows = [];
       for (let i = lines.length - 1; i >= 0 && rows.length < 200; i--) rows.push(row(lines[i]));
@@ -601,24 +785,227 @@
       return out;
     }
 
+    // ---- opening one file
+    // Rows held whole, and what a person may do with them: search, filter, sort and page. `rows` are
+    // { cells, more, find }, find being the text to search in when the cells and `more` are not all of it.
+    // `sort` is the column they are in order of to begin with ("" for the order they were read in).
+    function table({ title, unit, columns, rows, sort, desc, facets, notes, branches }) {
+      const find = (r) => (r.low === undefined ? (r.low = [...r.cells.filter((c, i) => columns[i].type !== "time"), ...(r.more || []).map((m) => m.value)].join("\n").toLowerCase()) : r.low);
+      const short = (c) => (typeof c === "string" ? cut(c, 299) : c);
+      return (ask) => {
+        const a = ask || {}, q = String(a.q || "").trim().toLowerCase(), offset = Math.max(0, Math.floor(+a.offset) || 0), limit = a.limit >= 0 ? Math.min(1000, Math.floor(+a.limit)) : 200;
+        const chosen = (facets || []).map((f) => { const list = a.filters && a.filters[f.id]; return Array.isArray(list) && list.length ? new Set(list.map(String)) : null; });
+        const hits = q ? rows.filter((r) => find(r).includes(q)) : rows, passes = (r, but) => chosen.every((set, i) => i === but || !set || set.has(facets[i].of(r)));
+        let list = chosen.some(Boolean) ? hits.filter((r) => passes(r, -1)) : hits.slice();
+        const asked = columns.find((c) => c.id === a.sort && c.sort !== false), by = asked ? asked.id : sort || "", down = asked ? a.desc !== false : desc !== false;
+        if (by) {
+          const k = columns.findIndex((c) => c.id === by), key = (r) => (typeof r.cells[k] === "string" ? r.cells[k].toLowerCase() : r.cells[k] || 0);
+          list = list.map((r, i) => ({ r, i, k: key(r) })).sort((x, y) => (x.k === y.k ? x.i - y.i : (x.k < y.k ? -1 : 1) * (down ? -1 : 1))).map((x) => x.r);
+        }
+        // A choice's number counts what the other choices leave, so it says what ticking it would show.
+        const filters = (facets || []).map((f, i) => {
+          const n = new Map([...(f.values || []), ...(chosen[i] || [])].map((v) => [v, 0]));
+          for (const r of hits) if (passes(r, i)) { const v = f.of(r); n.set(v, (n.get(v) || 0) + 1); }
+          const options = [...n].map(([value, count]) => ({ value, label: (f.names && f.names[value]) || value || "Not given", n: count }));
+          return { id: f.id, label: f.label, options: f.values ? options : options.sort((x, y) => y.n - x.n || (x.value < y.value ? -1 : 1)).slice(0, 60) };
+        }).filter((f) => rows.length && f.options.length > 1);
+        return { title, at: "", unit, sort: by, desc: down, columns, rows: list.slice(offset, offset + limit).map((r) => ({ cells: r.cells.map(short), more: r.more || [] })), total: list.length, filters, notes: notes || [], ...(branches ? { branches } : {}) };
+      };
+    }
+    // One thing and what is known about it, as a list of fields. A field is [label, value, what it means, type].
+    const FIELDS = [{ id: "field", label: "Field", type: "text", sort: false }, { id: "value", label: "Value", type: "text", sort: false }];
+    const fields = (title, list, notes, branches) => table({ title, unit: "fields", columns: FIELDS, notes, branches, rows: list.filter((f) => f && f[1]).map(([label, value, means, type]) => {
+      const more = String(value).length > 299 ? [{ label: "In full", value: cut(String(value), 200000), ...(type ? { type } : {}) }] : [];
+      return { cells: [label, String(value)], more: means ? [...more, { label: "What it is", value: means }] : more };
+    }) });
+    const when = (t) => (t ? stamp(t) + " UTC" : "");
+
+    // A shortcut also holds the numbers Windows gives a file so that it can be found again after it is moved. They
+    // are GUIDs of the first kind, which have the time they were made and the address of the network card in them.
+    const MAKERS = { "00:50:56": "VMware", "00:0C:29": "VMware", "00:05:69": "VMware", "00:15:5D": "Hyper-V", "08:00:27": "VirtualBox", "52:54:00": "QEMU or KVM" };
+    const hex = (n, w) => n.toString(16).padStart(w, "0");
+    function tracked(b, o) {
+      let any = 0;
+      for (let i = 0; i < 16; i++) any |= b[o + i];
+      if (!any) return null;
+      const id = [hex(u32(b, o), 8), hex(u16(b, o + 4), 4), hex(u16(b, o + 6), 4), hex(b[o + 8], 2) + hex(b[o + 9], 2), [...b.subarray(o + 10, o + 16)].map((x) => hex(x, 2)).join("")].join("-");
+      const out = { id: "{" + id + "}", t: 0, mac: "", card: "" };
+      if (u16(b, o + 6) >> 12 === 1 && b[o + 8] >> 6 === 2) {
+        const t = Math.floor(((u16(b, o + 6) & 0xfff) * 281474976710656 + u16(b, o + 4) * 4294967296 + u32(b, o)) / 1e7) - 12219292800;
+        out.t = sane(t) ? t : 0;
+        if (!(b[o + 10] & 1)) { // an address with this bit set was made up, because there was no card to ask
+          out.mac = [...b.subarray(o + 10, o + 16)].map((x) => hex(x, 2).toUpperCase()).join(":");
+          out.card = MAKERS[out.mac.slice(0, 8)] || "";
+        }
+      }
+      return out;
+    }
+    // The fields those numbers give: volume and file now, then volume and file as they were when first given one.
+    function trackedFields(D) {
+      if (!D) return [];
+      const [volume, file, volumeFirst, fileFirst] = D, one = file && file.mac ? file : fileFirst && fileFirst.mac ? fileFirst : null, moved = volume && volumeFirst && volume.id !== volumeFirst.id;
+      return [
+        one && ["Network card address (MAC)", one.mac + (one.card ? " (" + one.card + ", a virtual machine)" : ""), "The address of a network card in the machine that gave the target its number. It can tie the file to one machine, whatever that machine was called."],
+        file && file.t && ["Target given its number", when(file.t), "Windows numbers a file the first time a shortcut to it is made or it is opened from File Explorer. The time inside the number is close to when that machine last started, not when the file was opened."],
+        moved && ["Moved from another drive", "Yes", "The drive the target was on when it was given its number is not the one it was on when this shortcut was written, so the file was moved between drives."],
+        file && ["Target's number", file.id, "The number Windows follows the file by. The same number in two places is the same file."],
+        volume && ["Drive's number", volume.id, "The number of the drive the target was on."],
+        moved && ["First drive's number", volumeFirst.id], fileFirst && file && fileFirst.id !== file.id && ["Target's first number", fileFirst.id],
+      ];
+    }
+
+    const SHOWN = { 1: "in a normal window", 3: "filling the screen", 7: "as a button on the taskbar" };
+    const MARKS = [[1, "read-only"], [2, "hidden"], [4, "system"], [0x10, "a folder"], [0x20, "to be backed up"], [0x100, "temporary"], [0x400, "a link to another place"], [0x800, "compressed"], [0x1000, "kept online only"], [0x4000, "encrypted"]];
+    const KEYS = [[1, "Shift"], [2, "Ctrl"], [4, "Alt"]];
+    const SORTS = { 2: "A removable drive", 3: "A fixed drive", 4: "A network drive", 5: "A CD or DVD", 6: "A RAM disk" };
+    // Every field of one shortcut, in the order a person asks: what, where, when, which machine.
+    function linkFields(L, target) {
+      const run = safe(target || L.target, L.args), key = L.hotkey & 0xff, letter = key >= 0x30 && key <= 0x5a ? String.fromCharCode(key) : key >= 0x70 && key <= 0x87 ? "F" + (key - 0x6f) : "";
+      return [
+        ["Target", hide(L.target), "What the shortcut opens.", "path"],
+        L.args && ["Arguments", run.args, /\s{20,}/.test(L.args) ? "What the target is told to do. These are padded with blank space, which hides them in the shortcut's own window." : "What the target is told to do.", "code"],
+        run.decoded && ["Decoded", run.decoded, "What the encoded command in the arguments says.", "code"],
+        ["Working folder", tidy(L.start), "The folder the target starts in.", "path"],
+        ["Icon", L.icon && tidy(L.icon) + (L.iconIndex ? ", number " + L.iconIndex : ""), "Where the picture comes from. A program with a document's picture is trying to look like one.", "path"],
+        ["Description", hide(tidy(L.name))],
+        ["Target made", when(L.made), "The target's own times, copied when the shortcut was written. They show what the file was like then, even if it has gone."],
+        ["Target last changed", when(L.changed), "Copied when the shortcut was written."], ["Target last opened", when(L.opened), "Copied when the shortcut was written. Windows does not always keep this one up to date."],
+        !L.folder && (L.size || L.changed) && ["Target size", count(L.size) + " bytes"],
+        L.volume && ["Drive type", SORTS[L.drive] || "Not known", "The kind of drive the target was on."], ["Drive label", tidy(L.label), "The name someone gave the drive."],
+        L.volume && L.serial && ["Drive serial number", serial(L.serial), "Made when the drive was formatted. It ties the file to one drive: look for the same number in the registry's list of USB drives."],
+        ["Network share", tidy(L.share), "The shared folder the target was in.", "path"], ["Mapped as", tidy(L.device), "The drive letter the share had."],
+        ["Machine", L.machine, "The computer the target was on when the shortcut was written, by its network name."],
+        ...trackedFields(L.droids),
+        L.entry && ["Target's record in the file table", count(L.entry) + (L.sequence ? ", use " + L.sequence : ""), "The number of the target's record in the drive's $MFT. If a different file has it now, the target was deleted."],
+        L.local && L.local !== L.target && ["Path on this machine", tidy(L.local), "", "path"], L.env && L.env !== L.target && ["Path as typed", tidy(L.env), "", "path"], L.relative && ["Path from the shortcut", tidy(L.relative), "", "path"],
+        ["Target marked as", L.marks && MARKS.filter(([bit]) => L.marks & bit).map(([, words]) => words).join(", ")],
+        SHOWN[L.show] && L.show !== 1 && ["Opens", SHOWN[L.show], "A window opened as a button on the taskbar is easy to miss."],
+        L.admin && ["Runs as administrator", "Yes"], letter && ["Keys that open it", [...KEYS.filter(([bit]) => (L.hotkey >> 8) & bit).map(([, k]) => k), letter].join(" + ")],
+      ].filter((f) => f && f[1]);
+    }
+    const asMore = (list) => list.map(([label, value, , type]) => ({ label, value: cut(String(value), 200000), ...(type ? { type } : {}) }));
+
+    function lookShortcut(b, where) {
+      const L = link(b, 0, b.length);
+      if (!L) return null;
+      const notes = [];
+      if (!L.whole) notes.push("The shortcut is cut short, so some of it could not be read.");
+      if (!L.target) notes.push("The shortcut does not name what it opens as a path or an address.");
+      const recent = /(?:^|\\)Recent(?:\\|$)/i.test(where.folder);
+      return fields("Shortcut" + (L.target ? " to " + cut(ADDRESS.test(L.target) ? hide(L.target) : L.target.replace(/\\$/, "").split("\\").pop(), 80) : ""), [...linkFields(L),
+        [recent ? "First opened" : "Shortcut made", when(sane(where.created) ? where.created : 0), recent ? "The shortcut's own time, from the file list. Windows made it the first time the target was opened." : "The shortcut's own time, from the file list."],
+        [recent ? "Last opened" : "Shortcut last changed", when(sane(where.modified) ? where.modified : 0), recent ? "The shortcut's own time, from the file list. Windows writes it again each time the target is opened." : "The shortcut's own time, from the file list."]], notes);
+    }
+
+    function lookJumpList(b, where) {
+      const program = programOf(where.name), rows = [];
+      let J;
+      try { J = jumpList(b); } catch (e) { return () => ({ title: "Jump list of " + program.name, columns: [], rows: [], total: 0, filters: [], notes: [e.message] }); }
+      const row = (e, L) => {
+        const path = hide(e.path || (L ? L.target : "")), own = L ? linkFields(L, L.target).filter(([label, value]) => !((label === "Target" || label === "Path on this machine") && value === path) && label !== "Machine" && label !== "Drive serial number") : trackedFields(e.droids).filter((f) => f && f[1]);
+        rows.push({ cells: [e.t, path, e.count || "", e.pinned ? "Yes" : "", L && L.volume && L.serial ? serial(L.serial) : "", e.machine || (L ? L.machine : "")],
+          more: [...asMore(own), { label: "Entry", value: e.number.toString(16) }, ...(e.lost ? [{ label: "In the list", value: "No: only the shortcut was left" }] : L ? [] : [{ label: "Shortcut", value: "There is none kept beside this entry" }])], drive: (L && SORTS[L.drive]) || (L && L.share ? "A network share" : "Not known") });
+      };
+      for (const e of J.list ? J.list.entries : []) { row(e, J.links.get(e.number)); J.links.delete(e.number); }
+      for (const [number, L] of J.links) row({ number, t: 0, count: 0, pinned: false, machine: "", path: "", lost: !!J.list }, L);
+      return table({ title: "Jump list of " + program.name, unit: "entries", rows, sort: "t", notes: [...J.notes, ...(program.id && !program.known ? [`Trawl does not know the program with the AppID ${program.id}. The files it opened are the best clue to what it is.`] : [])],
+        columns: [{ id: "t", label: "When", type: "time" }, { id: "path", label: "Path", type: "path" }, { id: "count", label: "Times opened", type: "number" }, { id: "pinned", label: "Pinned", type: "text" }, { id: "serial", label: "Drive serial", type: "text" }, { id: "machine", label: "Machine", type: "text" }],
+        facets: [{ id: "drive", label: "Kind of drive", of: (r) => r.drive }, { id: "machine", label: "Machine", of: (r) => r.cells[5] }, { id: "pinned", label: "Pinned", of: (r) => r.cells[3], values: ["Yes", ""], names: { "": "Not pinned" } }] });
+    }
+
+    function lookCustomList(b, where) {
+      const C = customList(b, where);
+      if (!C) return null;
+      const rows = C.links.map((L, i) => { const run = safe(L.target, L.args), title = tidy(L.name); return { cells: [i + 1, /^@/.test(title) ? "" : hide(title), hide(L.target), cut(run.args, 299)], more: asMore(linkFields(L).filter(([label]) => label !== "Target" && (label !== "Arguments" || run.args.length > 299))) }; });
+      return table({ title: C.what, unit: "items", rows, notes: C.notes, columns: [{ id: "n", label: "Order", type: "number" }, { id: "name", label: "Name", type: "text" }, { id: "path", label: "Opens", type: "path" }, { id: "args", label: "Arguments", type: "code" }] });
+    }
+
+    const TURNS = { true: "Yes", false: "No" };
+    const LOGONS = { interactivetoken: "Only while that account is signed in", password: "Whether that account is signed in or not, with a stored password (Windows keeps the password elsewhere, not in this file)", s4u: "Whether that account is signed in or not, with no password stored", interactivetokenorpassword: "Signed in or not, with a stored password if need be", group: "Whoever of the group is signed in", serviceaccount: "As a service account" };
+    // A task: a list of what it does, and one step in, the file itself.
+    function lookTask(b, where) {
+      const K = task(b, where);
+      if (!K) return null;
+      const clean = (s) => hide(tidy(s)), info = kid(K.top, "RegistrationInfo"), settings = kid(K.top, "Settings"), list = [["Task", K.name, "Its folder and name in Task Scheduler."]];
+      (K.actions ? K.actions.kids : []).slice(0, 50).forEach((x, i) => {
+        const n = K.actions.kids.length > 1 ? " " + (i + 1) : "";
+        if (x.name === "Exec") { const run = safe(said(x, "Command"), said(x, "Arguments")); list.push(["Runs" + n, hide(said(x, "Command")), "The program the task starts.", "path"], ["Arguments" + n, run.args, "What the program is told to do.", "code"], ["Decoded" + n, run.decoded, "What the encoded command in the arguments says.", "code"], ["Starts in" + n, said(x, "WorkingDirectory"), "", "path"]); }
+        else if (x.name === "ComHandler") list.push(["Starts a part of Windows" + n, said(x, "ClassId") || "not given", "A class id, not a program. HKLM\\SOFTWARE\\Classes\\CLSID in the registry has the file behind it. Most of Windows' own tasks work this way."], ["Told" + n, clean(said(x, "Data"))]);
+        else if (x.name === "SendEmail") list.push(["Sends an email" + n, [said(x, "To") && "to " + said(x, "To"), said(x, "Subject") && "about " + said(x, "Subject")].filter(Boolean).join(", ") || "Yes"]);
+        else if (x.name === "ShowMessage") list.push(["Shows a message" + n, clean([said(x, "Title"), said(x, "Body")].filter(Boolean).join(": ")) || "Yes"]);
+      });
+      if (!K.actions || !K.actions.kids.length) list.push(["Runs", "Nothing", "The task has no action."]);
+      const triggers = kid(K.top, "Triggers"), each = triggers ? triggers.kids.slice(0, 50) : [];
+      each.forEach((t, i) => list.push(["Trigger" + (each.length > 1 ? " " + (i + 1) : ""), triggerOf(t) + ["StartBoundary", "EndBoundary"].filter((k) => said(t, k)).map((k) => (k === "StartBoundary" ? "; from " : "; until ") + said(t, k).replace("T", " ")).join(""), t.name === "EventTrigger" ? clean(said(t, "Subscription")) : "What sets the task off. Times are the machine's own unless they end in Z."]));
+      if (!each.length) list.push(["Trigger", "Only when something starts it"]);
+      list.push(["Runs as", K.runsAs, "The account whose rights the task has."], ["Run level", K.highest ? "The highest rights the account has (administrator, for one that is)" : "Ordinary rights"], ["Signed in", LOGONS[said(K.principal, "LogonType").toLowerCase()] || said(K.principal, "LogonType")],
+        ["Author", K.writer, "Whatever the program that made the task wrote here. It is not checked."], ["Made", said(info, "Date").replace("T", " "), "The machine's own time unless it ends in Z."], ["Description", clean(said(info, "Description"))], ["Source", clean(said(info, "Source"))],
+        ["Turned on", K.off ? "No" : "Yes"], ["Hidden", TURNS[K.hidden], "A hidden task is not in Task Scheduler's list unless hidden tasks are shown."], ["Runs on battery", TURNS[said(settings, "DisallowStartIfOnBatteries").toLowerCase() === "false"]], ["Stopped after", lasting(said(settings, "ExecutionTimeLimit"))],
+        ["File last changed", when(sane(where.modified) ? where.modified : 0), "The file's own time, from the file list."]);
+      const notes = [];
+      if (K.handler) notes.push(`This task starts a part of Windows by its class id (${said(K.handler, "ClassId") || "not given"}), not a program.`);
+      if (!K.date.t) notes.push("This task does not say when it was made: the file's own times in the file list are the next place to look.");
+      const title = "Scheduled task " + K.name, top = fields(title, list, notes, [{ at: "xml", name: "The task's own file", note: "The XML Windows keeps, with any password hidden" }]);
+      let text = null;
+      return (ask) => {
+        if (!ask || ask.at !== "xml") return top(ask);
+        if (text === null) text = readable(K.text);
+        return { title, at: "xml", crumbs: [{ at: "", name: where.name || K.name }, { at: "xml", name: "The task's own file" }], text, notes: [] };
+      };
+    }
+    // XML as it is, or a line for each element when it was written with none.
+    function readable(s) {
+      let t = s.replace(/\r\n?/g, "\n").trim();
+      if ((t.match(/\n/g) || []).length < 5) {
+        let deep = 0;
+        t = t.replace(/>\s*</g, ">\n<").split("\n").slice(0, 50000).map((l) => { if (/^<\//.test(l)) deep = Math.max(0, deep - 1); const out = "  ".repeat(Math.min(deep, 32)) + l; if (/^<[^!?\/]/.test(l) && !/\/>$|<\/[^<]*$/.test(l)) deep++; return out; }).join("\n");
+      }
+      return cut(plainly(t).text, 1000000);
+    }
+
+    function lookHistory(b) {
+      const H = history(b);
+      if (!H) return null;
+      const rows = [];
+      H.lines.forEach((line, i) => {
+        if (!line.trim()) return;
+        const said = plainly(line), why = worth(line), more = [];
+        if (said.text.length > 299) more.push({ label: "In full", value: cut(said.text, 200000), type: "code" });
+        if (said.decoded) more.push({ label: "Decoded", value: cut(said.decoded, 200000), type: "code" });
+        rows.push({ cells: [i + 1, said.text, why], more, marked: why ? "yes" : "no" });
+      });
+      return table({ title: "PowerShell command history", unit: "commands", rows, sort: "n", notes: rows.length ? [NO_TIMES, ...(H.cut ? ["The file is too long to be real, so only its last 16 MB were read. Lines are numbered from there."] : [])] : ["The history is empty."],
+        columns: [{ id: "n", label: "Line", type: "number" }, { id: "command", label: "Command", type: "code" }, { id: "why", label: "Why it is marked", type: "text" }],
+        facets: [{ id: "marked", label: "Marked", of: (r) => r.marked, values: ["yes", "no"], names: { yes: "Marked", no: "Not marked" } }] });
+    }
+
     // ---- which kind it is
-    function read(bytes, given) {
+    // Which of the four a file is, by its bytes and its name, and what reads it: `ways` has a function for each.
+    function sorted(b, given, ways) {
       const g = given || {}, time = (x) => (typeof x === "number" && x > 0 ? x : 0);
       const where = { name: String(g.name || ""), folder: String(g.folder || ""), user: String(g.user || ""), created: time(g.created), modified: time(g.modified) };
-      const b = bytes, name = where.name.toLowerCase();
+      const name = where.name.toLowerCase();
       if (!b || b.length < 4) return null;
-      const done = (out) => { if (out && out.notes && !out.notes.length) delete out.notes; return out; };
-      if (isLink(b, 0)) return done(readShortcut(b, where));
-      if (b.length >= 512 && u32(b, 0) === 0xe011cfd0 && u32(b, 4) === 0xe11ab1a1) return name.endsWith(".automaticdestinations-ms") || hasDestList(b) ? done(readJumpList(b, where)) : null;
-      if (name.endsWith(".customdestinations-ms") || (b.length >= 100 && u32(b, b.length - 4) === 0xbabffbab)) return done(readCustomList(b, where));
-      if (name === "consolehost_history.txt" || (name.endsWith("_history.txt") && /(?:^|\\)PSReadLine$/i.test(where.folder))) return done(readHistory(b, where));
-      return done(readTask(b, where));
+      if (isLink(b, 0)) return ways.shortcut(b, where);
+      if (b.length >= 512 && u32(b, 0) === 0xe011cfd0 && u32(b, 4) === 0xe11ab1a1) return name.endsWith(".automaticdestinations-ms") || hasDestList(b) ? ways.jumpList(b, where) : null;
+      if (name.endsWith(".customdestinations-ms") || (b.length >= 100 && u32(b, b.length - 4) === 0xbabffbab)) return ways.customList(b, where);
+      if (name === "consolehost_history.txt" || (name.endsWith("_history.txt") && /(?:^|\\)PSReadLine$/i.test(where.folder))) return ways.history(b, where);
+      return ways.task(b, where);
+    }
+    function read(bytes, given) {
+      const out = sorted(bytes, given, { shortcut: readShortcut, jumpList: readJumpList, customList: readCustomList, history: readHistory, task: readTask });
+      if (out && out.notes && !out.notes.length) delete out.notes;
+      return out;
+    }
+    function look(bytes, given) {
+      const view = sorted(bytes, given, { shortcut: lookShortcut, jumpList: lookJumpList, customList: lookCustomList, history: lookHistory, task: lookTask });
+      return view ? { view } : null;
     }
     // A compound file with another name is a jump list only when it has the stream every jump list has.
     function hasDestList(b) {
       try { return compound(b).streams.some((s) => s.name.toLowerCase() === "destlist"); } catch (e) { return false; }
     }
-    return { read };
+    return { read, look };
   }
   (root.TRAWL_READERS || (root.TRAWL_READERS = {})).links = reader;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -3,6 +3,8 @@
 // Usage: node evidence_registry.js <repo> make <folder> [times.json]   write the made-up hives; times.json gives every key its time
 //        node evidence_registry.js <repo> read <hive>=<file> ...       read hives on disk, as if they were the made-up ones
 //        node evidence_registry.js <repo> damaged [times]              cut short, scrambled and looping hives: nothing may hang or crash
+//        node evidence_registry.js <repo> logs <folder>                hives that are behind their .LOG files, each odd in one way; writes them too
+//        node evidence_registry.js <repo> look                         one hive opened to walk through and search
 const path = require("path"), fs = require("fs");
 const [root, what, ...rest] = process.argv.slice(2);
 if (+process.versions.node.split(".")[0] < 20) process.exit(3);
@@ -181,14 +183,35 @@ function tree(bytes) {
   })(h.root, 0);
   return out;
 }
-const look = (bytes, where) => ({ read: R.read(bytes, where), tree: tree(bytes) });
+const both = (bytes, where) => ({ read: R.read(bytes, where), tree: tree(bytes) });
+
+// Every string in what a view gives, with the bytes of any hex in it put back together as text, to look for something in.
+function said(view) {
+  const all = JSON.stringify(view), lines = [];
+  for (const row of view.rows || []) for (const { value } of row.more || []) lines.push(...value.split("\n").map((line) => (/^[0-9a-f]{4,}  ((?:[0-9a-f]{2} ?)+)/.exec(line) || ["", ""])[1]));
+  for (const row of view.rows || []) lines.push(...row.cells.map((cell) => (/(?:[0-9a-f]{2} ){2,}[0-9a-f]{2}/.exec(cell) || [""])[0]));
+  return all + Buffer.from(lines.join("").replace(/[^0-9a-f]/g, ""), "hex").toString("latin1").replace(/\0/g, "");
+}
+// Steps into every key of an opened hive, as a person could, and gives fn what each shows.
+function walk(opened, fn, most = 5000) {
+  const left = [""], seen = new Set();
+  while (left.length && seen.size < most) {
+    const at = left.pop();
+    if (seen.has(at)) continue;
+    seen.add(at);
+    const view = opened.view({ at, limit: 1000 });
+    fn(view, at);
+    for (const one of view.branches || []) left.push(one.at);
+  }
+  return seen.size;
+}
 
 // A small random number maker with a seed, so a failure can be had again.
 function dice(seed) { let s = seed >>> 0; return (n) => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return Math.floor(s / 4294967296 * n); }; }
 
 function damaged(times) {
   const made = scenario(), tally = { cases: 0, nothing: 0, read: 0, refused: 0, slowest: 0, wrong: [] };
-  const attempt = (label, bytes, where) => {
+  const attempt = (label, bytes, where, whole = true) => {
     const began = process.hrtime.bigint();
     let how;
     try {
@@ -198,6 +221,14 @@ function damaged(times) {
       if (got && (got.notes || []).some((note) => note.startsWith("Part of this hive"))) how = "a part gave up";
       if (got && (got.events || []).some((e) => !(e.t > 0) || !e.kind || !e.what || !e.from)) how = "an event with no time, kind, words or place";
       JSON.stringify(got);
+      // The same hive opened to walk through: some of its keys, and a search. None of SAM's passwords may come out.
+      if (whole !== false) {
+        const opened = R.look(bytes, where), views = [];
+        if ((opened === null) !== (got === null)) how = "opened by one and not the other";
+        if (opened) { walk(opened, (view) => views.push(view), 6); for (const q of ["e", "NTHASH", "example\\s"]) views.push(opened.view({ q, sort: "value" })); }
+        if (views.some((view) => typeof view.title !== "string" || !Array.isArray(view.rows) && !view.notes.length)) how = "an odd view";
+        if (where.name === "SAM" && views.some((view) => said(view).includes("NTHASH-"))) how = "a password hash was shown";
+      }
     }
     catch (e) { how = e && e.constructor === Error && /^[A-Z][^\n]+\.$/.test(e.message) ? "refused" : "crashed: " + String(e && e.stack || e).slice(0, 300); }
     const took = Number(process.hrtime.bigint() - began) / 1e6;
@@ -280,15 +311,15 @@ function damaged(times) {
     for (let cut = 0; cut < good.length; cut++) {
       const short = good.slice(0, cut), told = short.slice(); // cut short, with its length as it was and then put right
       if (cut > 1) { told[0] = cut & 255; told[1] = cut >> 8; }
-      for (const bytes of [short, told]) { attempt(`item ${usual.indexOf(one)} cut to ${cut}`, bagOf(bytes), {}); attempt(`item ${usual.indexOf(one)} cut to ${cut}, in a list`, dialogOf(bytes), {}); }
+      for (const bytes of [short, told]) { attempt(`item ${usual.indexOf(one)} cut to ${cut}`, bagOf(bytes), {}, false); attempt(`item ${usual.indexOf(one)} cut to ${cut}, in a list`, dialogOf(bytes), {}, false); }
     }
-    for (let i = 0; i < 60 * times; i++) { const bytes = good.slice(); for (let n = 1 + roll(6); n > 0; n--) bytes[roll(bytes.length)] = roll(256); attempt(`item ${usual.indexOf(one)} scrambled ${i}`, i & 1 ? bagOf(bytes) : dialogOf(bytes), {}); }
+    for (let i = 0; i < 60 * times; i++) { const bytes = good.slice(); for (let n = 1 + roll(6); n > 0; n--) bytes[roll(bytes.length)] = roll(256); attempt(`item ${usual.indexOf(one)} scrambled ${i}`, i & 1 ? bagOf(bytes) : dialogOf(bytes), {}, false); }
   }
   for (let i = 0; i < 400 * times; i++) {
     const n = 3 + roll(i % 50 ? 300 : 65000), bytes = Uint8Array.from({ length: n }, () => roll(256));
     bytes[0] = n & 255; bytes[1] = n >> 8;
     if (i & 1) bytes[2] = [0x1f, 0x2f, 0x31, 0x32, 0xb1, 0x74, 0x42, 0xc3, 0x61, 0x71, 0, 1][roll(12)];
-    attempt(`noise as an item ${i}`, i & 2 ? bagOf(bytes) : dialogOf(bytes), {});
+    attempt(`noise as an item ${i}`, i & 2 ? bagOf(bytes) : dialogOf(bytes), {}, false);
   }
   // The same file written in "*" and under its own ending at the same moment is told once.
   const same = M.newestFirst([M.shellItems(["Documents", { name: "a.docx", file: true }])]);
@@ -320,6 +351,135 @@ function damaged(times) {
   return tally;
 }
 
+// Hives that were not closed cleanly, with their changes in the logs. The hive has five keys whose value starts at 0, and
+// each set of changes makes one more of them 1, so the steps that are 1 say which sets were put back.
+function logs(folder) {
+  const moments = [0, 1, 2, 3, 4, 5].map((n) => M.hive({ keys: Object.fromEntries([1, 2, 3, 4, 5].map((i) => ["Step" + i, { values: { big: new Uint8Array(5000).fill(i <= n ? 1 : 0) } }])) }));
+  // A copy with other numbers in its header, and the sum that ends the header put right again.
+  const header = (b, changes) => {
+    const out = b.slice(), dv = new DataView(out.buffer);
+    let sum = 0;
+    for (const [o, v] of changes) dv.setUint32(o, v, true);
+    for (let o = 0; o < 508; o += 4) sum ^= dv.getUint32(o, true);
+    dv.setUint32(508, sum >>> 0, true);
+    return out;
+  };
+  // Where a set of changes starts in a log.
+  const start = (log, n) => { let o = 512; for (; n > 1; n--) o += new DataView(log.buffer).getUint32(o + 4, true); return o; };
+  const poke = (b, o) => { const out = b.slice(); out[o < 0 ? out.length + o : o] ^= 1; return out; };
+  const none = new Uint8Array(0), good = M.behind(moments, { split: 2 }), [one, two] = good.logs, hive = good.bytes, single = M.behind(moments), old = M.behind(moments, { old: true }), [dirt] = old.logs;
+  const cases = {
+    "both logs": [hive, [one, two]], "older sets in LOG2": [hive, M.behind(moments, { split: 2, swap: true }).logs], "one log": [single.bytes, single.logs],
+    "a log this far ahead": [hive, M.behind(moments, { first: 900, split: 2 }).logs],
+    "third set damaged": [single.bytes, [poke(single.logs[0], start(single.logs[0], 3) + 100), none]],
+    "a number left out": [hive, M.behind(moments, { numbers: [41, 42, 44, 45, 46] }).logs], "a number left out between the logs": [hive, M.behind(moments, { numbers: [41, 42, 44, 45, 46], split: 2 }).logs],
+    "first log damaged": [hive, [poke(one, 600), two]], "second log damaged": [hive, [one, poke(two, 600)]], "first set in the hive already": [hive, M.behind(moments, { first: 38, split: 2 }).logs],
+    "older logs": [hive, M.behind(moments, { first: 10, split: 2 }).logs], "a log from an earlier day": [hive, [header(M.behind(moments, { first: 38, split: 2 }).logs[0], [[12, 9]]), M.behind(moments, { first: 38, split: 2 }).logs[1]]], "another hive's logs": [hive, [one, two].map((log) => header(log, [[12, 9]]))], "no logs": [hive, []], "empty logs": [hive, [none, none]], "logs of zeros": [hive, [new Uint8Array(8192), new Uint8Array(8192)]],
+    "damaged header": [poke(hive, 0x24), [one, two]], "closed cleanly": [moments[0], [one, two]],
+    "older kind": [old.bytes, [dirt, none]], "older kind, two logs": [old.bytes, [M.behind(moments.slice(0, 3), { old: true }).logs[0], header(dirt, [[4, 42], [8, 42]])]], "older kind, half written": [old.bytes, [header(dirt, [[8, 40]]), none]],
+    "older kind, another time": [old.bytes, [header(dirt, [[12, 9]]), none]], "older kind, cut short": [old.bytes, [dirt.slice(0, 9000), none]],
+  };
+  const out = { cases: {}, wrong: [] };
+  fs.mkdirSync(folder, { recursive: true });
+  Object.entries(cases).forEach(([name, [bytes, given]], i) => {
+    const before = [bytes, ...given].map(hex).join(), where = { name: "TEST", logs: given }, got = R.read(bytes, where), top = R.look(bytes, where).view({}), h = R.parse(R.replay(bytes, given).bytes);
+    const steps = [1, 2, 3, 4, 5].filter((n) => h.raw(h.values(h.key("Step" + n)), "big").every((c) => c === 1)).join("");
+    const shown = [1, 2, 3, 4, 5].filter((n) => R.look(bytes, where).view({ at: "Step" + n }).rows[0].cells[2].startsWith("01 01")).join("");
+    if (shown !== steps) out.wrong.push(name + ": read and look differ");
+    if ([bytes, ...given].map(hex).join() !== before) out.wrong.push(name + ": the bytes given were changed");
+    if (JSON.stringify(got.notes) !== JSON.stringify(top.notes.slice(0, -1).length ? top.notes.slice(0, -1) : undefined) && got.notes) out.wrong.push(name + ": the notes differ");
+    out.cases[name] = { file: "h" + i, steps, notes: top.notes.slice(0, -1) };
+    fs.writeFileSync(path.join(folder, "h" + i), bytes);
+    given.forEach((log, n) => fs.writeFileSync(path.join(folder, "h" + i + ".LOG" + (n + 1)), log));
+  });
+  // The made-up machine: a service set up after its SYSTEM hive was last written is only in the log.
+  const { where, keys } = scenario().SYSTEM, late = { ...keys, "ControlSet001\\Services\\Late": { t: at("2026-03-13 00:30:00"), values: { ImagePath: "C:\\ProgramData\\late.exe", Start: 2, Type: 16 } } };
+  const real = M.behind([M.hive({ keys }), M.hive({ keys: late })]), whole = R.read(M.hive({ keys: late }), where), names = (got) => got.events.filter((e) => e.kind === "service").map((e) => e.from.split("\\").pop());
+  const after = R.read(real.bytes, { ...where, logs: real.logs });
+  out.late = { without: names(R.read(real.bytes, where)), with: names(after), same: JSON.stringify({ ...after, notes: undefined }) === JSON.stringify({ ...whole, notes: undefined }), notes: after.notes };
+  // Scrambled logs: the hive is always read, with or without what they hold.
+  const roll = dice(20261224);
+  out.scrambled = 0;
+  for (let i = 0; i < 600; i++) {
+    const [bytes, given] = [good, single, old][i % 3] === good ? [hive, [one, two]] : i % 3 === 1 ? [single.bytes, single.logs] : [old.bytes, old.logs];
+    const odd = given.map((log) => { let b = log.slice(0, i % 5 === 4 ? roll(log.length) : log.length); for (let n = 1 + roll(8); n > 0 && b.length > 600; n--) b[roll(i % 2 ? 700 : b.length)] = roll(256); if (i % 7 === 3 && b.length > 512) b = header(b, [[0x28, roll(2) ? roll(4294967295) : 4096 * roll(2000)]]); return b; });
+    try { const got = R.read(bytes, { logs: odd }); if (!got || !got.what) out.wrong.push("scrambled " + i); out.scrambled++; } catch (e) { out.wrong.push(`scrambled ${i}: ${e && e.stack}`.slice(0, 300)); }
+  }
+  return out;
+}
+
+// A hive opened to walk through: what a person sees at each step, and that nothing secret is among it.
+function look() {
+  const made = scenario(), out = {}, open = (name, more) => R.look(M.hive({ keys: { ...made[name].keys, ...more }, name: made[name].name }), made[name].where);
+  const NEVER = "NEVER-READ", CV = "Software\\Microsoft\\Windows\\CurrentVersion\\", S = "Software\\Example\\";
+  const kinds = { [S + "Kinds"]: { t: at("2026-03-12 12:00:00"), values: { text: "plain text", list: ["one", "two"], number: 3390, minus: 0xffffffc4, big: 12345678901234567890n, when: M.fileTime(at("2026-03-12 23:40:00")), whenBig: BigInt(at("2026-03-12 23:40:00") + 11644473600) * 10000000n,
+    InstallDate: at("2025-11-02 09:14:07"), bytes: Uint8Array.from({ length: 5000 }, (unused, i) => i & 255), named: M.wide("payroll 2026.xlsx"), empty: "", nothing: new Uint8Array(0), long: "x".repeat(9000), tail: { type: 1, data: M.wide("seen\0kept out of sight") }, "": "the default", "\0odd": "starts with a zero" } } };
+  const secrets = { [S + "Settings"]: { values: { DefaultPassword: NEVER, passwd: M.wide(NEVER), api_key: NEVER, "Private Key": NEVER, AccessToken: [NEVER], clientSecret: NEVER, UserPwd: 5, ProductKey: NEVER,
+      url: `ftp://deploy:${NEVER}@files.example.com/in`, command: `C:\\Tools\\tool.exe --password ${NEVER} --fast`, use: `net use Z: \\\\FS01\\Finance ${NEVER} /user:example\\bob`, use2: `net use \\\\FS01\\Finance /user:bob ${NEVER}`, add: `net user support ${NEVER} /add`,
+      exec: `psexec \\\\FS01 -u admin -p ${NEVER} cmd`, connect: `Server=FS01;Uid=sa;Pwd=${NEVER};`, inBytes: M.wide(`http://a:${NEVER}@example.com/`), assembly: "Example, PublicKeyToken=0123456789abcdef" } },
+    [S + "Passwords"]: { values: { FS01: NEVER, count: 2 } }, [S + "Services\\SNMP\\Parameters\\ValidCommunities"]: { values: { [NEVER]: 4 } }, "Software\\RealVNC\\WinVNC4": { values: { Password: M.wide(NEVER) } },
+    ...M.bag([{ items: ["Network", Uint8Array.from([0x61, 0, 60, 0, ...new Uint8Array(36), 18, 0, 0, 0, ...Buffer.from("files.example.com\0"), 7, 0, 0, 0, ...Buffer.from("deploy\0"), 11, 0, 0, 0, ...Buffer.from(NEVER + "\0")])], t: 1773300000 }], "NTUSER.DAT") };
+  const user = open("NTUSER.DAT", { ...kinds, ...secrets, [CV + "Explorer\\RunMRU"]: { t: 1773300000, values: { MRUList: "a", a: `cmd /c net user x ${NEVER} /add\\1` } } });
+  out.top = user.view({});
+  out.same = JSON.stringify(user.view()) === JSON.stringify(out.top);
+  out.kinds = user.view({ at: S + "Kinds" });
+  out.kindsByName = user.view({ at: S + "Kinds", sort: "name", desc: false }).rows.map((row) => row.cells[0]);
+  out.kindsPage = user.view({ at: S + "Kinds", sort: "name", desc: true, offset: 2, limit: 3 });
+  out.kindsText = user.view({ at: S + "Kinds", filters: { type: ["REG_SZ"] } });
+  out.secrets = user.view({ at: S + "Settings" }).rows.map((row) => [row.cells[0], row.cells[2]]);
+  out.communities = user.view({ at: S + "Services\\SNMP\\Parameters\\ValidCommunities" }).rows[0].cells;
+  out.assist = user.view({ at: CV + "Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count" });
+  out.lost = user.view({ at: CV + "Run\\Nowhere\\Else" });
+  out.small = user.view({ at: CV.toLowerCase() + "run" }).at;
+  // A search says where it was found, and starts from the key that is open.
+  out.found = user.view({ q: "rclone" });
+  out.foundUnder = user.view({ q: "RCLONE", at: CV + "Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}" });
+  out.foundPath = user.view({ q: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" }).rows.map((row) => row.at);
+  out.foundNone = user.view({ q: "nowhere at all" });
+  out.foundKeys = user.view({ q: "payroll", filters: { in: ["name"] } }).rows.length;
+  // Nothing hidden can be seen by stepping into every key, or found by looking for it.
+  let leaks = [], keys = 0;
+  const check = (name, opened) => { keys += walk(opened, (view, at) => { if (said(view).includes(NEVER) || said(view).includes("NTHASH")) leaks.push(name + ": " + at); }); for (const q of [NEVER, "never-read", "NTHASH", "EVER-R"]) { const view = opened.view({ q }); if (view.total) leaks.push(`${name}: ${q} was found`); } };
+  check("NTUSER.DAT", user);
+  check("SAM", open("SAM", { "SAM\\Domains\\Account": { values: { V: made.SAM.keys["SAM\\Domains\\Account"].values.V, F: M.wide(NEVER) } }, "SAM\\Domains\\Account\\Users\\000003E9": { values: { ...made.SAM.keys["SAM\\Domains\\Account\\Users\\000003E9"].values, ResetData: NEVER, UserPasswordHint: M.wide(NEVER) } } }));
+  const policy = { "Policy\\Secrets\\DefaultPassword\\CurrVal": { values: { "": M.wide(NEVER) } }, "Policy\\PolAdtEv": { values: { "": NEVER } } };
+  for (const name of ["SECURITY", "copy.hiv", ""]) check("SECURITY", R.look(M.hive({ keys: policy }), { name }));
+  out.security = R.look(M.hive({ keys: policy }), { name: "x" }).view({ at: "Policy", q: "Secrets" });
+  out.leaks = leaks;
+  out.keys = keys;
+  const sam = open("SAM");
+  out.sam = { top: sam.view({}).branches.map((one) => one.name), names: sam.view({ at: "SAM\\Domains\\Account\\Users\\Names\\j.example" }).rows, user: sam.view({ at: "SAM\\Domains\\Account\\Users\\000003E9" }) };
+  // Every hive has its places to start, and only the ones that are there. The machine's own hives by the current control set.
+  out.places = Object.fromEntries(["SYSTEM", "SOFTWARE", "NTUSER.DAT", "UsrClass.dat", "Amcache.hve", "SAM", "BCD", "OTHER"].map((name) => [name, open(name).view({}).branches.filter((one) => one.group === "Good places to look").map((one) => [one.name, one.at])]));
+  out.titles = Object.fromEntries(["SYSTEM", "UsrClass.dat", "BCD", "OTHER"].map((name) => [name, open(name).view({}).title]));
+  const system = open("SYSTEM");
+  out.service = system.view({ at: "ControlSet001\\Services" }).branches.find((one) => one.name === "ExampleBackup");
+  out.current = system.view({ q: "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\PSEXE" }).rows.map((row) => row.at);
+  out.bam = system.view({ at: "ControlSet001\\Services\\bam\\State\\UserSettings\\" + SID + "-1001" }).rows[0];
+  // A UsrClass.dat with a stray Software key is still that, and is read as that.
+  const stray = M.hive({ keys: { ...made["UsrClass.dat"].keys, "Software\\Microsoft\\Example": {} } });
+  out.stray = [R.look(stray, {}).view({}).title, R.read(stray, made["UsrClass.dat"].where).events.length];
+  // The Amcache of the newest Windows has no folders in it, and often only a name, cut short after 16 characters, and a SHA-1.
+  const seen = (entries) => { const got = R.read(M.hive({ keys: Object.fromEntries(Object.entries(entries).map(([name, values]) => ["Root\\InventoryApplicationFile\\" + name, { t: at("2026-03-12 23:42:00"), values: { ProgramId: "0006" + "a".repeat(40), ...values } }])) }), made["Amcache.hve"].where); return { programs: got.programs, notes: got.notes }; };
+  const sha = (ch) => "0000" + ch.repeat(40);
+  out.bare = seen({ "rclone.exe|1a2b3c4d5e6f7a8b": { FileId: sha("b") }, "examplebackupsvc|1a2b3c4d5e6f7a8c": { FileId: sha("c") }, "exampletool1.exe|a2b3c4d5e6f7a8d": { FileId: sha("d") }, "example.sys|1a2b3c4d5e6f7a8e": { FileId: "" },
+    "examplebackupage|1a2b3c4d5e6f7a8f": { FileId: sha("e"), Name: "ExampleBackupAgent.exe", Publisher: "example software ltd", Version: "4.2", Size: 2048 }, "tool000.exe|1a2b3c4d5e6f7a90": { FileId: sha("f"), LowerCaseLongPath: "c:\\tools\\tool000.exe" }, "no name here": { FileId: sha("a") } });
+  out.oneBare = seen({ "rclone.exe|1a2b3c4d5e6f7a8b": { FileId: sha("b") } }).notes;
+  // More keys than are listed, and more matches than are kept.
+  const wide = {};
+  for (let i = 0; i < 6200; i++) wide["Root\\Item" + String(i).padStart(4, "0")] = { values: i < 100 ? { n: i } : {} };
+  const large = R.look(M.hive({ keys: wide }), { name: "large.dat" }), at2300 = large.view({ at: "Root" }), all = large.view({ q: "item", at: "Root" });
+  out.large = { listed: at2300.branches.length, notes: at2300.notes, found: large.view({ q: "Item6199" }).rows.map((row) => row.at), all: [all.total, all.rows.length, all.notes], page: large.view({ q: "item", at: "Root", offset: 4998, limit: 50 }).rows.map((row) => row.cells[2]) };
+  // A search that takes too long stops, and says so: here the clock runs five seconds each time it is read.
+  const now = Date.now;
+  let clock = 0;
+  Date.now = () => (clock += 5000);
+  try { out.slow = large.view({ q: "nothing here" }).notes; } finally { Date.now = now; }
+  out.log = R.look(M.behind([M.hive({ keys: { a: {} } }), M.hive({ keys: { b: {} } })]).logs[0], {}).view({});
+  out.nothing = R.look(new Uint8Array(5000), {});
+  return out;
+}
+
 let out;
 if (what === "make") {
   const times = rest[1] ? JSON.parse(fs.readFileSync(rest[1], "utf8")) : {};
@@ -331,7 +491,7 @@ if (what === "make") {
     for (const [key, t] of Object.entries(given || {})) if (key) all[key] = { ...all[key], t };
     const bytes = M.hive({ keys: all, name: first, ...(given ? { t: given[""] } : {}) });
     fs.writeFileSync(path.join(rest[0], name), bytes);
-    out.hives[name] = look(bytes, where);
+    out.hives[name] = both(bytes, where);
     // The same keys with each value as its type and bytes, for writing the hive some other way.
     out.spec[name] = { first: first || "ROOT", large: !!large, keys: Object.fromEntries(Object.entries(keys).map(([key, k]) =>
       [key, { t: k.t || 0, values: Object.entries(k.values || {}).map(([called, v]) => { const d = R.parse(M.hive({ keys: { k: { values: { v } } } })); const one = d.values(d.key("k")).get("v"); return [called, one.type, hex(d.data(one))]; }) }])) };
@@ -339,7 +499,9 @@ if (what === "make") {
 } else if (what === "read") {
   const made = scenario();
   out = {};
-  for (const pair of rest) { const cut = pair.indexOf("="), name = pair.slice(0, cut); out[name] = look(new Uint8Array(fs.readFileSync(pair.slice(cut + 1))), made[name].where); }
+  for (const pair of rest) { const cut = pair.indexOf("="), name = pair.slice(0, cut); out[name] = both(new Uint8Array(fs.readFileSync(pair.slice(cut + 1))), made[name].where); }
 } else if (what === "damaged") out = damaged(+rest[0] || 1);
-else { console.error("Say make, read or damaged."); process.exit(1); }
+else if (what === "logs") out = logs(rest[0]);
+else if (what === "look") out = look();
+else { console.error("Say make, read, damaged, logs or look."); process.exit(1); }
 process.stdout.write(JSON.stringify(out));

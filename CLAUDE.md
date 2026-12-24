@@ -288,8 +288,9 @@ Frontend (`frontend/src/`):
   is never read. `tests/evidence_stub.js` has stand-in readers for testing what
   the worker does with a result.
 - The readers are `registry`, `evtx`, `srum`, `links` (shortcuts, jump lists,
-  tasks, PowerShell history), `browser` and `text` (remote tool logs and
-  settings). Each has a writer of made-up files beside it, `<kind>.make.js`
+  tasks, PowerShell history), `browser`, `weblog` and `text` (remote tool logs
+  and settings). The registry reader puts back what is in a hive's `.LOG` files
+  (`where.logs`, given by `whereOf`). Each has a writer of made-up files beside it, `<kind>.make.js`
   (`window.TRAWL_MAKERS`), which the demo and the tests use, and
   `docs/index.html` loads both. A new file a reader should get goes in `LATER`
   (its kind, by path) and, if its time comes from the listing and not from
@@ -322,9 +323,64 @@ Frontend (`frontend/src/`):
   `items` to download). It shows the case report inside a shadow root with a
   constructed style sheet, because the page's policy allows no inline styles
   and no frames.
+- The Toolkit is `web/toolkit.{js,css}` (the website only: `SITE` in
+  `tools/build_static.py`). `Toolkit.page(ctx)` draws whatever `ctx.state` says
+  (`tool`, `path`, `at`, `q`, `filters`, `sort`, `desc`, `from`, `to`) and
+  sends every change out through `ctx.go`, so Back works. The tools are
+  `TOOLKIT` in `docs/worker.js`: `n()` counts, `table()` says how to list
+  (`rows`, `cols`, `facets`, `more`, `way`) and `tableView` does the searching
+  for all of them. `toolkit()` also gives each tool its records by day on one
+  shared line (`board`), and each answer has `when`, its spread over time. A
+  question to the worker has a message number called `id`, so a tool's own id
+  is sent as `tool`. One file is opened by its reader's `look(bytes, where)`;
+  files that hold passwords or keys (`SECRET`) never are.
+  `tests/test_toolkit.py` runs it all on a made-up break-in.
+- Which record a finding came from is `chipOf` in the worker and `seenBy` in
+  `web/explorer.js`; the Investigate filters are drawn from it (`paintPicker`).
+- `calm` on a finding is why it looks ordinary: `CALM` in
+  `backend/artefacts.py` for files, `calm(g)` on an event rule. It is folded
+  away with its reason and never dropped. Add one only for something a real
+  machine showed, and name what puts the file there. `NESTED` says a folder is
+  inside a copy of another drive: rules with a `where` pass it by, and
+  `drive-copy` reports the copy once. `pack` makes many files unpacked together
+  one finding.
+- The text reader (`docs/evidence/text.js`) keeps its own list of files,
+  `ROUTES`, and tells the worker with `knows(folder\name)`: a new remote tool's
+  log needs an entry there and nothing in `LATER`. A log with no year or a
+  settings file with no time needs its name in `ownTime`.
+- Web server logs are the kind `weblog` (`docs/evidence/weblog.js`). Events
+  have `page` (a web address, so it is never run through the file rules),
+  `level` and `sign`; the rules are `ev-web-*`. Ordinary scanning is one calm
+  finding.
+- Refresh and Back: every place is a browser history entry (`{key, pos}`), and
+  `Explorer.open` takes `resume` (a snapshot) and `changed` (told when there is
+  a new one). `docs/remember.js` keeps the snapshot in this tab's
+  sessionStorage and the file handles in IndexedDB, cleared by the next visit
+  after a day: never a file, a file's contents, a finding or a name from the
+  listing (`plainly` turns an open file's path into a number and drops filters
+  that are names). New state worth keeping goes in
+  `snapshot()` and `putBack()` in `web/explorer.js`. `tests/test_remember.py`.
+- "Still set to run on this machine" on the Evidence page is the collector's
+  `Live/persistence.csv` (`stillSet` in the worker, `stillRunning` in the
+  explorer). It ranks and explains, and prints the command that would turn
+  something off, but only one the collector itself would write
+  (`collector/persist.json`, copied to `docs/targets.js`): a zip can come from
+  anywhere. Nothing here ever runs one.
+- "Looks ordinary" (`calm`) has to be earned by a whole path, a program's own
+  name and what it was told to do, never by one folder's or file's name: an
+  intruder can call anything `teams.exe` or `node_modules`. When in doubt leave
+  the finding standing. `tests/test_ordinary.py` has the cases that must not be
+  called ordinary; add to it with every new reason.
+- "Everything the collector picks up" on the Evidence page is
+  `collector/targets.json`, copied to `docs/targets.js` by the build. A new
+  place to collect from goes in that file.
 - `collector/` is a PowerShell script and a Go program (no outside modules)
-  that copy the records Trawl reads into one zip. Neither has been run as an
-  administrator; its README says what was and was not tested.
+  that copy the records Trawl reads into one zip. The places are in
+  `collector/targets.json` and the signs of something set to stay are in
+  `collector/persist.json`; both tools and the website work from them. The
+  check of what is still set to run only ever reads, and its tests use made-up
+  cases (`testdata/`): never make a real service, task or Run key to test it.
+  Its README says what was and was not tested as an administrator.
 - The case report is `report` in `docs/worker.js`: one HTML page, every name
   escaped, with a policy that lets nothing run. The worker goes into the
   offline page, so it must not hold `</style` as text.
@@ -432,6 +488,5 @@ tens of GB. Key facts for planning:
 - Bulk import from .zip or drag-and-drop multi-file.
 - Local auth (password gate + session cookie) for shared LAN use.
 - "Explain this score" — per-import breakdown of score contributions.
-- Web server logs (IIS, Apache, nginx) read into the Investigate time line.
 - Evidence still to read: `.tar.gz` and `.7z` collections, and the server
   version reading evidence at all.

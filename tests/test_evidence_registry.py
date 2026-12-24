@@ -7,7 +7,9 @@ The reader and the maker are checked against Windows itself, mostly through its 
   (tests/data/registry/windows-written.zip holds six it wrote, so this runs on any machine);
 - where the library is there, it writes them afresh, with a key of 1,200 subkeys and a value of 70,000 bytes;
 - where the library is there, it opens every hive the maker writes and must list what was asked for;
-- on Windows, the loader Windows uses for its own hives loads every hive the maker writes, and lists the same.
+- on Windows, the loader Windows uses for its own hives loads every hive the maker writes, and lists the same;
+- where the library is there, it puts back the changes in the .LOG files the maker writes, whole, damaged and out of
+  order, and must come to the same keys as the reader, or refuse the hive where the reader says changes are missing.
 
 `python tests/test_evidence_registry.py --write-fixtures` writes the zip again (Windows only). It stops if
 a hive holds the name of the machine or the account that made it.
@@ -32,6 +34,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).resolve().parent / "data" / "registry" / "windows-written.zip"
 KEPT = ("SYSTEM", "SOFTWARE", "NTUSER.DAT", "SAM", "UsrClass.dat", "Amcache.hve")
+# What reading a made-up hive has to say about it. The others are read without a word.
+NOTES = {"Amcache.hve": ["Amcache gives no folder for 1 program file, because this version of Windows does not record it."]}
 SID = "S-1-5-21-1111111111-2222222222-3333333333"
 EPOCH = 11644473600
 
@@ -242,7 +246,7 @@ class RegistryTests(unittest.TestCase):
 
     def read(self, name: str) -> dict:
         got = self.made["hives"][name]["read"]
-        self.assertEqual(got.get("notes", []), [], name)
+        self.assertEqual(got.get("notes", []), NOTES.get(name, []), name)
         self.assertEqual(got["records"], len(self.made["hives"][name]["tree"]))  # every key is counted
         return got
 
@@ -490,6 +494,7 @@ class RegistryTests(unittest.TestCase):
         got = self.read("Amcache.hve")
         self.assertEqual(got["what"], "Amcache.hve registry hive")
         self.assertEqual(got["programs"], [
+            {"path": "nothing.exe", "by": "amcache", "who": "", "first": at("2026-01-01 00:00:00"), "last": 0, "count": 0, "facts": [], "from": "Amcache.hve, Root\\InventoryApplicationFile\\nopath"},
             {"path": "c:\\users\\public\\rclone.exe", "by": "amcache", "who": "", "first": at("2026-03-12 23:42:00"), "last": 0, "count": 0,
              "facts": [{"label": "SHA-1 of its first 30 MB", "value": "0123456789abcdef0123456789abcdef01234567"}, {"label": "Size", "value": "58,000,000 bytes"},
                        {"label": "Publisher", "value": "example software ltd"}, {"label": "Product", "value": "rclone"}, {"label": "Version", "value": "1.66.0"},
@@ -536,9 +541,165 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(got["services"], [5000, ["Only the first 5,000 services were read: the hive has more."]])  # of 5,300
         self.assertTrue(got["oldFormat"])
         self.assertEqual(got["clean"], [])
-        self.assertEqual(got["dirty"], ["This hive was not closed cleanly, so its newest changes may be in the .LOG files beside it, which are not read."])
+        self.assertEqual(got["dirty"], ["This hive was not closed cleanly, so its newest changes may be in the .LOG files beside it, which are missing or empty."])
         self.assertEqual(got["log"], {"what": "Registry transaction log (changes waiting to go into its hive; not read)", "records": 0})
         self.assertIn("The file is shorter than the hive says it is, so what was in the missing part could not be read.", got["short"])
+
+    # ---- changes waiting in the .LOG files
+    def test_changes_in_the_logs_are_put_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            got = node("logs", tmp)
+            self.assertEqual(got["wrong"], [])  # read and look agree, and the bytes they are given are left as they were
+            self.assertEqual(got["scrambled"], 600)
+            back = "Its newest changes were in the .LOG files beside it: {} put back."
+            five, after = back.format("5 sets of them were"), " What came after that was damaged, so anything newer is missing."
+            others = " Others could not be used, so a few changes may be missing."
+            older = "This hive was not closed cleanly, and the .LOG files beside it are older than it is, so its newest changes may be missing."
+            wrong = "This hive was not closed cleanly, and the .LOG files beside it are damaged or do not match it, so its newest changes may be missing."
+            missing = "This hive was not closed cleanly, so its newest changes may be in the .LOG files beside it, which are missing or empty."
+            dirt = "Its newest changes were in the .LOG file beside it, and were put back."
+            # Which of the five changes are in the hive afterwards, and what is said of it.
+            wanted = {
+                "both logs": ("12345", five), "older sets in LOG2": ("12345", five), "one log": ("12345", five), "a log this far ahead": ("12345", five),
+                "third set damaged": ("12", back.format("2 sets of them were") + after), "a number left out": ("12", back.format("2 sets of them were") + after),
+                "a number left out between the logs": ("345", back.format("3 sets of them were") + others), "first log damaged": ("345", back.format("3 sets of them were") + others),
+                "second log damaged": ("12", back.format("2 sets of them were") + after), "first set in the hive already": ("345", back.format("3 sets of them were")),
+                "older logs": ("", older), "a log from an earlier day": ("345", back.format("3 sets of them were")), "another hive's logs": ("", wrong), "no logs": ("", missing), "empty logs": ("", missing), "logs of zeros": ("", wrong),
+                "damaged header": ("12345", five), "closed cleanly": ("", None),
+                "older kind": ("12345", dirt), "older kind, two logs": ("12345", dirt), "older kind, half written": ("", wrong), "older kind, another time": ("", wrong), "older kind, cut short": ("", wrong)}
+            self.assertEqual({name: (case["steps"], case["notes"][0] if case["notes"] else None) for name, case in got["cases"].items()}, wanted)
+            if not self.offreg:
+                return
+            # Windows' own library reads the same files, with the logs beside them.
+            for name, case in got["cases"].items():
+                refused = "may be missing." in (wanted[name][1] or "") and not case["steps"] or wanted[name][1] == missing
+                try:
+                    listed = self.offreg.tree(Path(tmp) / case["file"])
+                except OSError:
+                    # It gives up on a hive it cannot put right, and also on a log cut short in the middle of its bytes.
+                    self.assertTrue(refused, name)
+                    continue
+                self.assertFalse(refused, name)
+                self.assertEqual("".join(key[4:] for key in sorted(listed) if listed[key][1].get("big", [0, ""])[1].startswith("01")), case["steps"], name)
+
+    def test_a_service_that_is_only_in_the_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            late = node("logs", tmp)["late"]
+        self.assertNotIn("Late", late["without"])
+        self.assertIn("Late", late["with"])
+        self.assertTrue(late["same"])  # everything else is as if Windows had written it to the hive itself
+        self.assertEqual(late["notes"], ["Its newest changes were in the .LOG files beside it: 1 set of them was put back."])
+
+    # ---- one hive opened to walk through
+    def opened(self) -> dict:
+        if "look" not in self.kept:
+            self.kept["look"] = node("look")
+        return self.kept["look"]
+
+    def test_the_top_of_a_hive_and_the_way_back(self):
+        got = self.opened()
+        top, software = got["top"], "Software\\Microsoft\\Windows\\CurrentVersion\\"
+        self.assertTrue(got["same"])  # asked for nothing at all, it gives the top
+        self.assertEqual((top["title"], top["at"], top["crumbs"], top["rows"], top["total"]), ("NTUSER.DAT registry hive, j.example", "", [{"at": "", "name": "NTUSER.DAT"}], [], 0))
+        self.assertEqual(top["branches"][0], {"at": software + "Run", "name": "Run keys", "note": "What starts at every sign-in", "t": at("2026-03-12 23:56:00"), "group": "Good places to look"})
+        self.assertEqual([b["name"] for b in top["branches"] if b["group"] == "Every key"], ["Control Panel", "Software"])
+        self.assertEqual([b["note"] for b in top["branches"] if b["name"] == "Software"], ["7 keys"])
+        kinds = got["kinds"]
+        self.assertEqual(kinds["crumbs"], [{"at": "", "name": "NTUSER.DAT"}, {"at": "Software", "name": "Software"}, {"at": "Software\\Example", "name": "Example"}, {"at": "Software\\Example\\Kinds", "name": "Kinds"}])
+        self.assertIn("This key last changed on 2026-03-12 12:00:00 UTC", kinds["notes"][0])
+        # A key that is not there gives the nearest above it, and names may be in small letters.
+        self.assertEqual((got["lost"]["at"], got["lost"]["notes"][0]), (software + "Run", "There is no such key in this hive, so the nearest one above it is shown."))
+        self.assertEqual(got["small"], software + "Run")
+        self.assertEqual(got["titles"], {"SYSTEM": "SYSTEM registry hive", "UsrClass.dat": "UsrClass.dat registry hive, j.example", "BCD": "BCD registry hive", "OTHER": "settings.dat registry hive"})
+        self.assertEqual(got["service"], {"at": "ControlSet001\\Services\\ExampleBackup", "name": "ExampleBackup", "note": "5 values: Example Backup Agent", "t": at("2025-11-02 10:00:00")})
+
+    def test_values_in_plain_words(self):
+        got = self.opened()
+        rows = {row["cells"][0]: (row["cells"][1:], {m["label"]: m["value"] for m in row["more"]}) for row in got["kinds"]["rows"]}
+        self.assertEqual({name: cells for name, (cells, _) in rows.items() if name != "long"}, {
+            "text": ["REG_SZ", "plain text"], "list": ["REG_MULTI_SZ", "one; two"], "number": ["REG_DWORD", "3390 (0x00000d3e)"], "minus": ["REG_DWORD", "4294967236 (0xffffffc4)"],
+            "big": ["REG_QWORD", "12345678901234567890 (0xab54a98ceb1f0ad2)"], "when": ["REG_BINARY", "2026-03-12 23:40:00 UTC (00 c8 93 8a 79 b2 dc 01)"],
+            "whenBig": ["REG_QWORD", "2026-03-12 23:40:00 UTC, 134178324000000000 (0x01dcb2798a93c800)"], "InstallDate": ["REG_DWORD", "1762074847 (0x690720df)"],
+            "bytes": ["REG_BINARY", "00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f …"], "named": ["REG_BINARY", "payroll 2026.xlsx (70 00 61 00 79 00 72 00 6f 00 6c 00 6c 00 20 00 …)"],
+            "empty": ["REG_SZ", "(empty)"], "nothing": ["REG_BINARY", "(empty)"], "tail": ["REG_SZ", "seen"], "(default)": ["REG_SZ", "the default"], "\u2400odd": ["REG_SZ", "starts with a zero"]})
+        self.assertEqual(len(rows["long"][0][1]), 300)  # a cell is kept short, and the rest is in the row
+        self.assertTrue(rows["long"][1]["Value"].startswith("x" * 4096 + "\n") and rows["long"][1]["Value"].endswith("of 9,000 letters in all"))
+        self.assertEqual((rows["minus"][1]["With a sign"], rows["InstallDate"][1]["As a date"], rows["tail"][1]["After the end of the text"]), ("-60", "2025-11-02 09:14:07 UTC", "kept out of sight"))
+        dump = rows["bytes"][1]["Value"].split("\n")
+        self.assertEqual((len(dump), dump[4], dump[-1]), (257, "0040  40 41 42 43 44 45 46 47 48 49 4a 4b 4c 4d 4e 4f  @ABCDEFGHIJKLMNO", "… and 904 more bytes"))
+        self.assertEqual(rows["when"][1]["Where"], "NTUSER.DAT, Software\\Example\\Kinds, when")
+        # Put in order, a part at a time, and one type only.
+        self.assertEqual(got["kindsByName"][:5], ["(default)", "big", "bytes", "empty", "InstallDate"])
+        self.assertEqual(([r["cells"][0] for r in got["kindsPage"]["rows"]], got["kindsPage"]["total"]), (["when", "text", "tail"], 16))
+        self.assertEqual((got["kindsText"]["total"], {r["cells"][1] for r in got["kindsText"]["rows"]}), (6, {"REG_SZ"}))
+        self.assertEqual({o["label"]: o["n"] for o in got["kindsText"]["filters"][0]["options"]}, {"REG_SZ": 6, "REG_BINARY": 4, "REG_DWORD": 3, "REG_MULTI_SZ": 1, "REG_QWORD": 2})
+        # UserAssist's names are read back from ROT13, with what each entry says.
+        first = got["assist"]["rows"][0]
+        self.assertEqual(first["cells"][0], "%SystemRoot%\\System32\\cmd.exe")
+        self.assertTrue(first["cells"][2].startswith("run 4 times, last 2026-03-12 23:30:00 UTC ("))
+        self.assertEqual({m["label"]: m["value"] for m in first["more"]}["Name as written in the hive"], "{1NP14R77-02R7-4R5Q-O744-2RO1NR5198O7}\\pzq.rkr")
+        self.assertIn("Version", [r["cells"][0] for r in got["assist"]["rows"]])
+
+    def test_searching_a_hive(self):
+        got = self.opened()
+        count = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count"
+        for found in (got["found"], got["foundUnder"]):  # from the top, and from a key down
+            self.assertEqual([(r["at"], r["cells"][:3]) for r in found["rows"]], [(count, ["Name of a value", count, "C:\\Users\\Public\\rclone.exe"])])
+        self.assertEqual([c["id"] for c in got["found"]["columns"]], ["in", "key", "name", "value", "t"])
+        self.assertEqual((got["foundNone"]["rows"], got["foundNone"]["total"], got["foundNone"]["notes"]), ([], 0, []))
+        # A path as Registry Editor writes it leads to its key, and CurrentControlSet to the one in use.
+        self.assertEqual(got["foundPath"], ["Software\\Microsoft\\Windows\\CurrentVersion\\Run"])
+        self.assertEqual(got["current"], ["ControlSet001\\Services\\PSEXESVC"])
+        # More than can be listed or kept is said, and the rest can still be found.
+        large = got["large"]
+        self.assertEqual((large["listed"], large["notes"][1], large["found"]), (2000, "Only the first 2,000 of the 6,200 keys here are listed. Search to find any of the others.", ["Root\\Item6199"]))
+        self.assertEqual(large["all"], [5000, 200, ["The search stopped at 5,000 matches. Search for more of the name, or step into a key first."]])
+        self.assertEqual(large["page"], ["Item4998", "Item4999"])
+        self.assertRegex(got["slow"][0], r"^The search stopped after 3 seconds, with \d+ of the hive's 6,202 keys looked at\. ")
+
+    def test_nothing_secret_is_shown_or_found(self):
+        got = self.opened()
+        self.assertEqual(got["leaks"], [])  # after stepping into every key of three hives, and searching for what is hidden
+        self.assertGreater(got["keys"], 90)
+        shown = dict(got["secrets"])
+        for name in ("DefaultPassword", "passwd", "api_key", "Private Key", "AccessToken", "clientSecret", "UserPwd", "ProductKey", "inBytes"):
+            self.assertEqual(shown[name], "(hidden)", name)
+        self.assertEqual({name: shown[name] for name in ("url", "command", "use", "use2", "add", "exec", "connect", "assembly")}, {
+            "url": "ftp://deploy@files.example.com/in", "command": "C:\\Tools\\tool.exe --password (hidden) --fast", "use": "net use Z: \\\\FS01\\Finance (hidden) /user:example\\bob",
+            "use2": "net use \\\\FS01\\Finance /user:bob (hidden)", "add": "net user support (hidden) /add", "exec": "psexec \\\\FS01 -u admin -p (hidden) cmd",
+            "connect": "Server=FS01;Uid=sa;Pwd=(hidden);", "assembly": "Example, PublicKeyToken=0123456789abcdef"})  # the last is part of a file's name
+        self.assertEqual(got["communities"][0], "(hidden)")
+        self.assertEqual({row["cells"][2] for row in got["sam"]["user"]["rows"]}, {"(hidden)"})
+        self.assertEqual(got["sam"]["names"][0]["more"][1], {"label": "Account number", "value": "1001"})
+        self.assertEqual(got["security"], {"title": "SECURITY registry hive", "notes": ["This hive holds saved passwords and the keys to them, so nothing in it is shown."]})
+
+    def test_good_places_to_look(self):
+        places = {hive: dict(found) for hive, found in self.opened()["places"].items()}
+        self.assertEqual(places["SYSTEM"]["USBSTOR"], "ControlSet001\\Enum\\USBSTOR")
+        self.assertTrue({"Services", "BAM", "Remote Desktop"} <= set(places["SYSTEM"]))
+        self.assertNotIn("MountedDevices", places["SYSTEM"])  # the made-up hive has none
+        self.assertTrue({"Run keys", "Run keys, 32-bit", "NetworkList", "Winlogon", "Defender exclusions"} <= set(places["SOFTWARE"]))
+        self.assertTrue({"Run keys", "UserAssist", "RecentDocs", "RunMRU", "TypedPaths", "Terminal Server Client"} <= set(places["NTUSER.DAT"]))
+        self.assertEqual((set(places["UsrClass.dat"]), set(places["SAM"]), places["BCD"], places["OTHER"]), ({"BagMRU", "MuiCache"}, {"Local accounts"}, {}, {}))
+        self.assertEqual(set(places["Amcache.hve"]), {"InventoryApplicationFile", "InventoryApplication"})
+        got = self.opened()
+        self.assertEqual(got["stray"], ["UsrClass.dat registry hive", 9])  # known for what it is with a Software key of its own
+        self.assertEqual((got["log"]["title"], got["nothing"]), ("Registry transaction log", None))
+
+    def test_amcache_without_folders(self):
+        got = self.opened()
+        said = {program["path"]: [(fact["label"], fact["value"]) for fact in program["facts"]] for program in got["bare"]["programs"]}
+        self.assertEqual(said, {
+            "rclone.exe": [("SHA-1", "b" * 40)],
+            "examplebackupsvc": [("SHA-1", "c" * 40), ("Name", "Cut short by Windows after 16 characters")],
+            "exampletool1.exe": [("SHA-1", "d" * 40)],  # 16 characters, and all of it
+            "example.sys": [],
+            "ExampleBackupAgent.exe": [("SHA-1", "e" * 40), ("Size", "2,048 bytes"), ("Publisher", "example software ltd"), ("Version", "4.2")],
+            "c:\\tools\\tool000.exe": [("SHA-1", "f" * 40)]})
+        self.assertEqual({(program["by"], program["first"], program["last"], program["count"]) for program in got["bare"]["programs"]}, {("amcache", at("2026-03-12 23:42:00"), 0, 0)})
+        self.assertIn("Amcache.hve, Root\\InventoryApplicationFile\\rclone.exe|1a2b3c4d5e6f7a8b", {program["from"] for program in got["bare"]["programs"]})
+        self.assertEqual(got["bare"]["notes"], ["Amcache gives no folder for 5 program files, because this version of Windows does not record it, and 1 of the names is cut short after 16 characters."])
+        self.assertEqual(got["oneBare"], ["Amcache gives no folder for 1 program file, because this version of Windows does not record it."])
 
     def test_older_layouts_and_other_names(self):
         got = self.damaged()
@@ -580,7 +741,7 @@ class RegistryTests(unittest.TestCase):
         for name in files:
             self.same_as_windows(name, theirs[name], listed[name])
             self.assertEqual(theirs[name]["read"], ours[name]["read"], name)
-            self.assertEqual(theirs[name]["read"].get("notes", []), [], name)
+            self.assertEqual(theirs[name]["read"].get("notes", []), NOTES.get(name, []), name)
             # And it is the made-up machine that was read, not two empty answers that agree.
             for part in ("machine", "accounts", "programs", "lists", "counts"):
                 self.assertEqual(len(theirs[name]["read"].get(part, [])), len(self.made["hives"][name]["read"].get(part, [])), f"{name}, {part}")

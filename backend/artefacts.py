@@ -13,17 +13,29 @@ A rule matches on the lower-cased name and folder:
   and everything below it, ``in/a/b`` is files directly in it, ``*`` stands for
   any run of characters in one folder name and ``in/`` is the top of the drive.
 * ``outside``: folders, written the same way, that it must not be in.
+* ``skip``: names it does not mean. In one with ``?``, each ``?`` is one letter or digit, and only a file of a
+  kilobyte or less is meant: a name alone is easy to copy.
+
+A copy of a Windows drive kept inside a user's folder (a collection, a backup, a
+lab) has every one of these files too. They say nothing about this machine, so a
+rule with ``where`` passes them by and the ``copy`` check reports the copy once.
+
+``calm`` (see ``CALM``) is the reason a finding looks ordinary. It is still a
+finding: the page folds it away with the reason beside it.
 
 ``tools/build_static.py`` puts ``table()`` in ``docs/patterns.js`` and ``spot``
 in ``docs/worker.js`` mirrors ``Spotter``, so change both.
 """
 from __future__ import annotations
 
+import calendar
 import re
 from collections import defaultdict
 
 # The most findings kept for one rule. The newest are kept.
 CAP = 200
+# How many of the other files in one finding are named with it.
+NAMES = 60
 
 QUESTIONS = [
     ("ran", "Tools that ran", "Was anything run or left here that should not have been?"),
@@ -56,11 +68,15 @@ _NOT_TAKEN = ("That it was read or copied. Last opened is only the latest time, 
 
 def _rule(id: str, question: str, title: str, shows: str, cannot: str, next: str, *, names=(), starts=(), ends=(),
           where=(), outside=(), skip=(), min_size=0, check="", weight=1, clock="modified", many=False,
-          times=("Created", "Last changed"), system="windows", expect=False) -> dict:
+          times=("Created", "Last changed"), system="windows", expect=False, needs_folder=False, pack=0) -> dict:
     return {"id": id, "question": question, "title": title, "shows": shows, "cannot": cannot, "next": next,
             "names": list(names), "starts": list(starts), "ends": list(ends), "where": list(where),
             "outside": list(outside), "skip": list(skip), "min_size": min_size, "check": check, "weight": weight,
-            "clock": clock, "many": many, "times": list(times), "system": system, "expect": expect}
+            "clock": clock, "many": many, "times": list(times), "system": system, "expect": expect,
+            # A record that gives a name and no folder says nothing for this rule.
+            "needs_folder": needs_folder,
+            # This many findings under one folder are one finding: something was unpacked there.
+            "pack": pack}
 
 
 def _ran(*programs: str) -> list[str]:
@@ -76,12 +92,39 @@ RULES = [
           names=("mimikatz.exe", "mimilib.dll", "mimidrv.sys", "rubeus.exe", "sharphound.exe", "sharphound.ps1",
                  "lazagne.exe", "nanodump.exe", "pypykatz.exe", "procdump.exe", "procdump64.exe", "adfind.exe",
                  "powerview.ps1", "invoke-mimikatz.ps1", "seatbelt.exe", "winpeas.exe", "winpeasx64.exe",
-                 "kerbrute.exe", "secretsdump.exe", "nc.exe", "ncat.exe", "bloodhound.exe")),
+                 "kerbrute.exe", "secretsdump.exe", "nc.exe", "ncat.exe", "bloodhound.exe", "azurehound.exe",
+                 "safetykatz.exe", "bettersafetykatz.exe", "sharpkatz.exe", "sharpdump.exe", "sharpchrome.exe",
+                 "sharpdpapi.exe", "snaffler.exe", "certify.exe", "inveigh.exe", "netexec.exe", "nxc.exe",
+                 "crackmapexec.exe", "veeam-get-creds.ps1", "veeamhax.exe", "webbrowserpassview.exe", "chromepass.exe",
+                 "netpass.exe", "mailpv.exe", "rdpv.exe", "vncpassview.exe", "wirelesskeyview.exe", "passwordfox.exe",
+                 "ladon.exe", "gt_net.exe",
+                 "adrecon.ps1", "powersploit.psm1")),
+    _rule("tool-blind", "traces", "Tool for switching off security software, by name",
+          "A tool made to stop, blind or remove virus protection is, or was, on this drive. Ransomware crews run "
+          "one of these just before the attack itself.",
+          _NOT_RUN + " A few are sold as clean-up tools and used by enthusiasts.", _HASH, weight=3, clock="created",
+          names=("dcontrol.exe", "defendercontrol.exe", "defender control.exe", "powertool64.exe", "powertool.exe",
+                 "pchunter64.exe", "pchunter32.exe", "gmer.exe", "hrsword.exe", "tdsskiller.exe", "powerrun.exe",
+                 "powerrun_x64.exe", "nsudo.exe", "nsudolg.exe", "backstab.exe", "edrsandblast.exe", "ydark.exe",
+                 "kdu.exe", "aukill.exe", "terminator.exe")),
+    _rule("driver-abuse", "traces", "Driver that attackers bring with them, by name",
+          "A signed driver with a known weakness. Attackers load one to switch off security software from inside "
+          "Windows. Many also belong to overclocking and hardware tools.",
+          "That it was loaded, or by whom. The name alone does not say which version it is.",
+          "Look for a service of the same name in System event 7045, and check the file's hash on loldrivers.io.",
+          weight=2, clock="created",
+          names=("rtcore64.sys", "rtcore32.sys", "gdrv.sys", "zam64.sys", "zamguard64.sys", "truesight.sys",
+                 "rwdrv.sys", "hlpdrv.sys", "throttlestop.sys", "throttleblood.sys", "rentdrv2.sys", "nseckrnl.sys",
+                 "dbutil_2_3.sys", "aswarpot.sys", "mhyprot2.sys", "mhyprot3.sys", "kprocesshacker.sys",
+                 "wsftprm.sys", "viragt64.sys", "iqvw64e.sys", "winring0x64.sys", "capcom.sys", "gamedriverx64.sys",
+                 "stpm_old.sys", "stpm_new.sys", "googleapiutil64.sys")),
     _rule("tool-scan", "ran", "Network scanning tool, by name",
           "A scanner used to find other machines and open shares is, or was, on this drive.",
           _NOT_RUN + " IT staff use these tools too.", _HASH, weight=3, clock="created",
-          names=("advanced_ip_scanner.exe", "advanced_port_scanner.exe", "netscan.exe", "nmap.exe", "masscan.exe",
-                 "ipscan.exe")),
+          names=("advanced_ip_scanner.exe", "advanced_port_scanner.exe", "netscan.exe", "netscan64.exe", "nmap.exe",
+                 "masscan.exe", "ipscan.exe", "rustscan.exe", "nbtscan.exe", "sharpshares.exe", "adexplorer.exe",
+                 "adexplorer64.exe", "pingcastle.exe"),
+          starts=("advanced_ip_scanner_", "advanced_port_scanner_"), ends=(".exe",)),
     _rule("tool-psexec", "ran", "PsExec or a tool like it",
           "PSEXESVC.exe in the Windows folder means PsExec was used against this machine from another one. "
           "PsExec.exe means it was on hand to be run from here.",
@@ -94,7 +137,10 @@ RULES = [
           starts=_ran("mimikatz.exe", "rubeus.exe", "sharphound.exe", "lazagne.exe", "procdump.exe", "procdump64.exe",
                       "nanodump.exe", "adfind.exe", "psexec.exe", "psexec64.exe", "psexesvc.exe", "paexec.exe",
                       "advanced_ip_scanner.exe", "advanced_port_scanner.exe", "netscan.exe", "nmap.exe",
-                      "masscan.exe", "ipscan.exe", "seatbelt.exe", "winpeas.exe", "kerbrute.exe")),
+                      "masscan.exe", "ipscan.exe", "seatbelt.exe", "winpeas.exe", "kerbrute.exe", "netscan64.exe",
+                      "rustscan.exe", "nbtscan.exe", "snaffler.exe", "sharpshares.exe", "azurehound.exe", "nxc.exe",
+                      "netexec.exe", "crackmapexec.exe", "dcontrol.exe", "pchunter64.exe", "powertool64.exe",
+                      "gmer.exe", "tdsskiller.exe", "backstab.exe", "edrsandblast.exe")),
     _rule("pf-recon", "ran", "Commands used to look around ran (Prefetch)",
           "Built-in commands that show who is signed in, the domain and the machine ran here. "
           "Several first run within minutes of each other is a common early step of an intrusion.",
@@ -123,7 +169,7 @@ RULES = [
     _rule("temp-scripts", "ran", "Script in a user's temporary folder",
           "A script written straight into the temporary folder. Pasted commands often save their next stage here.",
           "That it ran or is harmful. Installers write scripts here too.",
-          "Collect it and read it.", weight=2, clock="created",
+          "Collect it and read it.", weight=2, clock="created", skip=("__psscriptpolicytest_????????.???.ps1", "__psscriptpolicytest_????????.???.psm1"),
           ends=(".ps1", ".hta", ".vbs", ".js", ".bat", ".cmd"), where=("in/users/*/appdata/local/temp",)),
     _rule("portable-python", "ran", "Python kept inside a user's profile",
           "A copy of Python in a user's own folders, not an installed one. CrashFix unpacks a portable Python "
@@ -192,7 +238,7 @@ RULES = [
           "That it is harmful: a copy kept for a legitimate reason looks the same.", _HASH, weight=3, clock="created",
           names=("svchost.exe", "lsass.exe", "csrss.exe", "smss.exe", "winlogon.exe", "services.exe", "spoolsv.exe",
                  "taskhostw.exe", "wininit.exe", "dllhost.exe", "conhost.exe", "rundll32.exe"),
-          outside=("under/windows", "under/*windows*", "under/winnt")),
+          outside=("under/windows", "under/*windows*", "under/winnt"), needs_folder=True),
     _rule("ntds-copy", "ran", "Copy of the Active Directory database",
           "ntds.dit holds every account and password hash in the domain. A copy outside its own folder "
           "is how those hashes are stolen.",
@@ -208,6 +254,18 @@ RULES = [
           "Whether they left the machine.", "Treat local account passwords as exposed.", weight=3, clock="created",
           names=("sam.save", "system.save", "security.save", "sam.hiv", "system.hiv", "security.hiv",
                  "sam.hive", "system.hive", "security.hive", "sam.bak", "system.bak", "security.bak")),
+    _rule("drive-copy", "ran", "A copy of a Windows drive, or part of one, is kept in a folder here",
+          "The registry files, event logs or Prefetch files of a Windows machine are inside a user's or a program's "
+          "folder. A backup, a virtual machine or an investigator's collection does this. So does an intruder "
+          "who gathers the password files to take away.",
+          "Which machine the copy is of, or who made it. Trawl leaves these files out of the other findings, "
+          "because they say nothing about this machine.",
+          "Ask who made the copy and why. If nobody can say, treat the passwords in its SAM, SYSTEM and SECURITY "
+          "files as exposed.", weight=2, clock="created", many=True, check="copy",
+          names=("system", "software", "sam", "security", "ntuser.dat", "srudb.dat", "amcache.hve"),
+          ends=(".pf", ".evtx"),
+          where=("in/windows/system32/config", "in/users/*", "in/windows/system32/sru", "in/windows/prefetch",
+                 "in/windows/system32/winevt/logs", "in/windows/appcompat/programs")),
 
     # ---------------------------------------------------------- left the network
     _rule("rclone", "left", "rclone, a cloud copying tool",
@@ -222,7 +280,9 @@ RULES = [
           _PREFETCH_CANNOT, _PECMD + " Then use SRUM for how much it sent.", weight=3, clock="created",
           times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",),
           starts=_ran("rclone.exe", "megasync.exe", "megacmdserver.exe", "megaclient.exe", "winscp.exe",
-                      "filezilla.exe", "pscp.exe", "psftp.exe", "restic.exe", "freefilesync.exe")),
+                      "filezilla.exe", "pscp.exe", "psftp.exe", "restic.exe", "freefilesync.exe", "azcopy.exe",
+                      "s5cmd.exe", "s3browser-win32.exe", "goodsync.exe", "cyberduck.exe", "megatools.exe",
+                      "storageexplorer.exe")),
     _rule("pf-archive", "left", "An archive tool ran (Prefetch)",
           "Packing many files into one archive is a common step before copying them out. "
           "7zG.exe is the right-click menu and 7z.exe the command line.",
@@ -233,7 +293,8 @@ RULES = [
           "A program made for copying files to a cloud service or another server is on this drive.",
           _NOT_RUN + " These are everyday tools in many offices.", _HASH, weight=2, clock="created",
           names=("megasync.exe", "megacmdserver.exe", "megaclient.exe", "winscp.exe", "filezilla.exe", "pscp.exe",
-                 "psftp.exe", "restic.exe")),
+                 "psftp.exe", "restic.exe", "freefilesync.exe", "azcopy.exe", "s5cmd.exe", "s3browser-win32.exe",
+                 "s3browser-con.exe", "goodsync.exe", "cyberduck.exe", "megatools.exe")),
     _rule("transfer-config", "left", "Saved settings of a file transfer program",
           "Which servers the program was pointed at. FileZilla's recentservers.xml and WinSCP.ini name them.",
           "What was sent.", "Collect the file and read the server names.", weight=2,
@@ -300,14 +361,34 @@ RULES = [
           "A program for controlling this machine from elsewhere, or for tunnelling into the network, is on this drive.",
           _NOT_RUN + " Some are used for ordinary IT support.", _HASH, weight=2, clock="created",
           names=("rustdesk.exe", "ateraagent.exe", "ngrok.exe", "ngrok.yml", "chisel.exe", "plink.exe", "frpc.exe",
-                 "frps.exe", "supremo.exe", "aa_v3.exe", "tvnserver.exe", "winvnc.exe", "rutserv.exe",
-                 "rfusclient.exe", "meshagent.exe", "client32.exe")),
+                 "frps.exe", "supremo.exe", "supremoservice.exe", "aa_v3.exe", "tvnserver.exe", "winvnc.exe",
+                 "vncserver.exe", "rutserv.exe", "rfusclient.exe", "meshagent.exe", "client32.exe", "srservice.exe",
+                 "strwinclt.exe", "action1_agent.exe", "action1_remote.exe", "simplehelpcustomer.exe",
+                 "simpleservice.exe", "logmein.exe", "lmiguardiansvc.exe", "level-windows-amd64.exe",
+                 "ultraviewer_desktop.exe", "ultraviewer_service.exe", "hoptodesk.exe", "dwagent.exe", "dwagsvc.exe",
+                 "zohomeeting.exe", "zohours.exe", "tacticalrmm.exe", "fleetdeck_agent_svc.exe", "syncro.service.exe",
+                 "syncrolive.agent.exe", "pcmonitorsrv.exe", "ninjarmmagent.exe", "basupsrvc.exe", "cagservice.exe",
+                 "pdq-connect-agent.exe", "remoting_host.exe", "parsecd.exe", "rserver3.exe", "romserver.exe",
+                 "nezha-agent.exe", "cloudflared.exe", "cloudflared-windows-amd64.exe", "tailscaled.exe",
+                 "zerotier-one_x64.exe", "ligolo-agent.exe", "wstunnel.exe", "revsocks.exe", "loclx.exe", "gost.exe",
+                 "netbird.exe", "bomgar-scc.exe", "agentmon.exe", "ehorus_agent.exe", "remotepcservice.exe",
+                 "g2svc.exe", "g2comm.exe", "todesk.exe", "awesun.exe", "aeroadmin.exe", "dwrcs.exe",
+                 "gotoresolveunattended.exe", "code-tunnel.exe")),
     _rule("pf-remote", "remote", "A remote control tool ran (Prefetch)",
           "A remote control or tunnelling program ran on this machine.",
           _PREFETCH_CANNOT, _PECMD, weight=3, clock="created", times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",),
           starts=_ran("anydesk.exe", "teamviewer.exe", "teamviewer_service.exe", "rustdesk.exe", "ateraagent.exe",
                       "ngrok.exe", "chisel.exe", "plink.exe", "rutserv.exe", "meshagent.exe", "client32.exe",
-                      "supremo.exe", "aa_v3.exe", "tvnserver.exe", "winvnc.exe") + ["screenconnect."]),
+                      "supremo.exe", "aa_v3.exe", "tvnserver.exe", "winvnc.exe", "srservice.exe", "action1_agent.exe",
+                      "simplehelpcustomer.exe", "logmein.exe", "ultraviewer_desktop.exe", "hoptodesk.exe",
+                      "dwagent.exe", "zohomeeting.exe", "tacticalrmm.exe", "ninjarmmagent.exe", "rserver3.exe",
+                      "cloudflared.exe", "ligolo-agent.exe", "wstunnel.exe") + ["screenconnect.", "cloudflared-"]),
+    _rule("pf-quick-assist", "remote", "Quick Assist ran (Prefetch)",
+          "Quick Assist lets someone else see or control this machine, and is part of Windows. Since 2024 callers "
+          "pretending to be the help desk have talked people into opening it.",
+          _PREFETCH_CANNOT + " It does not show who was at the other end.",
+          _PECMD + " Ask the user who they were speaking to at that time.", weight=2, clock="created",
+          times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",), starts=_ran("quickassist.exe")),
     _rule("pf-rdp-out", "remote", "Remote Desktop was started from here (Prefetch)",
           "The Remote Desktop client ran, so someone at this machine connected out to another one.",
           _PREFETCH_CANNOT + " It does not show which machine.", _PECMD, clock="created", times=_RUN_TIMES,
@@ -337,6 +418,14 @@ RULES = [
           "Each request to a web site hosted here, with the caller's address.",
           "Requests from before the oldest log kept.", "Collect the logs for the days around the other findings.",
           many=True, starts=("u_ex", "u_in", "u_nc"), ends=(".log",), where=("under/inetpub/logs",)),
+    _rule("web-logs-win", "remote", "Other web server logs on Windows",
+          "Logs of Apache, nginx or Tomcat, or the list of requests Windows itself turned away (HTTPERR). Each line "
+          "has the caller's address.",
+          "Requests from before the oldest log kept.", "Collect the logs for the days around the other findings.",
+          many=True, starts=("access", "error", "httperr", "localhost_access_log", "ssl_request"), ends=(".log", ".txt"),
+          where=("under/windows/system32/logfiles/httperr", "under/xampp/apache/logs", "under/apache24/logs",
+                 "under/apache2.4/logs", "under/wamp64/logs", "under/nginx/logs", "under/*tomcat*/logs",
+                 "under/apache software foundation/*/logs")),
     _rule("web-shell-spot", "remote", "Script page where a web site keeps none",
           "A page that can run code, in aspnet_client or an uploads folder. A site keeps pictures and style files "
           "there, which is why an attacker's web shell is so often found in them.",
@@ -365,7 +454,8 @@ RULES = [
           "Later sign-ins, or use over the network that makes no profile, such as opening a share.",
           "Check any account whose first sign-in falls in the period you are looking at against the Security log "
           "and the Remote Desktop logs.", clock="created", names=("ntuser.dat",),
-          where=("in/users/*", "in/documents and settings/*")),
+          where=("in/users/*", "in/documents and settings/*"),
+          outside=("in/users/default", "in/users/default user", "in/users/public")),
 
     # --------------------------------------------------------------- persistence
     _rule("tasks", "persist", "Scheduled tasks",
@@ -517,13 +607,13 @@ RULES = [
           _PREFETCH_CANNOT + " Windows and backup software run some of these themselves.", _PECMD, weight=2,
           clock="created", times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",),
           starts=_ran("wevtutil.exe", "vssadmin.exe", "wbadmin.exe", "sdelete.exe", "sdelete64.exe", "cipher.exe",
-                      "fsutil.exe")),
+                      "fsutil.exe", "bcdedit.exe")),
     _rule("backdated", "traces", "Program whose created time may have been set back",
           "The created time is earlier than the time the name was written to this folder, and has no fraction "
           "of a second. Tools that change times leave that pattern.",
           "That it was done on purpose: unpacking an archive or copying a file can leave the same pattern.",
           "Compare the two created times in the details, then check the file itself.", weight=2, clock="born",
-          check="backdated", ends=(".exe", ".dll", ".sys", ".ps1", ".bat", ".scr"),
+          check="backdated", pack=6, ends=(".exe", ".dll", ".sys", ".ps1", ".bat", ".scr"),
           where=("under/users", "under/programdata", "under/windows/temp", "under/perflogs"),
           times=("Created, as shown to users", "Last changed")),
     _rule("recycle", "traces", "Recycle Bin records",
@@ -614,6 +704,40 @@ RULES = [
           names=(".viminfo", ".lesshst", ".python_history", ".mysql_history", ".psql_history", ".wget-hsts")),
 ]
 
+# A drive inside a drive: a system folder below a user's, ProgramData's or the temporary folder. The first group is
+# the folder that holds it. Windows.old is this machine's own past, and is not one. A folder with the right name is
+# not enough by itself, since anyone can make one: ``findings`` asks for a copied registry file, event log or
+# Prefetch file under the same folder before it leaves the others out.
+NESTED = (r"^((?:[a-z]:\\)?(?:users\\[^\\]+|programdata|windows\\temp|\$recycle\.bin)(?:\\.*?)??)\\(?:"
+          r"(?:[a-z]\\)?(?:windows\\(?:system32|prefetch|appcompat|inf|tasks|temp)|users\\[^\\]+|programdata\\microsoft|\$recycle\.bin|inetpub)"
+          r"|[a-z]\\(?:program files(?: \(x86\))?|programdata|windows))(?:\\|$)")
+
+# Files of a rule marked ``pack`` belong together when each arrived within this many seconds of the one before.
+TOGETHER = 300
+
+# Why a finding looks ordinary: for these rules, in a folder like this (or this many files at once).
+# Each names what usually puts the file there, by its whole path and not by one folder's name: an intruder can call a
+# folder anything. They can still use the real one, which is why the finding is listed. ``copy`` asks for a file
+# inside a copy of a drive that was found to be one.
+CALM = [
+    {"rules": ["portable-python"], "where": r"^(?:[a-z]:\\)?users\\(?!public\\)[^\\]+\\(?:(?!appdata\\|downloads\\)(?:.*\\)?\.?venv\\scripts"
+     r"|appdata\\(?:local\\programs\\python\\python\d+(?:-\d+)?|(?:local|roaming)\\uv\\(?:python\\cpython-[^\\]+(?:\\lib\\venv\\scripts\\nt)?|tools\\[^\\]+\\scripts|cache\\.+)"
+     r"|local\\pypoetry\\cache\\virtualenvs\\[^\\]+\\scripts)|(?:pipx|\.local\\pipx)\\venvs\\[^\\]+\\scripts"
+     r"|\.virtualenvs\\[^\\]+\\scripts|\.pyenv\\pyenv-win\\versions\\[^\\]+|(?:mini|ana)conda\d?(?:\\envs\\[^\\]+)?)$",
+     "files": 0, "why": "It is part of a programming environment that a developer's tool set up."},
+    {"rules": ["backdated"], "where": r"^(?:[a-z]:\\)?(?:users\\[^\\]+\\appdata\\local\\microsoft|program files)\\winget\\packages\\[^\\]+_microsoft\.winget\.source_8wekyb3d8bbwe(?:\\|$)",
+     "files": 0, "why": "Windows' own package manager, winget, unpacked it here."},
+    {"rules": ["ssh-private"], "where": r"^(?:[a-z]:\\)?users\\[^\\]+\\\.ollama$", "files": 0, "why": "Ollama makes this key for itself when it is installed."},
+    {"rules": ["backdated"], "where": "", "files": 6,
+     "why": "Many files under one folder arrived within minutes of each other with this pattern, which is what unpacking an installer or an archive leaves."},
+    {"rules": ["driver-abuse"], "where": r"^(?:[a-z]:\\)?program files(?: \(x86\))?\\(?:msi afterburner|msi|rivatuner statistics server|evga|asus|gigabyte|asrock|cpuid|techpowerup|openhardwaremonitor|fancontrol|process hacker 2|systeminformer|dell|hp|lenovo|intel|amd)(?:\\|$)", "files": 0,
+     "why": "It sits with an installed program that brings a driver like this. A driver an attacker brings is usually in a user, temporary or Windows folder."},
+    # Files a rule finds by name alone, inside a copy of another drive.
+    {"rules": ["ps-history", "anydesk", "teamviewer", "rclone", "transfer-config", "activity", "ssh-known", "ssh-keys", "ssh-private",
+               "firewall-log", "browser-firefox", "screenconnect", "remote-tools", "tool-transfer", "setup-passwords"],
+     "where": "", "files": 0, "copy": True, "why": "It is inside a copy of another drive that is kept in a folder here, so it is about that machine and not this one."},
+]
+
 _SPECIAL = re.compile(r"[.^$+?()\[\]{}|\\]")
 
 
@@ -631,12 +755,22 @@ def _folders(patterns: list[str]) -> str:
     return "|".join(out)
 
 
+def _alike(names: list[str]) -> str:
+    """The names with a ``?`` in them, as regex text."""
+    return "|".join("^" + "".join("[a-z0-9]" if c == "?" else _SPECIAL.sub(lambda m: "\\" + m[0], c) for c in name) + "$"
+                    for name in names if "?" in name)
+
+
 def table() -> dict:
     """Everything the page and the worker need, with folder patterns as regex text."""
     return {
         "cap": CAP,
+        "nested": NESTED,
+        "together": TOGETHER,
+        "names": NAMES,
+        "calm": CALM,
         "questions": [{"id": q, "title": title, "ask": ask} for q, title, ask in QUESTIONS],
-        "rules": [{**r, "where": _folders(r["where"]), "outside": _folders(r["outside"])} for r in RULES],
+        "rules": [{**r, "where": _folders(r["where"]), "outside": _folders(r["outside"]), "skip_like": _alike(r["skip"])} for r in RULES],
     }
 
 
@@ -653,6 +787,37 @@ def when(rule: dict, created: str, modified: str, changed: str, born: str, acces
     return next((t for t in (*order, born, changed) if t), "")
 
 
+_CALM = [(frozenset(c["rules"]), re.compile(c["where"]), c["files"], c.get("copy", False), c["why"]) for c in CALM]
+
+
+def calm(rule: str, folder: str, files: int, flags: str = "") -> str:
+    """Why this finding looks ordinary, or nothing."""
+    low = folder.lower()
+    return next((why for rules, where, least, copy, why in _CALM
+                 if rule in rules and files >= least and (not copy or "c" in flags) and where.search(low)), "")
+
+
+_STAMP = re.compile(r"(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?")
+
+
+def _seconds(text: str) -> int:
+    """A time as seconds, or 0. The worker's ``secondsOf``."""
+    m = _STAMP.match(text)
+    try:
+        s = calendar.timegm(tuple(int(x or 0) for x in m.groups())) if m else 0
+    except ValueError:
+        return 0
+    return s if 0 < s < 4294967296 else 0
+
+
+def _pack_of(folder: str) -> str:
+    """The folder that things unpacked together share: the program's own folder, as near as the path shows it."""
+    parts = re.sub(r"^[a-z]:\\", "", folder.lower()).split("\\")
+    if parts[0] == "programdata":
+        return "\\".join(parts[:3 if len(parts) > 1 and parts[1] in ("microsoft", "package cache") else 2])
+    return "\\".join(parts[:6 if len(parts) > 4 and parts[4] in ("programs", "temp", "packages", "microsoft") else 5])
+
+
 class Spotter:
     """Takes every file in a listing and keeps the ones a rule is about."""
 
@@ -664,6 +829,7 @@ class Spotter:
         for i, r in enumerate(self.rules):
             r["_names"] = frozenset(r["names"])
             r["_skip"] = frozenset(r["skip"])
+            r["_skip_like"] = re.compile(r["skip_like"]) if r["skip_like"] else None
             r["_starts"], r["_ends"] = tuple(r["starts"]), tuple(r["ends"])
             r["_outside"] = re.compile(r["outside"]) if r["outside"] else None
             if r["where"]:
@@ -680,9 +846,9 @@ class Spotter:
                 raise ValueError(f"{r['id']}: a rule with no folder needs names or endings")
         self.placed = placed
         self._any_place = re.compile("|".join(f"(?:{self.rules[i]['where']})" for i in placed))
+        self._nested = re.compile(NESTED)
         self._here: dict[str, tuple[int, ...]] = {}
         self.found: dict[tuple, list] = {}
-        self.totals: dict[int, int] = defaultdict(int)
         self.examined = self.gone = 0
 
     def _pattern(self, r: dict, low: str) -> bool:
@@ -699,8 +865,8 @@ class Spotter:
         here = self._here.get(folder)
         if here is None:
             path = folder.lower()
-            here = tuple(i for i in self.placed if self.rules[i]["_where"].search(path)) \
-                if self._any_place.search(path) else ()
+            here = tuple(i for i in self.placed if self.rules[i]["_where"].search(path)
+                         and (self.rules[i]["check"] != "copy" or self._nested.search(path))) if self._any_place.search(path) else ()
             self._here[folder] = here
         named = self.by_name.get(low)
         dot = low.rfind(".")
@@ -716,7 +882,8 @@ class Spotter:
         back = bool(created and born and created < born)
         for i in dict.fromkeys(hits):
             r = self.rules[i]
-            if low in r["_skip"] or size < r["min_size"] or (r["_outside"] and r["_outside"].search(path)):
+            if (low in r["_skip"] or (r["_skip_like"] and size <= 1024 and r["_skip_like"].search(low)) or size < r["min_size"]
+                    or (r["_outside"] and r["_outside"].search(path))):
                 continue
             if r["check"] == "backdated" and not (back and zero):
                 continue
@@ -725,29 +892,72 @@ class Spotter:
                    ("b" if back else "") + ("z" if zero and created else ""), at, accessed]
             key = (i, path, low, int(gone))
             old = self.found.get(key)
-            if old is None:
-                self.totals[i] += 1
             if old is None or at >= old[10]:
                 self.found[key] = row
 
-    def findings(self) -> list[dict]:
-        """One row per finding: the newest ``CAP`` of a rule, or one row for a rule marked ``many``."""
+    def _root(self, folder: str) -> str:
+        """The folder that holds what looks like a drive, for a folder inside one."""
+        m = self._nested.search(folder.lower())
+        return m[1] if m else ""
+
+    def _kept(self) -> dict[int, list[list]]:
+        """What was found, by rule. A copy of a drive is one finding, so its files are left out of the others."""
+        roots = {self._root(row[1]) for row in self.found.values() if self.rules[row[0]]["check"] == "copy"}
         by_rule: dict[int, list[list]] = defaultdict(list)
         for row in self.found.values():
+            r = self.rules[row[0]]
+            if roots and r["check"] != "copy" and self._root(row[1]) in roots:
+                if r["where"]:
+                    continue
+                row = [*row[:9], row[9] + "c", *row[10:]]
             by_rule[row[0]].append(row)
+        return by_rule
+
+    def _groups(self, rule: dict, rows: list[list]) -> list[list[list]]:
+        if rule["many"]:
+            return [rows]
+        if not rule["pack"]:
+            return [[r] for r in rows]
+        packs: dict[str, list[int]] = {}
+        for n, r in enumerate(rows):
+            packs.setdefault(_pack_of(r[1]), []).append(n)
+        of: dict[int, list[int]] = {}
+        for pack in packs.values():
+            group, last = [], 0
+            for n in sorted(pack, key=lambda n: _seconds(rows[n][7])):
+                at = _seconds(rows[n][7])
+                if not at or at - last > TOGETHER:
+                    group = []
+                group.append(n)
+                of[n], last = group, at
+        out = []
+        for n, r in enumerate(rows):
+            if len(of[n]) < rule["pack"]:
+                out.append([r])
+            elif min(of[n]) == n:
+                out.append([rows[k] for k in sorted(of[n])])
+        return out
+
+    def findings(self) -> list[dict]:
+        """One row per finding: the newest ``CAP`` of a rule, or one row for a rule marked ``many``.
+
+        For a rule with ``pack``, that many that arrived together under one folder are one finding too: the newest
+        of them, with the names of the others in ``names``.
+        """
+        by_rule = self._kept()
         out = []
         for i in sorted(by_rule):
             rows = sorted(by_rule[i], key=lambda r: (r[1].lower(), r[2].lower(), r[8]))
             rows.sort(key=lambda r: r[10], reverse=True)  # newest first; the sort is stable
-            dated = [r[10] for r in rows if r[10]]
-            keep = rows[:1] if self.rules[i]["many"] else rows[:CAP]
-            for r in keep:
-                out.append({"rule": self.rules[i]["id"], "folder": r[1], "name": r[2], "size": r[3], "created": r[4],
+            rule = self.rules[i]
+            for group in self._groups(rule, rows)[:CAP]:
+                r, dated = group[0], [x[10] for x in group if x[10]]
+                out.append({"rule": rule["id"], "folder": r[1], "name": r[2], "size": r[3], "created": r[4],
                             "modified": r[5], "changed": r[6], "born": r[7], "accessed": r[11], "gone": r[8], "flags": r[9],
-                            "when": r[10], "files": len(rows) if self.rules[i]["many"] else 1,
-                            "first": min(dated) if self.rules[i]["many"] and dated else ""})
+                            "when": r[10], "files": len(group), "first": min(dated) if len(group) > 1 and dated else "",
+                            "names": [x[1] + "\\" + x[2] for x in group[1:NAMES + 1]]})
         return out
 
     def summary(self) -> dict:
         return {"examined": self.examined, "gone": self.gone,
-                "totals": {self.rules[i]["id"]: n for i, n in sorted(self.totals.items())}}
+                "totals": {self.rules[i]["id"]: len(rows) for i, rows in sorted(self._kept().items())}}

@@ -46,6 +46,7 @@ window.Visuals = (() => {
     pulse: "M3 12h4l2.5-6 4 12 2.5-6h5",
     close: "M6 6l12 12M18 6L6 18",
     download: "M12 4v11M7 11l5 5 5-5M5 20h14",
+    book: "M5 5.5A1.5 1.5 0 0 1 6.5 4H18v13H6.5A1.5 1.5 0 0 0 5 18.5zM5 18.5A1.5 1.5 0 0 0 6.5 20H18v-3M9 8h5",
     help: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM9.7 9.7a2.4 2.4 0 1 1 3.5 2.1c-.8.5-1.2 1-1.2 1.9M12 16.6h.01",
     more: "M5 12h.01M12 12h.01M19 12h.01",
     add: "M12 5v14M5 12h14",
@@ -431,7 +432,7 @@ window.Visuals = (() => {
       tip(node, ...m.tip);
       node.addEventListener("click", () => on.pick(i));
       layer.append(node);
-      return { m, i, node };
+      return { m, i, node, off: !!m.off };
     });
     const dated = nodes.filter((n) => n.m.t !== null).sort((a, b) => a.m.t - b.m.t);
     const pad = dated.length ? Math.max(HOUR, (dated[dated.length - 1].m.t - dated[0].m.t) * 0.02) : 0;
@@ -452,6 +453,11 @@ window.Visuals = (() => {
 
     // The busiest stretch of this length, with a little room each side.
     function busiest(length) {
+      const shown = dated.filter((n) => !n.off);
+      if (!shown.length) return [...full];
+      return busy(shown, length);
+    }
+    function busy(dated, length) {
       let best = 0, most = 0;
       for (let a = 0, b = 0; a < dated.length; a++) {
         while (b < dated.length && dated[b].m.t - dated[a].m.t <= length) b++;
@@ -504,12 +510,13 @@ window.Visuals = (() => {
         laid.labels.forEach((l) => labels.push(text(l.x, l.y, l.text, l.cls || "", l.anchor)));
         height = Math.max(laid.height, 300);
       } else if (view === "question") {
-        const most = Math.max(1, ...questions.map((_, q) => nodes.filter((n) => n.m.q === q).length));
+        const most = Math.max(1, ...questions.map((_, q) => nodes.filter((n) => n.m.q === q && !n.off).length));
         const step = Math.max(6.5, Math.min(13, 250 / Math.sqrt(most)));
-        const groups = questions.map((q, i) => ({ title: q.title, items: nodes.filter((n) => n.m.q === i).sort((a, b) => b.m.weight - a.m.weight || (a.m.t || 0) - (b.m.t || 0)) }))
+        const groups = questions.map((q, i) => ({ title: q.title, items: nodes.filter((n) => n.m.q === i && !n.off).sort((a, b) => b.m.weight - a.m.weight || (a.m.t || 0) - (b.m.t || 0)) }))
           .filter((g) => g.items.length);
         groups.forEach((g) => { g.note = plural(g.items.length, "finding"); });
         const laid = heads(groups, width, 16, step, step * 0.84);
+        for (const n of nodes) if (n.off) n.to = { x: width / 2, y: 20, w: 4, h: 4, r: 2, o: 0 };
         labels.push(...laid.labels);
         // Every other file waits in a band underneath.
         const across = Math.max(1, Math.floor((width - 20) / 9));
@@ -530,7 +537,8 @@ window.Visuals = (() => {
         }
         let shown = 0;
         questions.forEach((q, i) => {
-          const y = top + i * lane, mid = y + (side ? lane / 2 : lane / 2 + 8), mine = dated.filter((n) => n.m.q === i);
+          const y = top + i * lane, mid = y + (side ? lane / 2 : lane / 2 + 8), mine = dated.filter((n) => n.m.q === i && !n.off);
+          for (const n of dated) if (n.off && n.m.q === i) n.to = { x: Math.max(left - 30, Math.min(right + 30, x(n.m.t))), y: mid, w: 6, h: 6, r: 3, o: 0 };
           back.append(svg("rect", { x: 0, y, width, height: lane, class: "inv-lane" + (i % 2 ? " odd" : "") }));
           const inside = mine.filter((n) => n.m.t >= domain[0] && n.m.t <= domain[1]);
           shown += inside.length;
@@ -574,7 +582,7 @@ window.Visuals = (() => {
       stage.dataset.view = view;
       stage.setAttribute("viewBox", `0 0 ${width} ${height}`);
       stage.style.height = height + "px";
-      stage.setAttribute("aria-label", view === "time" ? `${num(marks.length)} findings on a time line, in one row for each question.` : `${num(marks.length)} findings grouped by the question each one helps to answer.`);
+      stage.setAttribute("aria-label", view === "time" ? `${num(nodes.filter((n) => !n.off).length)} findings on a time line, in one row for each question.` : `${num(nodes.filter((n) => !n.off).length)} findings grouped by the question each one helps to answer.`);
       words.replaceChildren(...labels);
     }
 
@@ -731,7 +739,7 @@ window.Visuals = (() => {
     const inWeek = full && full[1] - full[0] > 30 * DAY ? busiest(7 * DAY) : null;
     return {
       hasDates: !!full,
-      start: inWeek && dated.filter((n) => n.m.t >= inWeek[0] && n.m.t <= inWeek[1]).length * 2 >= dated.length ? "week" : "all",
+      start: inWeek && dated.filter((n) => !n.off && n.m.t >= inWeek[0] && n.m.t <= inWeek[1]).length * 2 >= dated.filter((n) => !n.off).length ? "week" : "all",
       // The first drawing: the Dots view's clusters, then the findings pull out.
       open(name) {
         if (opened || calm()) { opened = true; return show(name, false); }
@@ -748,6 +756,8 @@ window.Visuals = (() => {
         const next = Math.max(CLOSEST, Math.min(full[1] - full[0], length));
         move((mid === undefined || mid === null ? (domain[0] + domain[1]) / 2 : mid) - next / 2, next, true);
       },
+      // Leave out every mark ``keep`` says no to. The stretch in view stays as it is.
+      only(keep) { nodes.forEach((n) => { n.off = !keep(n.i); }); draw(opened); },
       series(name) { series = name; if (view === "time") draw(false); },
       // A finding outside the stretch in view: move along to it, as close as before, unless ``follow`` is off.
       pick(i, follow = true) {
@@ -1088,5 +1098,14 @@ window.Visuals = (() => {
     paint();
   }
 
-  return { LEVELS, NAMES, noDate, timeOf, sayTime, sayLength, dayOf, investigate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+  // A number made from some text, for keeping a place without keeping the name. The worker has the same sum.
+  function markOf(text) {
+    let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return 4294967296 * (2097151 & b) + (a >>> 0);
+  }
+
+  return { markOf, LEVELS, NAMES, noDate, timeOf, sayTime, sayLength, dayOf, investigate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
 })();

@@ -1024,6 +1024,7 @@ def _store_findings(conn: sqlite3.Connection, listing_id: int, kind: str, spotte
     conn.executemany(
         f"INSERT INTO listing_findings (listing_id, {', '.join(_FINDING_COLUMNS)}) VALUES (?{', ?' * len(_FINDING_COLUMNS)})",
         ((listing_id, *(f["when" if c == "at" else c] for c in _FINDING_COLUMNS)) for f in found))
+    names = {n: f["names"] for n, f in enumerate(found) if f["names"]}
     # Files last changed on each day, for the strip under the timeline.
     days: dict[str, int] = defaultdict(int)
     for rows in by_folder.values():
@@ -1032,7 +1033,7 @@ def _store_findings(conn: sqlite3.Connection, listing_id: int, kind: str, spotte
             if _ISO_DAY.fullmatch(day):
                 days[day] += 1
     conn.execute("INSERT INTO listing_forensics (listing_id, data) VALUES (?, ?)", (listing_id, json.dumps(
-        {"kind": kind, **spotter.summary(), "days": sorted(days.items()), "opened": sorted(opened.items())},
+        {"kind": kind, **spotter.summary(), "days": sorted(days.items()), "opened": sorted(opened.items()), "names": names},
         separators=(",", ":"))))
 
 
@@ -1048,8 +1049,10 @@ def findings(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
         f"""SELECT f.id, {', '.join('f.' + c for c in _FINDING_COLUMNS)}, d.seq AS folder_seq
             FROM listing_findings f LEFT JOIN listing_folders d ON d.listing_id = f.listing_id AND d.path = f.folder
             WHERE f.listing_id = ? ORDER BY f.id""", (listing_id,)).fetchall()
-    found = [{**{("when" if k == "at" else k): r[k] for k in ("id", *_FINDING_COLUMNS)},
-              "folder_seq": -1 if r["folder_seq"] is None else r["folder_seq"]} for r in rows]
+    names = about.get("names", {})  # by place in the list; a listing imported before this has none
+    found = [{**{("when" if k == "at" else k): r[k] for k in ("id", *_FINDING_COLUMNS)}, "names": names.get(str(n), []),
+              "folder_seq": -1 if r["folder_seq"] is None else r["folder_seq"],
+              "calm": artefacts.calm(r["rule"], r["folder"], r["files"], r["flags"])} for n, r in enumerate(rows)]
     return {
         "ready": True, "format": FORMATS[kind], "utc": kind in ("mft", "chainsaw"), "partial": kind == "chainsaw",
         "examined": about["examined"], "gone": about["gone"], "totals": about["totals"], "days": about["days"],

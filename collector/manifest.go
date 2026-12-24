@@ -17,7 +17,7 @@ import (
 
 const (
 	toolName    = "trawl-collect"
-	toolVersion = "0.1.0"
+	toolVersion = "0.2.0"
 
 	// How a file was read, as written in collection.json. Collect-Trawl.ps1
 	// uses the same words, plus "esentutl-vss" and "reg-save".
@@ -41,10 +41,14 @@ type Manifest struct {
 
 	// NotCollected is what was seen and deliberately left where it is.
 	NotCollected []NotCollected `json:"notCollected"`
+
+	// Looked says what came of looking for each item of targets.json.
+	Looked []Looked `json:"looked"`
 }
 
-// NotCollected is one file that was left out on purpose. Its path is all that
-// is recorded: it was not opened.
+// NotCollected is one file that was left out on purpose, or one folder with
+// many files left out for the same reason. Only where it is, and at most its
+// size and age, is recorded: nothing from inside it.
 type NotCollected struct {
 	Source string `json:"source"`
 	Reason string `json:"reason"`
@@ -83,6 +87,7 @@ func NewManifest(host string, start time.Time, elevated bool) *Manifest {
 		Errors:     []ErrorEntry{},
 
 		NotCollected: []NotCollected{},
+		Looked:       []Looked{},
 	}
 }
 

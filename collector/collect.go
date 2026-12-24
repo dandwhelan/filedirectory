@@ -236,7 +236,7 @@ func shortError(err error) string {
 }
 
 // ---------------------------------------------------------------------------
-// What is collected
+// Patterns
 // ---------------------------------------------------------------------------
 
 // Item is one path pattern, relative to the drive root, with backslashes.
@@ -247,101 +247,49 @@ type Item struct {
 	Optional bool // not being there is normal and is not reported
 }
 
-// Target is one line of the collection: a group of patterns.
+// Target is one line of the collection: a group of patterns. The ones the
+// program uses are made from targets.json, in catalogue.go.
 type Target struct {
+	ID    string // the item in targets.json
 	Label string
 	Items []Item
-	Evtx  bool // -max-evtx-mb applies
+	rule
 }
 
-// hive is a registry hive and its two transaction logs. A hive copied from a
-// running system can be "dirty": the newest changes are only in the logs.
-func hive(path string, optional bool) []Item {
-	return []Item{
-		{Pattern: path, Optional: optional},
-		{Pattern: path + ".LOG1", Optional: true},
-		{Pattern: path + ".LOG2", Optional: true},
-	}
+// neverTaken are files that hold saved sign-ins, passwords or private keys and
+// nothing else worth having. No pattern names them; this is a second lock.
+var neverTaken = map[string]bool{
+	"login data": true, "login data for account": true, "cookies": true, "web data": true, "account web data": true,
+	"local state": true, "key3.db": true, "key4.db": true, "logins.json": true, "logins-backup.json": true,
+	"cookies.sqlite": true, "signons.sqlite": true, "formhistory.sqlite": true,
+	"id_rsa": true, "id_dsa": true, "id_ecdsa": true, "id_ed25519": true, "cert.pem": true,
 }
 
-// optional makes items for paths that most machines do not have.
-func optional(patterns ...string) []Item {
-	items := make([]Item, len(patterns))
-	for i, p := range patterns {
-		items[i] = Item{Pattern: p, Optional: true}
-	}
-	return items
+// programEndings are the kinds of file that are named, not copied, in a
+// start-up folder: a copy of a harmful one helps nobody, and antivirus on the
+// investigator's machine would remove it, or the whole zip.
+var programEndings = map[string]bool{
+	".exe": true, ".dll": true, ".scr": true, ".com": true, ".pif": true, ".cpl": true, ".sys": true, ".ocx": true,
+	".msi": true, ".msp": true, ".zip": true, ".7z": true, ".rar": true, ".iso": true, ".jar": true,
 }
 
-// toolSettings are the settings of copying and remote access tools. They say
-// where files could be sent and which machines were reached, but they can also
-// hold saved passwords and tokens, so they are only taken when asked for.
-func toolSettings() []Item {
-	return optional(
-		`Users\*\AppData\Roaming\rclone\rclone.conf`,
-		`Users\*\.config\rclone\rclone.conf`,
-		`Users\*\AppData\Roaming\WinSCP.ini`,
-		`Users\*\AppData\Roaming\FileZilla\sitemanager.xml`,
-		`Users\*\AppData\Roaming\FileZilla\recentservers.xml`,
-		`Users\*\Documents\*.rdp`,
-		`Users\*\Desktop\*.rdp`,
-	)
+// baseName is the last part of a relative path.
+func baseName(rel string) string { return rel[strings.LastIndexByte(rel, '\\')+1:] }
+
+// folderOf is a relative path without its last part.
+func folderOf(rel string) string {
+	if i := strings.LastIndexByte(rel, '\\'); i >= 0 {
+		return rel[:i]
+	}
+	return ""
 }
 
-// Targets is the file set. Collect-Trawl.ps1 collects the same paths.
-func Targets(secrets, settings bool) []Target {
-	sys := append(hive(`Windows\System32\config\SYSTEM`, false), hive(`Windows\System32\config\SOFTWARE`, false)...)
-	if secrets {
-		sys = append(sys, hive(`Windows\System32\config\SAM`, false)...)
-		sys = append(sys, hive(`Windows\System32\config\SECURITY`, false)...)
+// ending is the lower-case extension of a file name, with its dot.
+func ending(name string) string {
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		return strings.ToLower(name[i:])
 	}
-	user := append(hive(`Users\*\NTUSER.DAT`, true), hive(`Users\*\AppData\Local\Microsoft\Windows\UsrClass.dat`, true)...)
-	targets := []Target{
-		{Label: "Prefetch", Items: []Item{{Pattern: `Windows\Prefetch\*.pf`}}},
-		// Only the small $I records (original path, size, deletion time).
-		// The $R files are the deleted content itself and are never taken.
-		{Label: "Recycle Bin $I records", Items: []Item{{Pattern: `$Recycle.Bin\*\$I*`}}},
-		{Label: "Event logs", Items: []Item{{Pattern: `Windows\System32\winevt\Logs\*.evtx`}}, Evtx: true},
-		{Label: "Scheduled task files", Items: []Item{{Pattern: `Windows\System32\Tasks\**`}}},
-		{Label: "SRUM database", Items: []Item{{Pattern: `Windows\System32\sru\SRUDB.dat`}}},
-		{Label: "Amcache", Items: hive(`Windows\AppCompat\Programs\Amcache.hve`, false)},
-		{Label: "System registry hives", Items: sys},
-		{Label: "User registry hives", Items: user},
-		{Label: "Recent items and jump lists", Items: []Item{{Pattern: `Users\*\AppData\Roaming\Microsoft\Windows\Recent\**`, Optional: true}}},
-		{Label: "PowerShell history", Items: []Item{{Pattern: `Users\*\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt`, Optional: true}}},
-		// The history file only. Cookies, saved passwords and the cache are in
-		// other files of the same folder and are never taken.
-		{Label: "Browser history", Items: optional(
-			`Users\*\AppData\Local\Google\Chrome\User Data\*\History`,
-			`Users\*\AppData\Local\Microsoft\Edge\User Data\*\History`,
-			`Users\*\AppData\Roaming\Mozilla\Firefox\Profiles\*\places.sqlite`,
-		)},
-		{Label: "User Access Logging", Items: optional(`Windows\System32\LogFiles\Sum\*.mdb`)}, // Windows Server only
-		{Label: "Remote tool logs", Items: optional(
-			`ProgramData\AnyDesk\ad_svc.trace`,
-			`ProgramData\AnyDesk\connection_trace.txt`,
-			`Users\*\AppData\Roaming\AnyDesk\ad.trace`,
-			`Users\*\AppData\Roaming\AnyDesk\connection_trace.txt`,
-			`Program Files\TeamViewer\Connections_incoming.txt`,
-			`Program Files (x86)\TeamViewer\Connections_incoming.txt`,
-			`Users\*\AppData\Roaming\TeamViewer\Connections.txt`,
-		)},
-		{Label: "Device log and hosts file", Items: optional(
-			`Windows\INF\setupapi.dev.log`,
-			`Windows\INF\setupapi.dev.*.log`,
-			`Windows\System32\drivers\etc\hosts`,
-		)},
-		// Named one by one: a private key in the same folder must never match.
-		{Label: "SSH known hosts and keys", Items: optional(
-			`Users\*\.ssh\known_hosts`,
-			`Users\*\.ssh\authorized_keys`,
-			`ProgramData\ssh\administrators_authorized_keys`,
-		)},
-	}
-	if settings {
-		targets = append(targets, Target{Label: "Tool settings", Items: toolSettings()})
-	}
-	return targets
+	return ""
 }
 
 // wildMatch matches name against a pattern in which "*" stands for any run of
@@ -404,15 +352,76 @@ func humanBytes(n int64) string {
 type Collector struct {
 	Src     Source
 	Arch    *Archive
-	Drive   string // drive letter: the top folder in the zip
-	MaxEvtx int64  // bytes; 0 means no limit
+	Drive   string  // drive letter: the top folder in the zip
+	Options Options // what was asked for
 	Logf    func(format string, args ...interface{})
+
+	// Seen counts what came of each catalogue item, by its id.
+	Seen map[string]*Looked
+
+	// System says Drive is the one Windows is running from. Then a path in a
+	// web server's settings means what it says, and Other opens the drives it
+	// can name: nil for a letter that is not a disk in this machine.
+	System bool
+	Other  func(letter string) Source
+	// Transcripts is the folder PowerShell transcripts go to by policy.
+	Transcripts string
 
 	Files int   // files collected so far
 	Bytes int64 // their total size
 	dirs  int   // folders walked for the current target
+	now   *Looked
 	tried map[string]bool
 	told  map[string]bool // folders already reported as not listable
+	lists map[string]listing
+}
+
+// listing is what a folder held, kept because several patterns go through the
+// same folders of a user's profile.
+type listing struct {
+	ents []DirEntry
+	err  error
+}
+
+const maxKeptListings = 60000
+
+// list lists a folder, once when it is in a user's profile.
+func (c *Collector) list(rel string) ([]DirEntry, error) {
+	low := strings.ToLower(rel)
+	if !strings.Contains(low, `\appdata\`) {
+		return c.Src.ReadDir(rel)
+	}
+	key := c.Drive + low
+	if l, ok := c.lists[key]; ok {
+		return l.ents, l.err
+	}
+	ents, err := c.Src.ReadDir(rel)
+	if c.lists == nil {
+		c.lists = map[string]listing{}
+	}
+	if len(c.lists) < maxKeptListings {
+		c.lists[key] = listing{ents, err}
+	}
+	return ents, err
+}
+
+// look starts counting for an item.
+func (c *Collector) look(id string) *Looked {
+	if c.Seen == nil {
+		c.Seen = map[string]*Looked{}
+	}
+	l := c.Seen[id]
+	if l == nil {
+		l = &Looked{ID: id}
+		c.Seen[id] = l
+	}
+	c.now = l
+	return l
+}
+
+// leave records a file that is there and is left where it is on purpose.
+func (c *Collector) leave(rel, reason string) {
+	c.Arch.Man.NotCollected = append(c.Arch.Man.NotCollected, NotCollected{Source: c.Drive + `:\` + rel, Reason: reason})
 }
 
 func (c *Collector) logf(format string, args ...interface{}) {
@@ -424,25 +433,54 @@ func (c *Collector) logf(format string, args ...interface{}) {
 // Run collects every target. The only error it returns is a failure to write
 // the output; anything else goes into the manifest and the run carries on.
 func (c *Collector) Run(targets []Target) error {
-	for _, t := range targets {
+	chosen := map[string][]Target{} // the ones whose files are chosen by age and size, together
+	for i := range targets {
+		t := &targets[i]
+		if t.way != "" {
+			chosen[t.way] = append(chosen[t.way], *t)
+			continue
+		}
 		files, bytes, errs := c.Files, c.Bytes, len(c.Arch.Man.Errors)
 		c.dirs = 0
+		c.look(t.ID)
 		for _, it := range t.Items {
-			segs := splitPath(it.Pattern)
-			err := c.expand("", segs, it.Optional, func(rel string) error {
-				return c.collectOne(rel, it.Optional, t.Evtx)
-			})
+			optional := it.Optional
+			err := c.expand("", splitPath(it.Pattern), optional, func(rel string) error { return c.collectOne(rel, optional, t) })
 			if err != nil {
 				return err
 			}
 		}
-		line := fmt.Sprintf("%-28s %d files, %s", t.Label+":", c.Files-files, humanBytes(c.Bytes-bytes))
-		if n := len(c.Arch.Man.Errors) - errs; n > 0 {
-			line += fmt.Sprintf(", %d not collected (see collection.json)", n)
+		if t.ID == "transcripts" && c.Transcripts != "" {
+			if err := c.collectTranscripts(t); err != nil {
+				return err
+			}
 		}
-		c.logf("%s", line)
+		c.report(t.Label, c.Files-files, c.Bytes-bytes, len(c.Arch.Man.Errors)-errs)
 	}
-	return nil
+	if err := c.collectWebLogs(chosen[wayWeb]); err != nil {
+		return err
+	}
+	return c.collectStrange(chosen[wayStrange])
+}
+
+// report prints a line for an item that something came of. The ones there was
+// nothing for are in the summary at the end.
+func (c *Collector) report(label string, files int, bytes int64, errs int) {
+	if files == 0 && errs == 0 {
+		return
+	}
+	line := fmt.Sprintf("%-44s %s, %s", label+":", plural(files, "file"), humanBytes(bytes))
+	if errs > 0 {
+		line += fmt.Sprintf(", %s (see collection.json)", plural(errs, "problem"))
+	}
+	c.logf("%s", line)
+}
+
+func plural(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
 }
 
 func joinRel(prefix, name string) string {
@@ -460,8 +498,11 @@ func (c *Collector) listError(rel string, err error, optional bool) {
 		}
 		return
 	}
+	if c.now != nil {
+		c.now.Unreadable++
+	}
 	// Several patterns can lead through the same folder: say it once.
-	if key := strings.ToLower(rel); !c.told[key] {
+	if key := c.Drive + strings.ToLower(rel); !c.told[key] {
 		if c.told == nil {
 			c.told = map[string]bool{}
 		}
@@ -490,7 +531,7 @@ func (c *Collector) Present(items []Item) []string {
 // exists reports whether the folder of rel lists a file of that name.
 func (c *Collector) exists(rel, name string) bool {
 	dir := strings.TrimSuffix(rel[:len(rel)-len(name)], `\`)
-	ents, err := c.Src.ReadDir(dir)
+	ents, err := c.list(dir)
 	if err != nil {
 		c.listError(dir, err, true)
 		return false
@@ -503,21 +544,49 @@ func (c *Collector) exists(rel, name string) bool {
 	return false
 }
 
-// NoteToolSettings records which tool settings are on the machine when they
-// were not asked for: the paths only, so the investigator can go back for them.
-func (c *Collector) NoteToolSettings() {
-	found := c.Present(toolSettings())
-	if len(found) == 0 {
-		return
+// NoteLeftOut records which files are on the machine that can hold something
+// private and were not asked for: the paths only, so that the investigator can
+// go back for them.
+func (c *Collector) NoteLeftOut(items []CatalogueItem) {
+	kinds := []struct{ sw, label, what string }{
+		{switchSettings, "Settings", "tool settings, which can hold saved passwords or tokens"},
+		{switchScreens, "Pieces of screens", "small pictures of the screens of machines this one connected to"},
 	}
-	man := c.Arch.Man
-	c.logf("%-28s %d found and NOT collected; they can hold saved passwords. Use -tool-settings to take them:", "Tool settings:", len(found))
-	for _, rel := range found {
-		path := c.Drive + `:\` + rel
-		man.NotCollected = append(man.NotCollected, NotCollected{Source: path, Reason: "tool settings, which can hold saved passwords or tokens; use -tool-settings to collect"})
-		c.logf("  %s", path)
+	for _, k := range kinds {
+		var found []string
+		for _, it := range items {
+			if it.Switch != k.sw {
+				continue
+			}
+			l := c.look(it.ID)
+			for _, rel := range c.Present(it.target().Items) {
+				key := c.Drive + "/" + strings.ToLower(rel)
+				if c.tried[key] {
+					continue
+				}
+				c.mark(key)
+				l.Found++
+				found = append(found, rel)
+			}
+		}
+		if len(found) == 0 {
+			continue
+		}
+		c.logf("%-44s %d found and NOT collected: %s. Use %s to take them:", k.label+":", len(found), k.what, k.sw)
+		for _, rel := range found {
+			c.leave(rel, k.what+"; use "+k.sw+" to collect")
+			c.logf("  %s", c.Drive+`:\`+rel)
+		}
+		c.Arch.Man.Notes = append(c.Arch.Man.Notes, fmt.Sprintf("%s on this machine and NOT collected: %s. notCollected lists them. Use %s to collect them.", plural(len(found), "file"), k.what, k.sw))
 	}
-	man.Notes = append(man.Notes, fmt.Sprintf("%d tool settings files are on this machine and were NOT collected, because they can hold saved passwords or tokens. notCollected lists them. Use -tool-settings to collect them.", len(found)))
+}
+
+// mark notes that a file has been dealt with, so that no other pattern takes it again.
+func (c *Collector) mark(key string) {
+	if c.tried == nil {
+		c.tried = map[string]bool{}
+	}
+	c.tried[key] = true
 }
 
 // expand walks a pattern one path part at a time and calls emit for every
@@ -532,7 +601,7 @@ func (c *Collector) expand(prefix string, segs []string, optional bool, emit fun
 	case seg == "**":
 		return c.walk(prefix, optional, 0, emit)
 	case strings.Contains(seg, "*"):
-		ents, err := c.Src.ReadDir(prefix)
+		ents, err := c.list(prefix)
 		if err != nil {
 			c.listError(prefix, err, optional)
 			return nil
@@ -597,20 +666,33 @@ func (c *Collector) walk(dir string, optional bool, depth int, emit func(rel str
 }
 
 // collectOne streams one file into the archive.
-func (c *Collector) collectOne(rel string, optional, evtx bool) error {
+func (c *Collector) collectOne(rel string, optional bool, t *Target) error {
 	name := c.Drive + "/" + strings.ReplaceAll(rel, `\`, "/")
 	source := c.Drive + `:\` + rel
 	man := c.Arch.Man
 	// One attempt per file, however many patterns name it.
-	key := strings.ToLower(name)
+	key := c.Drive + "/" + strings.ToLower(rel)
 	if c.tried[key] || c.Arch.Has(name) {
 		return nil
 	}
-	if c.tried == nil {
-		c.tried = map[string]bool{}
+	c.mark(key)
+	seen := c.now
+	if seen == nil {
+		seen = c.look(t.ID)
 	}
-	c.tried[key] = true
+	base := baseName(rel)
+	if neverTaken[strings.ToLower(base)] {
+		seen.Found++
+		c.leave(rel, "holds saved sign-ins, passwords or a private key; never collected")
+		return nil
+	}
+	if t.noPrograms && programEndings[ending(base)] {
+		seen.Found++
+		c.leave(rel, "a program or an archive in a folder whose files run by themselves; it is named here and was not copied")
+		return nil
+	}
 	if c.Files >= maxFilesPerRun {
+		seen.Found++
 		man.AddError("skip", source, "too many files; not collected")
 		return nil
 	}
@@ -622,16 +704,22 @@ func (c *Collector) collectOne(rel string, optional, evtx bool) error {
 			}
 			return nil
 		}
+		seen.Found++
 		man.AddError("open", source, shortError(err))
 		return nil
 	}
 	defer fd.Close()
-	if evtx && c.MaxEvtx > 0 && fd.Size > c.MaxEvtx {
+	seen.Found++
+	if t.evtx && c.Options.MaxEvtx > 0 && fd.Size > c.Options.MaxEvtx {
 		man.AddError("skip", source, fmt.Sprintf("event log is %d bytes, over the -max-evtx-mb limit; not collected", fd.Size))
 		return nil
 	}
 	if fd.Size > maxFileBytes {
 		man.AddError("skip", source, fmt.Sprintf("file is %d bytes, larger than this tool will collect", fd.Size))
+		return nil
+	}
+	if limit := t.limit(); limit > 0 && fd.Size > limit {
+		c.leave(rel, fmt.Sprintf("%s, over the %s this tool takes of one file of this kind", humanBytes(fd.Size), humanBytes(limit)))
 		return nil
 	}
 	idx, err := c.Arch.AddFile(name, source, fd.Method, fd.Note, fd.ModTime, 0, fd.R)
@@ -644,5 +732,18 @@ func (c *Collector) collectOne(rel string, optional, evtx bool) error {
 	}
 	c.Files++
 	c.Bytes += man.Files[idx].Size
+	seen.Copied++
+	seen.Bytes += man.Files[idx].Size
 	return nil
+}
+
+// limit is the largest single file of this kind that is taken; 0 is no limit.
+func (r rule) limit() int64 {
+	switch {
+	case r.whole || r.way != "":
+		return 0
+	case r.noPrograms:
+		return maxScriptBytes
+	}
+	return maxLogBytes
 }

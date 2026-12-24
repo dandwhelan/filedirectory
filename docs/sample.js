@@ -255,7 +255,7 @@ window.JEB_SAMPLE = (() => {
         ["03:20", "A second script page, error.aspx, is put in aspnet_client, where a site keeps no pages."],
         ["03:31", "procdump64 writes a copy of the sign-in process's memory, lsass.dmp, for its passwords."],
         ["Sun 8 Mar, 01:05", "chisel, a tunnelling tool, is put in ProgramData and run. A scheduled task named IIS Log Rotate is added to bring it back."],
-        ["Mon 9 Mar, 00:40", "7-Zip packs 1.4 GB into Windows\\Temp, and the archive is copied into the uploads folder so it can be fetched through the web site. That night's web log is ten times its usual size. Customer files are opened in the same hours."],
+        ["Mon 9 Mar, 00:40", "7-Zip packs 1.4 GB into Windows\\Temp, and the archive is copied into the uploads folder and fetched through the web site: one line of that night's web log, 1.4 GB. Customer files are opened in the same hours."],
         ["02:10", "Both archives are deleted. Their records are still in the file index."],
       ],
       tell() {
@@ -290,6 +290,14 @@ window.JEB_SAMPLE = (() => {
         x.shell(at(8, "01:21:10"), "SYSTEM", "Get-ScheduledTask -TaskName 'IIS Log Rotate'");
         x.process(at(9, "00:40:01"), "SYSTEM", "C:\\Program Files\\7-Zip\\7z.exe", `7z.exe a ${temp}portal_db.7z "C:\\Example Ltd\\Customers"`, CMD);
         x.sent(tunnel, "SYSTEM", at(8, "01:06:00"), at(9, "02:05:00"), 64e6, 48e6);
+        // The web site's own log has the way in: the upload, the first visit to the page and every order given through it.
+        const from = "203.0.113.66", tool = "python-requests/2.31.0", page = "/Portal/Uploads/photo_0412.aspx", second = "/aspnet_client/system_web/4_0_30319/error.aspx", quick = { ip: from, ua: tool };
+        x.served(6, [], 3000);
+        x.served(7, [...["/Portal/admin/", "/Portal/backup/", "/Portal/web.config", "/Portal/.git/HEAD", "/Portal/old/", "/Portal/test.aspx", "/Portal/phpinfo.php", "/Portal/console/"].map((p, i) => ({ ...quick, t: `03:0${2 + (i >> 2)}:${10 + i * 5}`, page: p, status: 404, times: 6, every: 1 })),
+          { t: "03:10:40", ip: from, page: "/Portal/Upload.aspx" }, { t: "03:12:31", ip: from, method: "POST", page: "/Portal/Upload.aspx", referer: "https://portal.example.com/Portal/Upload.aspx" },
+          { ...quick, t: "03:12:40", page }, { ...quick, t: "03:14:02", method: "POST", page, times: 22, every: 24 }, { ...quick, t: "03:20:30", page: second }, { ...quick, t: "03:21:05", method: "POST", page: second, times: 30, every: 27 }], 4000);
+        x.served(8, [{ ...quick, t: "01:03:40", method: "POST", page: second, times: 41, every: 26 }], 3000);
+        x.served(9, [{ ...quick, t: "00:38:50", method: "POST", page: second, times: 60, every: 21 }, { ...quick, t: "01:58:04", page: "/Portal/Uploads/site-backup.zip", sent: 14e8, took: 33e5 }, { ...quick, t: "02:09:10", method: "POST", page: second, times: 5, every: 20 }], 4000);
         // What a web site sends goes out through Windows itself, so SRUM has it under System.
         x.sent("System", "SYSTEM", at(9, "01:03:00"), at(9, "01:58:00"), 14.1e8, 2e7);
       },
@@ -787,7 +795,7 @@ window.JEB_SAMPLE = (() => {
   // A kind whose maker is not there is left out.
   function records({ rows: all, chosen }) {
     const makers = window.TRAWL_MAKERS || {}, maker = (kind) => (makers[kind] ? makers[kind]() : null);
-    const reg = maker("registry"), evtx = maker("evtx"), srum = maker("srum"), links = maker("links"), browser = maker("browser"), text = maker("text"), out = [];
+    const reg = maker("registry"), evtx = maker("evtx"), srum = maker("srum"), links = maker("links"), browser = maker("browser"), text = maker("text"), weblog = maker("weblog"), out = [];
     const put = (folder, name, content) => out.push({ file: new File([content], name), path: `C/${folder.replaceAll("\\", "/")}/${name}` });
     const byName = new Map(), built = seconds(BUILT);
     for (const r of all) { const low = r.name.toLowerCase(); if (!byName.has(low)) byName.set(low, []); byName.get(low).push(r); }
@@ -820,8 +828,15 @@ window.JEB_SAMPLE = (() => {
     const windows = { SubjectUserSid: sid(SIDS.SYSTEM), SubjectUserName: "FS01$", SubjectDomainName: "EXAMPLE", SubjectLogonId: hex64(0x3e7) };
     const audit = (id, t, data) => event("Security", { id, t, provider: AUDIT, level: 0, data });
 
-    const system = {}, software = {}, sam = {}, users = new Map(), webs = new Map(), typedIn = new Map(), usage = [], startup = new Map(), devices = [], services = [];
+    const system = {}, software = {}, sam = {}, users = new Map(), webs = new Map(), typedIn = new Map(), usage = [], startup = new Map(), devices = [], services = [], still = [];
     let wiped = 0;
+    // What the collector would say is still set to run: what a story left first, and the ordinary ones after it.
+    const REMOTE = /anydesk|screenconnect|atera/i, HIDDEN = /^(?:C:\\(?:ProgramData|Users|Windows\\Temp)\\)/i;
+    const stays = (kind, name, runs, where, who, t, off) => {
+      const path = runs.replace(/^"/, "").replace(/%SystemRoot%/i, "C:\\Windows"), remote = REMOTE.test(name + runs), odd = HIDDEN.test(path) || /hidden/i.test(runs) || name === "PSEXESVC";
+      still.push([remote || odd ? "first" : "ordinary", kind, name, runs, where, who, stampOf(t), "", kind === "Service" ? "yes" : "",
+        remote ? "A remote access program that starts by itself: someone can reach this machine whenever it is on." : name === "PSEXESVC" ? "PsExec's service, left behind. It is how someone ran commands on this machine from another." : odd ? "It runs from a folder where programs do not normally live." : "", off]);
+    };
     // User Access Logging: the server's own count of which account used its file shares from which address, by the day.
     // No random numbers here, so adding to it leaves every other record of a story as it was.
     const reach = new Map();
@@ -864,16 +879,21 @@ window.JEB_SAMPLE = (() => {
       // ---- ways back in
       service(name, image, t, who, start, shown) {
         services.push([name, image, t, start, shown]);
+        stays("Service", name, image, "HKLM\\SYSTEM\\CurrentControlSet\\Services\\" + name, "LocalSystem", t, `1) sc.exe config "${name}" start= disabled 2) sc.exe stop "${name}"`);
         event("System", { id: 7045, t, provider: SCM, sid: sidOf(who), level: 4, data: { ServiceName: name, ImagePath: image, ServiceType: "user mode service", StartType: start === 2 ? "auto start" : "demand start", AccountName: "LocalSystem" } });
       },
       task(name, { who, command, args, trigger, hidden }) {
-        const date = seconds(lineOf(name, TASKS).created), author = who === "SYSTEM" ? who : account(who), esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+        const date = seconds(lineOf(name, TASKS).created);
+        stays("Scheduled task", name, command + (args ? " " + args : ""), "\\" + name, who === "SYSTEM" ? who : account(who), date, `schtasks.exe /change /tn "\\${name}" /disable`);
+        const author = who === "SYSTEM" ? who : account(who), esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
         if (links) put(TASKS, name, links.task({ name, date, author, command, args, runAs: author, hidden, trigger }));
         audit(4698, date, { ...by(who), TaskName: "\\" + name, TaskContent: `<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Actions><Exec><Command>${esc(command)}</Command>${args ? `<Arguments>${esc(args)}</Arguments>` : ""}</Exec></Actions></Task>` });
         event(TIMER + "/Operational", { id: 106, t: date, provider: TIMER, sid: sidOf(who), data: { TaskName: "\\" + name, UserContext: author } });
       },
       // The Run key, of one account or of the machine when ``who`` is empty.
-      starts(who, name, command, t) { (who ? x.user(who).keys : software)[(who ? "Software\\" : "") + WCV + "Run"] = { t, values: { [name]: command } }; },
+      starts(who, name, command, t) {
+        stays("Starts at sign-in", name, command, (who ? "HKCU" : "HKLM") + "\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", who ? account(who) : "Everyone", t, `reg.exe delete "${who ? "HKCU" : "HKLM"}\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v "${name}"`);
+        (who ? x.user(who).keys : software)[(who ? "Software\\" : "") + WCV + "Run"] = { t, values: { [name]: command } }; },
       link(name, given) { startup.set(name, given); },
       account(who, { made, set = "", last = "", failed = "", times = 0, off = false }) {
         if (!reg) return;
@@ -911,6 +931,12 @@ window.JEB_SAMPLE = (() => {
         for (const [n, when] of [["0064", first], ["0066", last], ["0067", unplugged]]) system[`${key}\\Properties\\{83da6326-97a6-4088-9453-a1923f573b29}\\${n}`] = { values: { "": reg.usbTime(when) } };
       },
       // ---- the browser
+      // One day of the web site's log, with these requests among the ordinary ones.
+      served(day, requests, quiet) {
+        if (!weblog) return;
+        const name = `u_ex${stampOf(at(day, "00:00:00")).slice(2, 10).replaceAll("-", "")}.log`, line = lineOf(name);
+        put(line.folder, name, weblog.iis({ day: stampOf(at(day, "00:00:00")).slice(0, 10), folder: "/Portal", site: "portal.example.com", quiet, seed: day, requests }));
+      },
       web(who) { if (!webs.has(who)) webs.set(who, { visits: [], searches: [], downloads: [] }); return webs.get(who); },
       visit(who, t, url, title) { x.web(who).visits.push({ t, url, title }); },
       search(who, t, term) { const url = "https://search.example.com/?q=" + encodeURIComponent(term); x.web(who).searches.push({ t, term, url }); x.visit(who, t, url, term + " - Search"); },
@@ -1066,6 +1092,11 @@ window.JEB_SAMPLE = (() => {
       for (const [who, lines] of typedIn) put(lineOf("ConsoleHost_history.txt", roam(who) + "\\Microsoft\\Windows\\PowerShell\\PSReadLine").folder, "ConsoleHost_history.txt", lines.join("\r\n") + "\r\n");
     }
     const inOrder = (list) => list.sort((a, b) => a.t - b.t);
+    // What Trawl's own collector adds: a note of itself, and its check of what is still set to run.
+    const cell = (v) => (/[",]/.test(v) ? '"' + v.replaceAll('"', '""') + '"' : v);
+    const own = (name, content) => out.push({ file: new File([content], name.split("/").pop()), path: name });
+    own("collection.json", JSON.stringify({ tool: "trawl-collect", version: "made up", startedUtc: stampOf(ends).replace(" ", "T") + "Z", elevated: true, files: [], looked: [], notCollected: [], errors: [], notes: [] }));
+    own("Live/persistence.csv", [["Rank", "Kind", "Name", "Runs", "Where", "Account", "SetUpUtc", "Signed", "Running", "Why", "TurnOff"], ...still.sort((a, b) => (a[0] === "first" ? 0 : 1) - (b[0] === "first" ? 0 : 1) || (a[6] < b[6] ? -1 : 1))].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n");
     if (browser) for (const [who, web] of webs) put(local(who) + "\\Google\\Chrome\\User Data\\Default", "History", browser.chrome({ visits: inOrder(web.visits), searches: inOrder(web.searches), downloads: inOrder(web.downloads) }));
     if (text) {
       put("Program Files\\TeamViewer", "Connections_incoming.txt", text.teamviewerIn(inOrder(x.viewer)));

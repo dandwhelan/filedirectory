@@ -347,4 +347,103 @@ for (const [name, events] of Object.entries({
   sid: [{ id: 1, t: T, provider: "Made-Up", sid: "j.example", data: {} }],
 })) { try { maker.log({ events }); out.refused[name] = ""; } catch (e) { out.refused[name] = e.message; } }
 
+// 7. opening one log
+// Every made-up secret has this in it, so that one that is shown anywhere is found.
+const SECRET = "Zq7-made-up", utf16 = (text) => Buffer.from(text, "utf16le").toString("base64");
+const HARMLESS = "Write-Output 'made up'; Get-Date";
+const spread = (events) => events.map((e, i) => ({ t: T + i * 60, ...e }));
+const lookAt = (log, name) => { const bytes = maker.log({ computer: "FS01.example.test", ...log }); return { read: reader.read(bytes, { name }), look: reader.look(bytes, { name }) }; };
+const only = (rows, label) => rows.map((r) => (r.more.find((m) => m.label === label) || {}).value);
+out.look = {};
+{
+  const bytes = maker.log(LOGS["Security.evtx"]), log = reader.look(bytes, { name: "Security.evtx" }), first = log.view({});
+  const cells = (v) => v.rows.map((r) => r.cells);
+  out.look.security = { title: first.title, columns: first.columns, total: first.total, notes: first.notes, filters: first.filters, keys: Object.keys(first).sort(), cells: cells(first), more: first.rows.find((r) => /^4625/.test(r.cells[1])).more,
+    noAsk: JSON.stringify(log.view()) === JSON.stringify(first),
+    oldest: cells(log.view({ desc: false, limit: 3 })), byId: cells(log.view({ sort: "id", desc: false, limit: 4 })), byIdDown: cells(log.view({ sort: "id", limit: 2 })), otherSort: JSON.stringify(cells(log.view({ sort: "who" }))) === JSON.stringify(cells(first)),
+    page: JSON.stringify(cells(log.view({ offset: 10, limit: 5 }))) === JSON.stringify(cells(first).slice(10, 15)), pastEnd: log.view({ offset: 5000 }).rows.length, noRows: log.view({ limit: 0 }).rows.length, oddAsk: log.view({ offset: -5, limit: "x", q: null, filters: null, sort: 7 }).total,
+    picked: (() => { const v = log.view({ filters: { id: ["4624", "4625"] } }); return [v.total, v.filters.find((f) => f.id === "id").options.length, v.filters.find((f) => f.id === "provider").options]; })(),
+    pickedBoth: log.view({ filters: { id: ["1102", "4624"], provider: ["Microsoft-Windows-Eventlog"] } }).total, pickedNone: log.view({ filters: { id: ["31337"] } }).filters[0].options.filter((o) => o.value === "31337"),
+    q: { address: log.view({ q: "198.51.100.20" }).total, caps: log.view({ q: "RCLONE.CONF" }).total, words: log.view({ q: "failed to sign" }).total, number: log.view({ q: "4732" }).total, name: log.view({ q: "helpdesk2" }).total, nothing: log.view({ q: "nothing has this in it" }).total,
+      filtered: log.view({ q: "203.0.113.7", filters: { id: ["4625"] } }).total, counts: log.view({ q: "203.0.113.7" }).filters[0].options } };
+  const types = reader.look(kept, { name: "types.evtx" }), all = types.view({ desc: false }), one = all.rows[0];
+  out.look.types = { total: all.total, title: all.title, levels: all.filters.find((f) => f.id === "level").options, providers: all.filters.find((f) => f.id === "provider").options.length, first: one.cells, more: one.more, second: all.rows[1].more.slice(0, 4), longest: Math.max(...all.rows.flatMap((r) => r.cells.map((c) => String(c).length))) };
+}
+{ // logs of their own: what a driver's path looks like, what Defender names, and a script in several parts
+  const service = (ImagePath, ServiceType) => ({ id: 7045, provider: "Service Control Manager", sid: "S-1-5-18", data: { ServiceName: "Example", ImagePath, ServiceType, StartType: "demand start", AccountName: "" } });
+  const s = lookAt({ channel: "System", events: spread([
+    service("\\??\\C:\\Program Files\\Example Tool\\example.sys", "kernel mode driver"), service("\\SystemRoot\\System32\\drivers\\example.sys", "kernel mode driver"), service("system32\\DRIVERS\\example.sys", "kernel mode driver"),
+    service("\\??\\C:\\Windows\\Temp\\example driver", "kernel mode driver"), service("C:\\Program Files\\Example Tool\\service.exe -k run", "user mode service"), service("\"C:\\Program Files\\Example Tool\\service.exe\"", "user mode service")]) }, "System.evtx");
+  out.look.services = { read: s.read.events.map((e) => [e.path, e.command]), says: s.look.view({ desc: false }).rows.map((r) => r.cells[3]) };
+  const threat = (Path, more) => ({ id: 1116, provider: "Microsoft-Windows-Windows Defender", level: 3, data: { "Threat Name": "Made:Up/Example.A", "Severity Name": "High", "Category Name": "Tool", "Detection User": "FS01\\j.example", Path, "Action Name": "Not Applicable", ...more } });
+  const d = lookAt({ channel: "Microsoft-Windows-Windows Defender/Operational", events: spread([
+    threat("file:_C:\\Users\\Public\\one.exe; file:_C:\\Users\\Public\\two.exe"), threat("containerfile:_C:\\Users\\Public\\tools.zip; file:_C:\\Users\\Public\\tools.zip->inside\\one.exe"),
+    threat("CmdLine:_C:\\Users\\Public\\one.exe --go -password " + SECRET), threat("webfile:_C:\\Users\\Public\\got.exe|https://files.example.test/got.exe|pid:4012,ProcessStart:1"), threat("", { "Process Name": "C:\\Users\\Public\\ran.exe" })]) }, "Microsoft-Windows-Windows Defender%4Operational.evtx");
+  out.look.threats = { read: d.read.events.map((e) => [e.path, e.command, e.detail]), says: d.look.view({ desc: false }).rows.map((r) => r.cells[3]) };
+
+  const block = (n, of, text, id) => ({ id: 4104, provider: "Microsoft-Windows-PowerShell", level: 3, sid: SID, data: { MessageNumber: n, MessageTotal: of, ScriptBlockText: text, ScriptBlockId: "11111111-aaaa-4bbb-8ccc-00000000000" + id, Path: "C:\\Scripts\\long.ps1" } });
+  const p = lookAt({ channel: "Microsoft-Windows-PowerShell/Operational", events: spread([block(2, 3, "Second-", 1), block(1, 3, "First-", 1), block(1, 1, "Alone", 2), block(3, 3, "Third", 1), block(1, 4, "Some-", 3), block(3, 4, "Of-it", 3)]) }, "Microsoft-Windows-PowerShell%4Operational.evtx");
+  const v = p.look.view({ desc: false });
+  out.look.scripts = { total: v.total, notes: v.notes, cells: v.rows.map((r) => r.cells), text: only(v.rows, "ScriptBlockText"), written: only(v.rows, "Written as"), across: p.look.view({ q: "first-second" }).total, last: p.look.view({ q: "third" }).total };
+}
+{ // commands with an encoded command, and commands and scripts with a secret in them
+  const code = utf16(HARMLESS), withSecret = utf16("net user example " + SECRET + " /add"), start = (command) => ({ id: 4688, provider: AUDIT, level: 0, data: { ...subject, NewProcessName: "C:\\Windows\\System32\\example.exe", CommandLine: command, ParentProcessName: "C:\\Windows\\explorer.exe" } });
+  const ways = ["-e", "-ec", "-en", "-enc", "-Enco", "-EncodedCommand", "/enc", "\u2013enc", "-enc:"].map((w) => "powershell.exe -nop " + w + (w.endsWith(":") ? "" : " ") + code);
+  const e = lookAt({ channel: "Security", events: spread([...ways, "powershell.exe -enc \"" + code + "\" -nop", "powershell.exe -enc " + withSecret, "example.exe -e " + code.slice(0, 7), "example.exe -Encoding utf8utf8utf8", "powershell.exe -enc " + utf16("x".repeat(3000))].map(start)) }, "Security.evtx");
+  const seen = e.look.view({ desc: false }).rows;
+  out.look.encoded = { ways: ways.length, read: e.read.events.map((x) => (x.decoded === undefined ? null : x.decoded.length > 100 ? x.decoded.length : x.decoded)), look: only(seen, "Decoded").map((x) => (x === undefined ? null : x.length > 100 ? x.length : x)), found: e.look.view({ q: "made up" }).total,
+    cut: [e.read.events[10].command.includes(withSecret), e.read.events[10].command.startsWith("powershell.exe -enc " + withSecret.slice(0, 20))] };
+  const old = lookAt({ channel: "Windows PowerShell", events: spread([{ id: 400, provider: "PowerShell", data: ["Available", "None", "\tHostName=ConsoleHost\r\n\tHostVersion=5.1\r\n\tHostId=22222222-aaaa-4bbb-8ccc-000000000001\r\n\tHostApplication=powershell.exe -enc " + code + "\r\n\tEngineVersion=5.1"] }]) }, "Windows PowerShell.evtx");
+  out.look.oldLog = [old.read.events[0].decoded, only(old.look.view({}).rows, "Decoded")[0], old.look.view({}).rows[0].cells.slice(1)];
+
+  const secrets = ["example.exe -password " + SECRET, "example.exe /p:" + SECRET + " -u someone", "example.exe --api-key=" + SECRET, "example.exe --token \"" + SECRET + " with a space\"", "net user example " + SECRET + " /add", "net use Z: \\\\fs02\\share " + SECRET + " /user:example",
+    "psexec \\\\fs02 -u example -p " + SECRET + " whoami", "curl -u example:" + SECRET + " https://files.example.test/", "curl -H \"Authorization: Bearer " + SECRET + "0123456789\" https://files.example.test/", "7z a -p" + SECRET + " out.7z", "example.exe \"Server=fs02;Password=" + SECRET + ";\"",
+    "example.exe https://example:" + SECRET + "@files.example.test/x", "example.exe https://files.example.test/x?sig=" + SECRET, "wmic /node:fs02 /user:example /password:" + SECRET + " os get name", "schtasks /create /ru example /rp " + SECRET + " /tn x"];
+  const scripts = ["$password = '" + SECRET + "'", "$s = ConvertTo-SecureString \"" + SECRET + "\" -AsPlainText -Force", "@{ 'X-Api-Key' = '" + SECRET + "' }", "$h.Cookie = \"id=" + SECRET + "\"", "New-Object PSCredential('example', '" + SECRET + "')", "<Password>" + SECRET + "</Password>"];
+  const c = lookAt({ channel: "Security", events: spread([...secrets.map(start), { id: 4648, provider: AUDIT, level: 0, data: { ...subject, TargetUserName: "example", Password: SECRET, ProcessName: "C:\\x.exe" } },
+    { id: 4698, provider: AUDIT, level: 0, data: { ...subject, TaskName: "\\Example", TaskContent: task("net.exe", "user example &quot;" + SECRET + "&quot; /add") } },
+    { id: 4698, provider: AUDIT, level: 0, data: { ...subject, TaskName: "\\Example", TaskContent: task("C:\\example.exe", "-password " + SECRET).replace("</Task>", "<Principals><Password>" + SECRET + "</Password></Principals></Task>") } }]) }, "Security.evtx");
+  const w = lookAt({ channel: "Microsoft-Windows-PowerShell/Operational", events: spread(scripts.map((text, i) => ({ id: 4104, provider: "Microsoft-Windows-PowerShell", sid: SID, data: { MessageNumber: 1, MessageTotal: 1, ScriptBlockText: text, ScriptBlockId: "id" + i, Path: "" } }))) }, "Microsoft-Windows-PowerShell%4Operational.evtx");
+  const shown = [c, w].map((x) => [JSON.stringify(x.read), JSON.stringify(x.look.view({}))]).flat();
+  out.look.hidden = { events: secrets.length + scripts.length + 3, leaks: shown.map((s) => s.split(SECRET).length - 1), hidden: shown.map((s) => s.split("(hidden)").length - 1 >= 6), found: c.look.view({ q: SECRET }).total + w.look.view({ q: SECRET }).total, commands: c.read.events.slice(0, 5).map((x) => x.command) };
+  const kept = ["powershell -ExecutionPolicy Bypass -File C:\\x.ps1", "example.exe -Password $secret", "net user example * /add", "net use \\\\fs02\\share /user:example", "build.exe /p:Configuration=Release", "ssh -p 22 example@fs02"];
+  out.look.notHidden = lookAt({ channel: "Security", events: spread(kept.map(start)) }, "Security.evtx").read.events.map((x) => x.command).filter((x, i) => x !== kept[i]);
+}
+{ // the numbers by which a log is chosen: more kinds of event than the list shows, and the largest page
+  const events = Array.from({ length: 1300 }, (_, i) => ({ id: 100 + i % 90, t: T + i, provider: "Made-Up-" + i % 3, level: i % 5 + 1, data: { n: i } }));
+  const log = reader.look(maker.log({ channel: "Application", computer: "FS01", events }), { name: "Application.evtx" }), v = log.view({ limit: 5000 }), last = log.view({ filters: { id: ["189"] }, limit: 1 });
+  out.look.many = { total: v.total, rows: v.rows.length, ids: v.filters[0].options.length, keeps: last.filters[0].options.some((o) => o.value === "189"), levels: v.filters[1].options, sorted: v.filters[0].options.every((o, i, a) => !i || a[i - 1].n >= o.n) };
+}
+{ // damage: whatever the bytes, look says null or answers, and never takes long
+  const got = { tried: 0, threw: [], slowest: 0, bad: 0 };
+  const open = (bytes, say) => {
+    const started = performance.now();
+    got.tried++;
+    try {
+      const log = reader.look(bytes, { name: "Security.evtx" });
+      if (log) for (const ask of [{}, { q: "system32" }, { sort: "id", desc: false, offset: 3, limit: 50 }]) { const v = log.view(ask); if (v.rows.length > v.total) throw new Error("more rows than there are"); if (v.rows.some((r) => r.more.some((m) => m.label === "Damaged"))) got.bad++; JSON.stringify(v); }
+      return log;
+    } catch (e) { got.threw.push(say + ": " + (e && e.stack || e)); } finally { got.slowest = Math.max(got.slowest, performance.now() - started); }
+  };
+  for (const n of [0, 5, 100, 4096, 70000]) if (open(noise(n), "noise")) got.threw.push("noise was opened as a log");
+  for (const at of cuts.slice(0, 60)) open(several.subarray(0, at), "cut at " + at);
+  const small = maker.log(typesLog());
+  for (let i = 0; i < 200; i++) { const hurt = (i % 2 ? small : several.subarray(0, 4096 + 65536)).slice(); for (let k = 1 + random(i % 5 ? 4 : 60); k > 0; k--) hurt[4096 + random(hurt.length - 4096)] = random(256); open(hurt, "bytes changed, try " + i); }
+  const xml = ["EventData", {}, ["Data", {}, { type: "string", value: "L".repeat(2000) }], ...Array.from({ length: 400 }, () => ["Data", {}, { type: "uint8", value: 1 }])], asks = maker.log({ events: Array.from({ length: 60 }, (_, i) => ({ id: 1, t: T + i, provider: "Made-Up", xml })) });
+  for (let i = 4096 + 512, n = 0; i + 4 < asks.length; i++) if (asks[i] === 0x0d && asks[i + 3] === 0x04 && (asks[i + 1] | asks[i + 2] << 8) === n % 400 + 1) { asks[i + 1] = 0; asks[i + 2] = 0; asks[i + 3] = 1; n++; i += 3; }
+  const log = open(asks, "asks for too much");
+  got.asks = log ? [log.view({}).total, log.view({ q: "nowhere" }).notes.length > 0] : null;
+  got.empty = reader.look(maker.log({ channel: "Security", events: [] }), { name: "Security.evtx" }).view({});
+  got.slowest = Math.round(got.slowest);
+  out.look.damage = got;
+}
+{ // a large log: the blocks of one many times over
+  const one = maker.log(severalBlocks(1500, T)), blocks = one.subarray(4096), times = 60, large = new Uint8Array(4096 + blocks.length * times);
+  large.set(one.subarray(0, 4096));
+  for (let i = 0; i < times; i++) large.set(blocks, 4096 + i * blocks.length);
+  const clock = (f) => { const s = performance.now(), r = f(); return [r, Math.round(performance.now() - s)]; };
+  const [log, opened] = clock(() => reader.look(large, { name: "Security.evtx" })), [v, first] = clock(() => log.view({})), [, page] = clock(() => log.view({ offset: 45000 })), [found, search] = clock(() => log.view({ q: "prog1499.exe" })), [, again] = clock(() => log.view({ q: "prog1499.exe", desc: false }));
+  out.look.large = { megabytes: Math.round(large.length / 1e6), total: v.total, found: found.total, ms: { opened, first, page, search, again } };
+}
+
 process.stdout.write(JSON.stringify(out));

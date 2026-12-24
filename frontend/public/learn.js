@@ -276,16 +276,25 @@
     },
     browser: {
       name: "Browser history",
-      what: "Chrome, Edge and Firefox each keep a small database of the pages a person visited and the files they downloaded.",
+      what: "Chrome, Edge, Firefox and the browsers built on them (Brave, Opera, Vivaldi, Tor and others) each keep a small database of the pages a person visited and the files they downloaded.",
       why: "It shows where a tool came from: the download, the site it was on and the minute it arrived. It also shows visits to file sharing and paste sites.",
       cannot: "A private window leaves nothing here, and history can be cleared. A visit does not show what was typed or uploaded on the page.",
       where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\History (Edge is alike; Firefox keeps places.sqlite)",
       look: "Copy the History file and open it with Eric Zimmerman's SQLECmd, or any SQLite viewer. First read the downloads table, then the visits just before each download.",
       more: [["SQLECmd", "https://github.com/EricZimmerman/SQLECmd"]]
     },
+    weblog: {
+      name: "Web server logs",
+      what: "A web server writes a line for every request: the time, the page, the address it came from and whether it worked. IIS, Apache, nginx and Tomcat each do this.",
+      why: "When a break-in comes through a website, it starts here: the search for a way in, the page that was attacked, and each visit to a web shell left behind.",
+      cannot: "What was sent to a page, in most cases, or who sat at the other address. A proxy or load balancer in front can put its own address on every line.",
+      where: "C:\\inetpub\\logs\\LogFiles\\W3SVC1 for IIS, in UTC; the logs folder of Apache, nginx or Tomcat, often in local time",
+      look: "Open the log in Notepad++ or load it into Excel. Pick out one address and read everything it did in order, then look for pages only that address ever asked for.",
+      more: [["IIS log fields", "https://learn.microsoft.com/en-us/windows/win32/http/w3c-logging"], ["Web shells (NSA and ASD)", "https://github.com/nsacyber/Mitigating-Web-Shells"]]
+    },
     "remote-tools": {
       name: "Remote control tool logs",
-      what: "AnyDesk and TeamViewer each write plain text logs of the sessions that came in to this machine and went out from it.",
+      what: "AnyDesk, TeamViewer and most other remote control tools write plain text logs of the sessions that came in to this machine and went out from it.",
       why: "They give the time of each session and a number or name for the other side, which the tool's maker can sometimes tie to an account.",
       cannot: "What was done in the session. The other side's number is not a person, and the logs are plain text that an intruder can delete or edit.",
       where: "C:\\ProgramData\\AnyDesk\\connection_trace.txt and ad_svc.trace; C:\\Program Files\\TeamViewer\\Connections_incoming.txt",

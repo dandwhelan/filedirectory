@@ -66,10 +66,10 @@ class CatalogueTests(unittest.TestCase):
                     self.assertTrue(r[field].strip(), field)
         self.assertEqual(questions, {r["question"] for r in artefacts.RULES})
 
-    def found(self, *files):
+    def found(self, *files, size=5000):
         spotter = artefacts.Spotter()
         for folder, name in files:
-            spotter.see(folder, name, 5000, "2024-03-13 10:00:00", "2024-03-13 09:00:00")
+            spotter.see(folder, name, size, "2024-03-13 10:00:00", "2024-03-13 09:00:00")
         return {(f["rule"], f["folder"], f["name"]) for f in spotter.findings()}
 
     def test_names_and_folders(self):
@@ -83,6 +83,71 @@ class CatalogueTests(unittest.TestCase):
         self.assertIn(("rclone", "D:\\anything", "RCLONE.EXE"), got)  # a name with no folder is found anywhere
         self.assertTrue({"pf-transfer", "prefetch", "sh-history"} <= rules)
         self.assertEqual({f for _, f, _ in got if f.startswith("Share")}, set())  # nothing from ordinary files
+
+    def test_a_copy_of_a_drive_is_one_finding(self):
+        """The files of another machine, kept in a folder here, are not this machine's own."""
+        copy = "Users\\sam\\cases\\C\\Windows"
+        got = self.found((copy + "\\System32\\config", "SYSTEM"), (copy + "\\Prefetch", "RCLONE.EXE-1A2B3C4D.pf"),
+                         (copy + "\\System32\\winevt\\Logs", "Security.evtx"))
+        self.assertEqual({r for r, _, _ in got}, {"drive-copy"})
+        self.assertEqual(len(got), 1)  # one row for all of it
+        # The machine's own, and Windows.old, are not a copy.
+        own = self.found(("Windows\\System32\\config", "SYSTEM"), ("Windows.old\\Windows\\System32\\config", "SYSTEM"), ("Windows\\Prefetch", "RCLONE.EXE-1A2B3C4D.pf"))
+        self.assertNotIn("drive-copy", {r for r, _, _ in own})
+        self.assertIn("pf-transfer", {r for r, _, _ in own})
+
+    def test_a_folder_named_like_a_drive_hides_nothing(self):
+        """Only a copied registry file, event log or Prefetch file makes a folder a copy of a drive."""
+        for folder in ("Users\\Public\\inetpub", "Users\\Public\\c\\windows", "Users\\Public\\Users\\x"):
+            got = {r for r, _, _ in self.found((folder, "payload.exe"))}
+            self.assertEqual(got, {r for r, _, _ in self.found(("Users\\Public\\stuff", "payload.exe"))}, folder)
+            self.assertTrue(got, folder)
+        spotter = artefacts.Spotter()
+        spotter.see("Users\\Public\\inetpub", "anydesk.exe", 5000, "2024-03-13 10:00:00", "2024-03-13 09:00:00")
+        spotter.see("Users\\sam\\kape\\C\\Users\\bob", "NTUSER.DAT", 5000, "2024-03-13 10:00:00", "2024-03-13 09:00:00")
+        spotter.see("Users\\sam\\kape\\C\\inetpub", "anydesk.exe", 5000, "2024-03-13 10:00:00", "2024-03-13 09:00:00")
+        calm = {f["folder"]: bool(artefacts.calm(f["rule"], f["folder"], f["files"], f["flags"])) for f in spotter.findings() if f["name"] == "anydesk.exe"}
+        self.assertEqual(calm, {"Users\\Public\\inetpub": False, "Users\\sam\\kape\\C\\inetpub": True})
+
+    def test_things_a_rule_does_not_mean(self):
+        temp = "Users\\sam\\AppData\\Local\\Temp"
+        # PowerShell writes a script of its own to test the policy each time it starts.
+        self.assertEqual(self.found((temp, "__PSScriptPolicyTest_ab12cd34.ef5.ps1"), size=60), set())
+        # The name by itself is easy to copy.
+        self.assertTrue(self.found((temp, "__PSScriptPolicyTest_ab12cd34.ef5.ps1"), size=5000))
+        self.assertTrue(self.found((temp, "__PSScriptPolicyTest_stage2.ps1"), size=60))
+        self.assertTrue(self.found((temp, "run.ps1")))
+        self.assertIn("tool-scan", {r for r, _, _ in self.found(("Users\\sam\\Downloads", "netscan64.exe"))})
+
+    def test_what_looks_ordinary_is_kept_with_a_reason(self):
+        self.assertIn("developer", artefacts.calm("portable-python", "Users\\sam\\code\\.venv\\Scripts", 1))
+        self.assertIn("Ollama", artefacts.calm("ssh-private", "C:\\Users\\sam\\.ollama", 1))
+        self.assertEqual(artefacts.calm("ssh-private", "Users\\sam\\.ssh", 1), "")
+        for folder in ("Users\\sam\\AppData\\Roaming\\uv", "Users\\Public\\venv\\Scripts", "ProgramData\\x\\node_modules", "Users\\sam\\AppData\\Local\\Programs\\x"):
+            for rule in ("portable-python", "backdated"):
+                self.assertEqual(artefacts.calm(rule, folder, 1), "", folder)
+        self.assertEqual(artefacts.calm("driver-abuse", "Program Files\\x", 1), "")
+        self.assertIn("installed program", artefacts.calm("driver-abuse", "Program Files (x86)\\MSI Afterburner", 1))
+        self.assertEqual(artefacts.calm("driver-abuse", "Users\\Public", 1), "")
+        self.assertEqual(artefacts.calm("backdated", "ProgramData\\tools", 5), "")  # five are five findings
+        self.assertIn("unpacking", artefacts.calm("backdated", "ProgramData\\tools", 6))
+        rules = {r["id"] for r in artefacts.RULES}
+        for c in artefacts.CALM:
+            self.assertLessEqual(set(c["rules"]), rules)  # no reason for a rule that is not there
+
+    def test_things_unpacked_together_are_one_finding(self):
+        spotter = artefacts.Spotter()
+        def see(folder, name):
+            spotter.see(folder, name, 5000, "2019-01-01 00:00:00", "2019-01-01 00:00:00", born="2024-03-13 22:00:00", zero=True)
+        for i in range(8):
+            see(f"ProgramData\\Example Tool\\lib\\part{i}", f"piece{i}.dll")
+        see("ProgramData", "alone.exe")
+        # One that came to the same folder on another day is not one of them.
+        spotter.see("ProgramData\\Example Tool", "later.exe", 5000, "2019-01-01 00:00:00", "2019-01-01 00:00:00", born="2024-03-15 22:00:00", zero=True)
+        got = [f for f in spotter.findings() if f["rule"] == "backdated"]
+        self.assertEqual(sorted((f["name"] if f["files"] == 1 else "", f["files"]) for f in got), [("", 8), ("alone.exe", 1), ("later.exe", 1)])
+        together = next(f for f in got if f["files"] == 8)
+        self.assertEqual({together["folder"] + "\\" + together["name"], *together["names"]}, {f"ProgramData\\Example Tool\\lib\\part{i}\\piece{i}.dll" for i in range(8)})
 
     def test_the_time_a_finding_sits_at(self):
         times = dict(created="2024-01-01 01:00:00", modified="2024-02-02 02:00:00", changed="2024-03-03 03:00:00", born="2024-04-04 04:00:00")

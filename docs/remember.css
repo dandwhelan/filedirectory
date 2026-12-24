@@ -1,0 +1,7 @@
+/* The card for carrying on with a listing, on the start page. */
+.start section.carry { margin-top:26px; background:var(--panel); border:1px solid var(--line); border-left:6px solid var(--accent); border-radius:18px; padding:18px 24px 20px; box-shadow:var(--shadow); }
+.start .carry h2 { font-size:23px; margin:0 0 4px; overflow-wrap:anywhere; }
+.start .carry h2 + p { font-size:16px; color:var(--soft); }
+.carry-buttons { display:flex; flex-wrap:wrap; gap:12px; margin-top:14px; }
+.start .carry:not([hidden]) + .landing { margin-top:28px !important; }
+.carry:not([hidden]) + .landing > :first-child { padding-top:0; }
