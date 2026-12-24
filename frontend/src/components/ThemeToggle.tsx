@@ -1,18 +1,19 @@
-import { Moon, Sun } from "lucide-react";
+import { useEffect, useRef } from "react";
 
-interface ThemeToggleProps {
-  theme: string;
-  onToggle: () => void;
+declare global {
+  interface Window {
+    // public/look.js, loaded in the head of index.html.
+    Look?: { picker: () => HTMLElement };
+  }
 }
 
-export function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
-  return (
-    <button
-      onClick={onToggle}
-      className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-foreground transition-colors hover:bg-accent"
-      aria-label="Toggle theme"
-    >
-      {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-    </button>
-  );
+// The same list of colours as the file browser has.
+export function ThemeToggle() {
+  const place = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const picker = window.Look?.picker();
+    if (picker) place.current?.append(picker);
+    return () => picker?.remove();
+  }, []);
+  return <div ref={place} className="look-place" />;
 }

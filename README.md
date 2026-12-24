@@ -99,6 +99,15 @@ offers the tour. The answer is remembered in that browser, so it is asked once.
 
 ![The tour pointing at the details pane](screenshots/tour.png)
 
+### Light and dark
+
+The sun or moon button at the top goes between light and dark. The arrow beside
+it has four dark shades, none of them black: Slate, Graphite, Pine and Plum. It
+follows the device until one is picked, and the choice is remembered in that
+browser.
+
+![The Toolkit in Slate, with the list of shades open](screenshots/shades.jpg)
+
 ### Reading the results
 
 Each match says whether it came from the file's own name or only from a folder

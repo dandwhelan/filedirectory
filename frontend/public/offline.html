@@ -2,29 +2,57 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-iKyefLGzbF7YNjL19+2Ud0KvNnoqbzXyWLxyNJPkfJo=' 'sha256-bjbiFuRxutzoSV4P3RZ2M1eCj8DEtXPhPRkqGk0CBD4=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-Q86RSp4io+wGLuGEST4zbSqd7IXm7ULzv3p8O5CihHA=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-IfdoShoNj1KXEDaRF8TpjJsUDGWGBfP/UsIzpFwTqAI='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+sL+/HKuFkWoE4S53J8rkp2m37ZsX/cVp6asfI8L3d0=' 'sha256-iKyefLGzbF7YNjL19+2Ud0KvNnoqbzXyWLxyNJPkfJo=' 'sha256-91+N2vjsAVeullqsHjT65hFZ7sQN59UWfvLRS380FGU=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-Q86RSp4io+wGLuGEST4zbSqd7IXm7ULzv3p8O5CihHA=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-JsrnkXSUQPA+vaFlQT3pzirfFy9tkplWM9FRJiBm9TI='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trawl offline copy</title>
 <style>/* Shared by the local page and docs/. No web fonts, no images. */
-:root {
-  color-scheme: light dark;
-  --chrome:#e6edf7; --side:#f2f6fc; --panel:#ffffff; --raise:#ffffff; --ink:#16202e; --soft:#506076; --line:#d8e1ed; --hover:#e9f0fb; --pick:#d6e5ff; --accent:#2257d4; --on-accent:#ffffff;
+/* shades: look.js puts the name of one on <html>. The local app's own page gets a copy of this part, up to "end of shades"
+   (frontend/src/shades.css, made by build_static.py). No shade is near black, and tests/test_looks.py holds each one to
+   the contrast that reading needs. */
+:root, [data-look="light"] {
+  color-scheme:light;
+  --chrome:#e6edf7; --side:#f2f6fc; --panel:#ffffff; --raise:#ffffff; --ink:#16202e; --soft:#506076; --line:#d8e1ed; --hover:#e9f0fb; --pick:#d6e5ff; --accent:#2257d4; --on-accent:#ffffff; --card:#14233f;
   --high:#d3263b; --medium:#ef7a1a; --low:#e9c63c; --none:#8fa0b6; --sys:#b9c5d6;
   --h1:#dce8fc; --h2:#a9c8f7; --h3:#6c9dec; --h4:#366fd6; --h5:#1a4299;
   --ring1:#eaf1fc; --ring2:#d6e3f8; --ring-line:#b9cdec; --sheet:#ffffff; --page:#ffffff; --page-line:#a9b8cc;
   --back-a:#3f86ea; --back-b:#2f6fd6; --front-a:#8cc0ff; --front-b:#4d95f3;
   --shadow:0 1px 2px rgb(22 32 46 / .06), 0 8px 24px rgb(22 32 46 / .08);
 }
-@media (prefers-color-scheme: dark) { :root {
-  --chrome:#0d131c; --side:#121a26; --panel:#172130; --raise:#1f2b3d; --ink:#e9eff8; --soft:#a3b3c9; --line:#2a384c; --hover:#213049; --pick:#28447a; --accent:#86b4ff; --on-accent:#0c1626;
-  --high:#f5455a; --medium:#f79f45; --low:#9a9040; --none:#6d7f98; --sys:#43526a;
-  --h1:#1f3253; --h2:#294d8b; --h3:#3c70c6; --h4:#6d9ff0; --h5:#b9d3ff;
-  --ring1:#1e2b40; --ring2:#28395a; --ring-line:#3b5178; --sheet:#dfe8f5; --page:#26344a; --page-line:#5a6f8d;
-  --back-a:#2f6bc4; --back-b:#2558a6; --front-a:#6fabf7; --front-b:#3f82dd;
-  --shadow:0 1px 2px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .3);
-} }
+:root[data-dark] {
+  color-scheme:dark;
+  --high:#ff7a86; --medium:#f9a857; --low:#c9b84a;
+  --back-a:#3a78d2; --back-b:#2f65b8; --front-a:#7db4fa; --front-b:#4b8de6;
+  --shadow:0 1px 2px rgb(0 0 0 / .22), 0 8px 24px rgb(0 0 0 / .22);
+}
+[data-look="slate"] {
+  --chrome:#202b39; --side:#273240; --panel:#2e3948; --raise:#394554; --ink:#ecf1f7; --soft:#b8c2d0; --line:#485566; --hover:#3a475a; --pick:#334d73; --accent:#96c0fd; --on-accent:#17212f; --card:#192e4d;
+  --none:#8492a5; --sys:#647184; --h1:#394e6c; --h2:#44679a; --h3:#5684c7; --h4:#7babf1; --h5:#c1d9fd;
+  --ring1:#354254; --ring2:#415167; --ring-line:#5e7089; --sheet:#e3e8f0; --page:#445162; --page-line:#79879a;
+}
+[data-look="graphite"] {
+  --chrome:#2c2a27; --side:#33302e; --panel:#3a3735; --raise:#464340; --ink:#f1f0ef; --soft:#c3c0be; --line:#565350; --hover:#494642; --pick:#2f5168; --accent:#87c6f2; --on-accent:#22201d; --card:#143144;
+  --none:#93908c; --sys:#736f6c; --h1:#365163; --h2:#3d6c8b; --h3:#4d8ab4; --h4:#73b1dc; --h5:#bbddf5;
+  --ring1:#44403d; --ring2:#534f4b; --ring-line:#726e69; --sheet:#e9e7e6; --page:#524f4c; --page-line:#898582;
+}
+[data-look="pine"] {
+  --chrome:#1c2e29; --side:#23352f; --panel:#2a3c36; --raise:#364842; --ink:#eaf2ef; --soft:#b5c5bf; --line:#445952; --hover:#354c44; --pick:#24574b; --accent:#77d2ba; --on-accent:#13251f; --card:#06362c;
+  --none:#80978f; --sys:#60766e; --h1:#2f564c; --h2:#2d7464; --h3:#379680; --h4:#61bda6; --h5:#b4e3d5;
+  --ring1:#30473f; --ring2:#3b574d; --ring-line:#58766c; --sheet:#e1eae7; --page:#40554e; --page-line:#758c84;
+}
+[data-look="plum"] {
+  --chrome:#302536; --side:#372c3d; --panel:#3f3344; --raise:#4b3e50; --ink:#f3eef6; --soft:#c7bccd; --line:#5c4e62; --hover:#4f4056; --pick:#57416a; --accent:#d2aaf7; --on-accent:#271b2c; --card:#372446;
+  --none:#9a8aa1; --sys:#796a7f; --h1:#564565; --h2:#75578f; --h3:#966fb8; --h4:#bd95e1; --h5:#e3cdf8;
+  --ring1:#493b50; --ring2:#5a4862; --ring-line:#7a6683; --sheet:#ebe5ee; --page:#584a5e; --page-line:#8f8096;
+}
+/* The button between light and dark, and the list of shades, each shown as a small window in its own colours. */
+.look { position:relative; display:inline-flex; align-items:center; } .look summary { list-style:none; cursor:pointer; } .look summary::-webkit-details-marker { display:none; }
+.look-list { position:absolute; right:0; top:calc(100% + 4px); z-index:30; width:236px; padding:6px; background:var(--raise); color:var(--ink); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); font-size:15px; }
+.look-list button { display:flex; align-items:center; gap:12px; width:100%; padding:7px 9px; border-radius:8px; text-align:left; cursor:pointer; } .look-list button:hover { background:var(--hover); } .look-list [aria-pressed="true"] { background:var(--pick); font-weight:600; }
+.look-swatch { display:flex; flex:none; width:44px; height:28px; border-radius:6px; overflow:hidden; box-shadow:0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent); }
+.look-swatch i { flex:1; min-width:0; padding:6px 0 0 6px; background:var(--chrome); overflow:hidden; } .look-swatch b { display:block; height:100%; border-left:5px solid var(--accent); border-radius:3px 0 0 0; background:var(--panel); }
+/* end of shades */
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
 html { height:100%; }
@@ -104,7 +132,7 @@ svg .v3, svg .v2, svg .v1, svg .v0, svg .vx { fill:var(--c); }
 
 /* ---- investigate: one colour for each question ---- */
 .explorer { --q0:#b4231f; --q1:#0f6fb8; --q2:#087a5d; --q3:#a35600; --q4:#5b4bc4; --q5:#a8327e; --q6:#3d4a63; }
-@media (prefers-color-scheme: dark) { .explorer { --q0:#ff766c; --q1:#62b4f7; --q2:#41cfa6; --q3:#f0a243; --q4:#aba0ff; --q5:#f285c6; --q6:#aebbd2; } }
+:root[data-dark] .explorer { --q0:#ff8a80; --q1:#6cbcfa; --q2:#4fd6ae; --q3:#f2ad55; --q4:#b8aeff; --q5:#f594cf; --q6:#b9c5d9; }
 .q0 { --c:var(--q0); } .q1 { --c:var(--q1); } .q2 { --c:var(--q2); } .q3 { --c:var(--q3); } .q4 { --c:var(--q4); } .q5 { --c:var(--q5); } .q6 { --c:var(--q6); }
 i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .mode { flex:none; } .mode button { display:flex; align-items:center; gap:6px; padding:5px 14px; } .mode .icon { width:17px; height:17px; }
@@ -209,8 +237,8 @@ i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .ev.failed li { grid-template-columns:minmax(0,1fr); }
 @container list (max-width:640px) { .ev.kinds li { grid-template-columns:minmax(0,1fr) auto; } .ev.kinds .ev-a { grid-column:1 / -1; grid-row:2; } }
 .ev-side { display:grid; gap:14px; margin-top:6px; } .ev-side section { border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:14px 16px 16px; } .ev-side h3 { font-size:16px; margin:0 0 6px; } .ev-side p { margin:0 0 10px; font-size:14.5px; line-height:1.5; } .ev-side p.small { margin:10px 0 0; }
-.ev-now { display:grid; gap:2px; justify-items:start; border-radius:14px; padding:16px 18px 18px; background:#14233f; color:#fff; } .ev-now small { font-size:12px; font-weight:650; letter-spacing:.08em; text-transform:uppercase; color:#b9c8e6; }
-.ev-now b { font-size:34px; line-height:1.15; font-variant-numeric:tabular-nums; } .ev-now span { font-size:14px; line-height:1.45; color:#d5def0; }
+.ev-now { display:grid; gap:2px; justify-items:start; border-radius:14px; padding:16px 18px 18px; background:var(--card); color:#fff; } .ev-now small { font-size:12px; font-weight:650; letter-spacing:.08em; text-transform:uppercase; color:rgb(255 255 255 / .74); }
+.ev-now b { font-size:34px; line-height:1.15; font-variant-numeric:tabular-nums; } .ev-now span { font-size:14px; line-height:1.45; color:rgb(255 255 255 / .86); }
 .ev-now button { display:inline-flex; align-items:center; gap:7px; margin-top:12px; padding:7px 14px; border-radius:9px; border:0; background:#fff; color:#14233f; font-weight:650; } .ev-now button:hover { background:#e6edf9; } .ev-now svg { width:17px; height:17px; }
 .ev-link { display:inline-block; font-weight:650; color:var(--accent); text-underline-offset:3px; }
 /* The steps in order: a small number before each mode where there are four of them. */
@@ -327,9 +355,12 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 .tour-buttons { display:flex; justify-content:space-between; gap:10px; } .tour-buttons button { padding:8px 18px; border-radius:9px; } .tour-buttons button:not(.main-button):hover { background:var(--hover); } .tour-buttons button:disabled { visibility:hidden; }
 @media (prefers-reduced-motion: reduce) { .tour-ring { transition:none; } }
 .tour-offer { position:fixed; z-index:40; right:18px; bottom:52px; width:min(340px, calc(100vw - 36px)); background:var(--raise); border:1px solid var(--line); border-left:6px solid var(--accent); border-radius:12px; box-shadow:var(--shadow); padding:14px 16px 12px; } .tour-offer p { margin:4px 0 12px; line-height:1.4; color:var(--soft); }
-.menu { position:relative; } .menu summary { list-style:none; display:flex; align-items:center; gap:8px; padding:7px 13px; border-radius:9px; cursor:pointer; } .menu summary::-webkit-details-marker { display:none; } .menu summary:hover, .menu[open] summary, .titlebar > button:hover { background:var(--pick); }
+.menu { position:relative; } .menu summary { list-style:none; display:flex; align-items:center; gap:8px; padding:7px 13px; border-radius:9px; cursor:pointer; white-space:nowrap; } .menu summary::-webkit-details-marker { display:none; } .menu summary:hover, .menu[open] summary, .titlebar > button:hover { background:var(--pick); }
 .menu-list { position:absolute; right:0; top:calc(100% + 4px); z-index:20; background:var(--raise); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); padding:6px; width:290px; } .menu-list > * { display:block; width:100%; padding:9px 12px; border-radius:8px; color:inherit; text-decoration:none; } .menu-list > *:hover { background:var(--hover); } .menu-list small { display:block; }
-.titlebar > button { display:flex; align-items:center; gap:8px; padding:7px 13px; border-radius:9px; }
+.titlebar > button { display:flex; align-items:center; gap:8px; padding:7px 13px; border-radius:9px; white-space:nowrap; }
+.look-flip { display:flex; align-items:center; gap:8px; padding:8px 11px; border-radius:9px; white-space:nowrap; } .look-flip:hover { background:var(--pick); } .titlebar .look-flip span { display:none; }
+.menu.look-more { position:static; } .menu.look-more summary { padding:8px 3px; margin-left:-7px; color:var(--soft); } .look-more .icon { width:16px; height:20px; }
+.start > header > .look { margin-left:auto; }
 
 /* ---- the start page ---- */
 .start { max-width:1240px; margin:0 auto; padding:18px 28px 70px; } .start > header { display:flex; align-items:center; gap:18px; padding:6px 0; } .start > header a:not(.brand) { font-size:15px; }
@@ -374,17 +405,111 @@ dialog.story li { display:grid; grid-template-columns:150px minmax(0,1fr); gap:2
 @media (max-width:1560px) { .explorer { --side-width:300px; --details-width:260px; } }
 @media (max-width:1400px) { .explorer { --side-width:290px; font-size:15px; } .explorer small, .explorer .small { font-size:13px; } table.files { font-size:14.5px; } .files th, .views span:not(.rule) { font-size:13.5px; } .hero b { font-size:36px; } .details h2 { font-size:19px; } .big-art .folder-art { width:84px; } }
 /* The five steps need the room, so the buttons beside them keep their icons and give up their words, which stay as their names. */
-@media (min-width:761px) and (max-width:1400px) { .titlebar { gap:6px; } .titlebar .brand small { max-width:clamp(0px, 100vw - 880px, 34ch); } .titlebar > button, .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } }
+@media (max-width:1560px) { .titlebar { gap:6px; } .titlebar .brand small { max-width:clamp(0px, 100vw - 880px, 34ch); } .titlebar > button, .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } }
 @media (min-width:761px) and (max-width:920px) { .titlebar .brand small, .mode.numbered button::before { display:none; } .mode.numbered button { padding:5px 10px; } }
 @media (max-width:1120px) { .explorer { --side-width:260px; } .pane-toggle span { display:none; } }
 @media (max-width:1020px) { .panes { grid-template-columns:var(--side-width) minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; } .details { grid-area:2/1/auto/-1; border-left:0; border-top:1px solid var(--line); max-height:34vh; } .big-art { display:none; } .landing { grid-template-columns:minmax(0,1fr); } .landing > :first-child { padding-top:0; } }
 @media (max-width:760px) {
   .level { grid-template-columns:minmax(0,1fr); padding-left:10px; } .sections summary > span { margin-left:26px; flex-basis:100%; }
-  .titlebar { flex-wrap:wrap; } .toolbar { flex-wrap:wrap; } .address { order:5; flex-basis:100%; margin:0; } .search { flex:1; width:auto; }
+  /* The name and the buttons on one line, the steps across the next, and any list that drops down as wide as the screen. */
+  .titlebar { position:relative; flex-wrap:wrap; gap:4px 0; padding:8px 12px 4px; min-height:0; } .titlebar .brand small { display:none; } .titlebar .mode { order:5; flex:1 0 100%; } .titlebar .mode button { flex:1 1 auto; justify-content:center; padding-left:4px; padding-right:4px; text-align:center; }
+  .titlebar :is(.menu, .look) { position:static; } .titlebar > button, .titlebar > .menu > summary, .titlebar .look-flip { padding:9px 8px; } .titlebar :is(.menu-list, .look-list) { left:12px; right:12px; top:52px; width:auto; } .toolbar { flex-wrap:wrap; padding:4px 12px; } .options:has(> .choice) { flex-wrap:nowrap; min-width:0; overflow-x:auto; scrollbar-width:none; } .options > .choice { flex:none; white-space:nowrap; } .address { order:5; flex-basis:100%; margin:0; } .search { flex:1; width:auto; }
   .panes { grid-template-columns:minmax(0,1fr); margin:0 6px; } .main { grid-area:1/1; } .side, .edge { display:none; } .side-open .side { display:block; grid-area:auto; position:absolute; z-index:15; inset:0; box-shadow:var(--shadow); } .main { padding:0 10px 30px; } .late, .files .n:not(:last-child) { display:none; } .views button span { display:none; } .statusbar .legend { display:none; } .start { padding:14px 16px 50px; } .ranks button { grid-template-columns:44px minmax(0,1fr); } .rank-bar { grid-column:2; }
 }
 .finding-names { margin:0 0 10px; font-size:13px; } .finding-names ul { margin:6px 0 0; padding:0; list-style:none; max-height:220px; overflow:auto; } .finding-names li { padding:2px 0; font-family:var(--mono, ui-monospace, Consolas, monospace); font-size:12px; overflow-wrap:anywhere; }
 </style>
+<script>"use strict";
+// The colours of the page: light, or one of a few dark shades. Loaded in the head,
+// before anything is drawn, so a dark page never flashes white. The shades are at
+// the top of explorer.css; this file only names one on the page and keeps the choice.
+window.Look = (() => {
+  const KEY = "trawl-look", SHADE = "trawl-shade", DARK = "slate", root = document.documentElement;
+  const LOOKS = [["", "Same as this device"], ["light", "Light"], ["slate", "Slate"], ["graphite", "Graphite"], ["pine", "Pine"], ["plum", "Plum"]];
+  const night = matchMedia("(prefers-color-scheme: dark)");
+  const read = (key) => { try { const kept = localStorage.getItem(key); return LOOKS.some(([id]) => id === kept) ? kept : ""; } catch { return ""; } };
+  const keep = (key, id) => { try { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } catch { /* kept for this visit only */ } };
+  // What was picked, and the dark shade last worn: the one to go back to.
+  let picked = read(KEY), shade = read(SHADE) || DARK;
+
+  const now = () => picked || (night.matches ? shade : "light");
+  function wear() {
+    const look = now(), dark = look !== "light";
+    root.dataset.look = look;
+    root.toggleAttribute("data-dark", dark);
+    root.classList.toggle("dark", dark);
+    dispatchEvent(new Event("trawl-look"));
+  }
+  function pick(id) {
+    picked = id;
+    keep(KEY, id);
+    if (id && id !== "light") keep(SHADE, shade = id);
+    wear();
+  }
+  const flip = () => pick(now() === "light" ? shade : "light");
+
+  // A small window in the shade's own colours. The device's row is half of each.
+  function swatch(id) {
+    const box = document.createElement("span");
+    box.className = "look-swatch";
+    for (const look of id ? [id] : ["light", DARK]) {
+      const part = document.createElement("i");
+      part.dataset.look = look;
+      part.append(document.createElement("b"));
+      box.append(part);
+    }
+    return box;
+  }
+
+  const drawn = (path) => '<svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="' + path + '"/></svg>';
+  const SUN = drawn("M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"), MOON = drawn("M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z");
+
+  // One click goes between light and dark. The arrow beside it drops down the shades. Every page uses this one.
+  function picker() {
+    const box = document.createElement("span"), turn = document.createElement("button"), more = document.createElement("details"), top = document.createElement("summary"), list = document.createElement("div");
+    box.className = "look";
+    turn.type = "button";
+    turn.className = "look-flip";
+    turn.addEventListener("click", flip);
+    more.className = "menu look-more";
+    top.title = "Shades";
+    top.setAttribute("aria-label", "Shades");
+    top.innerHTML = drawn("M7 10l5 5 5-5");
+    list.className = "look-list";
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", "Shades");
+    const rows = LOOKS.map(([id, name]) => {
+      const row = document.createElement("button"), words = document.createElement("span");
+      row.type = "button";
+      words.textContent = name;
+      row.append(swatch(id), words);
+      row.addEventListener("click", () => pick(id));
+      return row;
+    });
+    list.append(...rows);
+    more.append(top, list);
+    box.append(turn, more);
+    const mark = () => {
+      const light = now() === "light";
+      turn.innerHTML = (light ? MOON : SUN) + "<span>" + (light ? "Dark" : "Light") + "</span>";
+      turn.title = light ? "Switch to dark" : "Switch to light";
+      turn.setAttribute("aria-label", turn.title);
+      rows.forEach((row, i) => row.setAttribute("aria-pressed", String(LOOKS[i][0] === picked)));
+    };
+    mark();
+    addEventListener("trawl-look", mark);
+    document.addEventListener("click", (e) => { if (!more.contains(e.target)) more.open = false; });
+    more.addEventListener("keydown", (e) => { if (e.key === "Escape" && more.open) { more.open = false; top.focus(); e.stopPropagation(); } });
+    return box;
+  }
+
+  wear();
+  night.addEventListener("change", wear);
+  // Another tab of the same site changed it.
+  addEventListener("storage", (e) => { if (e.key === KEY || e.key === SHADE) { picked = read(KEY); shade = read(SHADE) || DARK; wear(); } });
+  addEventListener("DOMContentLoaded", () => document.querySelector(".start > header")?.append(picker()));
+  return { picker, pick, flip, now };
+})();
+</script>
 </head>
 <body>
 <p id="message" class="alert" role="alert" hidden></p>
@@ -1692,7 +1817,7 @@ window.Explorer = (() => {
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
       source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null]);
     const app = el("div", { className: "explorer" },
-      el("header", { className: "titlebar" }, ...left, modes, el("span", { className: "gap" }), help, ...right),
+      el("header", { className: "titlebar" }, ...left, modes, el("span", { className: "gap" }), help, Look.picker(), ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
       el("div", { className: "commands" }, views, options, barBox, banner),
       el("div", { className: "panes" }, side, edge, main, details), status);

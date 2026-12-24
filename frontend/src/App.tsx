@@ -7,7 +7,6 @@ import {
   Keyboard,
   Trash2,
 } from "lucide-react";
-import { useTheme } from "@/lib/theme";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ShortcutsModal } from "@/components/ShortcutsModal";
@@ -20,7 +19,6 @@ import { Diff } from "@/pages/Diff";
 import { Trash } from "@/pages/Trash";
 
 function Shell() {
-  const { theme, toggle } = useTheme();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const navigate = useNavigate();
 
@@ -78,7 +76,7 @@ function Shell() {
             >
               <Keyboard size={16} />
             </button>
-            <ThemeToggle theme={theme} onToggle={toggle} />
+            <ThemeToggle />
           </div>
         </div>
       </header>

@@ -69,6 +69,13 @@ Backend (split from the old `app.py` monolith):
   files with no build step. Edit the copies in `web/`, then run
   `python3 tools/build_static.py`, which copies them to `docs/` and
   `frontend/public/` (Vite copies that folder back to `web/`).
+- `web/look.js` — light, dark and the dark shades, and the button for them on
+  every page. It is loaded in each page's head and puts `data-look` (the shade)
+  and `data-dark` on `<html>`; the style sheets never ask the device themselves.
+  The shades are variables at the top of `web/explorer.css`, and the local app's
+  own page gets a copy (`frontend/src/shades.css`, generated). Use the variables,
+  not fixed colours. A new shade needs its block there and a row in `LOOKS`;
+  `tests/test_looks.py` checks its contrast.
 - `web/review.{html,js}` — the listings page: import, menus and the `source`
   that calls the API. Copied the same way.
 - `docs/` — browser-only version for static hosting. `docs/patterns.js` is
