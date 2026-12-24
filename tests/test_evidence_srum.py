@@ -665,7 +665,9 @@ class SrumTests(unittest.TestCase):
                 self.assertEqual(got["broke"], [], f"{name}, seed {seed}")
                 self.assertGreater(got["tried"], 100)
                 self.assertLess(got["slowest"], 5000)
-        self.assertGreater(node("harm", self.work / "SRUDB.dat", 1)["read"], 20)   # most are still read in part
+        spoilt = node("harm", self.work / "SRUDB.dat", 1)
+        self.assertGreater(spoilt["read"], 20)                       # most are still read in part
+        self.assertGreater(spoilt["opened"], 20)                     # and opened in the viewer
 
     def test_the_kept_databases_do_not_name_this_machine(self):
         for name in KEPT:
@@ -804,6 +806,137 @@ class SrumTests(unittest.TestCase):
             self.assertEqual(few["events"], whole["events"][-most:], most)
             self.assertIn(f"{400 - most} older event{'' if most == 399 else 's'} left out: only the newest {most} are kept.", few["notes"])
             self.assertIn("The list has the 200 that reached the server last. Left out of it: 200 earlier ones.", few["notes"])
+
+    # ---- the viewer, held against the rows Windows read
+    def look(self, path, *asks):
+        (self.work / "asks.json").write_text(json.dumps(asks), encoding="utf-8")
+        return node("look", path, self.work / "asks.json")
+
+    def ordered(self, view: dict, key, asked: dict | None = None):
+        """The rows are in the order the view says they are."""
+        column = [c["id"] for c in view["columns"]].index(view["sort"])
+        values = [key(row["cells"][column]) for row in view["rows"]]
+        self.assertEqual(values, sorted(values, reverse=view["desc"]), (asked, view["sort"]))
+
+    def test_data_sent_in_the_viewer(self):
+        tables = self.kept["SRUDB.dat"]["tables"]
+        ids = {r["IdIndex"]: (r["IdType"], sid_text(bytes.fromhex(r["IdBlob"])) if r["IdType"] == 3 else bytes.fromhex(r["IdBlob"]).decode("utf-16-le").rstrip("\0")) for r in named(tables, IDS)}
+        short = lambda n: ids[n][1].split("!")[2] if ids[n][1].startswith("!!") else ids[n][1]
+        who = lambda n: {"S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE"}.get(ids[n][1], ids[n][1])
+        hour = lambda r: round((r["TimeStamp"] - 25569) * 86400)
+        net, apps = named(tables, NETWORK), named(tables, APPS)
+        every = {"limit": 1000}
+        views = self.look(self.work / "SRUDB.dat", {}, {"at": "sent", **every}, {"at": "hours", **every}, {"at": "hours", "filters": {"program": [RCLONE]}, **every}, {"at": "hours/" + RCLONE, **every}, {"at": "networks", **every}, {"at": "programs", **every},
+                          {"at": "sent", "filters": {"account": [PERSON]}, **every}, {"at": "sent", "q": "RCLONE"}, {"at": "hours", "filters": {"from": [at("2026-03-13 00:00:00")], "to": [str(at("2026-03-13 23:59:59"))]}, **every}, {"at": "nowhere", "limit": "x", "offset": -4, "filters": None})
+        top, sent, hours, one, same, networks, used, person, found, day, lost = views
+        self.assertEqual([(b["at"], b["name"]) for b in top["branches"]], [("sent", "Data sent, by program"), ("hours", "Data sent, hour by hour"), ("networks", "Networks joined"), ("programs", "Programs that used the machine"), ("tables", "Tables")])
+        self.assertEqual((top["rows"], top["total"], lost["rows"], lost["at"]), (sent["rows"][:200], sent["total"], top["rows"], ""))
+        self.assertEqual([c["label"] for c in sent["columns"]], ["Program", "Account", "Sent", "Received", "Hours", "First", "Last"])
+
+        total = {}
+        for r in net:
+            g = total.setdefault((short(r["AppId"]), who(r["UserId"])), [0, 0, set()])
+            g[0] += int(r["BytesSent"]); g[1] += int(r["BytesRecvd"]); g[2].add(hour(r))
+        wanted = {key: [a, b, len(t), min(t), max(t)] for key, (a, b, t) in total.items()}
+        self.assertEqual({tuple(row["cells"][:2]): row["cells"][2:] for row in sent["rows"]}, wanted)
+        self.assertEqual(sent["total"], len(wanted))
+        self.ordered(sent, int)
+        self.assertEqual((sent["rows"][0]["cells"][:3], sent["rows"][0]["at"]), ([RCLONE, PERSON, RCLONE_SENT], "hours/" + RCLONE))      # a click leads to its hours
+        self.assertEqual({tuple(row["cells"][:2]) for row in person["rows"]}, {key for key in wanted if key[1] == PERSON})
+        self.assertEqual([row["cells"][0] for row in found["rows"]], [RCLONE])
+
+        row_of = lambda r: (hour(r), short(r["AppId"]), who(r["UserId"]), int(r["BytesSent"]), int(r["BytesRecvd"]))
+        cells = lambda view: sorted(tuple(row["cells"][:5]) for row in view["rows"])
+        self.assertEqual(hours["total"], len(net))
+        pages = self.look(self.work / "SRUDB.dat", *[{"at": "hours", "offset": o, "limit": 100} for o in range(0, len(net) + 100, 100)])
+        self.assertEqual(sorted(tuple(row["cells"][:5]) for v in pages for row in v["rows"]), sorted(map(row_of, net)))      # the pages add up to the whole
+        self.assertEqual([row["cells"][0] for v in pages for row in v["rows"]], sorted(map(hour, net), reverse=True))
+        ours = sorted(row_of(r) for r in net if short(r["AppId"]) == RCLONE)
+        self.assertEqual((cells(one), cells(same)), (ours, ours))
+        self.assertEqual([c["name"] for c in same["crumbs"]], ["SRUM database", "Data sent, hour by hour", "rclone.exe"])
+        self.assertEqual([f["id"] for f in same["filters"]], ["account"])
+        self.assertEqual(cells(day), sorted(row_of(r) for r in net if day_of(hour(r)) == day_of("2026-03-13"))[:1000])
+        self.assertEqual({row["cells"][5] for row in hours["rows"]} - {"By wire", "Over Wi-Fi", "By Wi-Fi"}, set())
+
+        # The filter lists programs by what they sent, the most first, and no more than sixty.
+        options = next(f for f in sent["filters"] if f["id"] == "program")["options"]
+        by_program = {}
+        for (program, _), (a, *_rest) in wanted.items():
+            by_program[program] = by_program.get(program, 0) + a
+        self.assertEqual((options[0]["value"], options[0]["label"]), (RCLONE, "rclone.exe"))
+        self.assertEqual([by_program[o["value"]] for o in options], sorted(by_program.values(), reverse=True)[:60])
+        self.assertEqual(sum(o["n"] for o in next(f for f in hours["filters"] if f["id"] == "account")["options"]), len(net))
+
+        work = {}
+        for r in apps:
+            g = work.setdefault((short(r["AppId"]), who(r["UserId"])), [0, 0, 0])
+            for i, name in enumerate(("CycleTime", "BytesRead", "BytesWritten")):
+                g[i] += int(r["Foreground" + name]) + int(r["Background" + name])
+        self.assertEqual({tuple(row["cells"][:2]): (row["cells"][2], *row["cells"][3:5]) for row in used["rows"]}, {key: (int(c / 1e8 + .5) / 10, r, w) for key, (c, r, w) in work.items()})
+        self.ordered(used, float)
+        starts = {int(r["ConnectStartTime"]) // 10_000_000 - 11644473600 for r in named(tables, CONNECTED)}
+        self.assertEqual({row["cells"][0] for row in networks["rows"]}, starts)
+
+    def test_sorting_by_every_column(self):
+        for name, ways in (("SRUDB.dat", ("sent", "hours", "networks", "programs", "tables/" + NETWORK)), ("Current.mdb", ("clients", "roles", "names", "tables/CLIENTS"))):
+            plain = self.look(self.work / name, *[{"at": way, "limit": 1000} for way in ways])
+            asks = [{"at": way, "sort": c["id"], "desc": desc, "limit": 1000} for way, view in zip(ways, plain) for c in view["columns"] for desc in (True, False)]
+            for asked, view in zip(asks, self.look(self.work / name, *asks)):
+                self.assertEqual((view["sort"], view["desc"]), (asked["sort"], asked["desc"]))
+                column = next(c for c in view["columns"] if c["id"] == view["sort"])
+                self.assertEqual(view["total"], next(v["total"] for way, v in zip(ways, plain) if way == asked["at"]))
+                if column["type"] in ("time", "size", "number") and column["id"] != "start" and not any(row["cells"][view["columns"].index(column)] == "" for row in view["rows"]):
+                    self.ordered(view, float, asked)
+
+    def test_any_table_in_the_viewer(self):
+        """Every table Windows read is there, with every row, in its order. Times, names and bytes are shown as words;
+        a number is held against Windows' own."""
+        for name in ("SRUDB.dat", "Current.mdb", "SystemIdentity.mdb"):
+            tables = self.kept[name]["tables"]
+            views = self.look(self.work / name, {"at": "tables"}, *[{"at": "tables/" + t, "offset": o, "limit": 1000} for t in tables for o in (0, 1000)])
+            notes = {b["at"][7:]: b["note"] for b in views[0]["branches"]}
+            for i, (t, table) in enumerate(tables.items()):
+                with self.subTest(f"{name}, {t}"):
+                    n = len(table["rows"])
+                    self.assertEqual(notes[t], f"{n:,} row{'' if n == 1 else 's'}")
+                    first, second = views[1 + i * 2:3 + i * 2]
+                    rows = first["rows"] + second["rows"]
+                    self.assertEqual((first["total"], len(rows)), (n, min(n, 2000)))
+                    theirs = [c[0] for c in table["columns"]]
+                    for k, c in enumerate(first["columns"]):
+                        kind = table["columns"][theirs.index(c["id"])][1]
+                        if c["type"] in ("number", "size") and kind in (2, 3, 4, 5, 14, 15, 17):
+                            self.assertEqual([str(row["cells"][k]) for row in rows], ["" if r[theirs.index(c["id"])] is None else str(r[theirs.index(c["id"])]) for r in table["rows"][:2000]], c["id"])
+        network = self.look(self.work / "SRUDB.dat", {"at": "tables/" + NETWORK, "q": "rclone.exe", "limit": 1000})[0]
+        self.assertEqual({row["cells"][[c["id"] for c in network["columns"]].index("AppId")] for row in network["rows"]}, {RCLONE})      # its number, turned into its name
+        more = {m["label"]: m["value"] for m in network["rows"][0]["more"]}
+        self.assertTrue(more["AppId, as stored"].isdigit())
+        self.assertEqual(more["UserId"], PERSON)
+
+    def test_an_access_log_in_the_viewer(self):
+        events, _ = reached(self.kept["Current.mdb"]["tables"], "Current.mdb")
+        top, only, outside = self.look(self.work / "Current.mdb", {"limit": 1000}, {"filters": {"role": ["Web Server"]}, "limit": 1000}, {"q": OUTSIDE})
+        self.assertEqual([b["name"] for b in top["branches"]], ["Accounts and addresses that reached this server", "Roles in use", "Names of addresses", "Tables"])
+        row_of = lambda e: (e["t"], e["first"], e["who"] or "No account name", e["host"], e["role"] or e["roleId"], e["count"], e["days"])
+        cells = lambda view: sorted((*row["cells"][:4], *row["cells"][5:]) for row in view["rows"])
+        self.assertEqual(cells(top), sorted(map(row_of, events)))
+        self.assertEqual(cells(only), sorted(row_of(e) for e in events if e["role"] == "Web Server"))
+        self.assertEqual(cells(outside), sorted(row_of(e) for e in events if e["host"] == OUTSIDE))
+        self.ordered(top, int)
+        days = next(m["value"] for m in outside["rows"][0]["more"] if m["label"] == "On each day").split("\n")
+        self.assertEqual(len(days), outside["rows"][0]["cells"][7])
+        self.assertTrue(all(d.startswith("2026-03-") for d in days))
+        roles = self.look(self.work / "SystemIdentity.mdb", {"limit": 1000})[0]
+        wanted = [(r["RoleName"], str(uuid.UUID(bytes_le=bytes.fromhex(r["RoleGuid"])))) for r in named(self.kept["SystemIdentity.mdb"]["tables"], ROLE_IDS)]
+        self.assertEqual([tuple(row["cells"]) for row in roles["rows"]], wanted)                      # only the roles this file names
+
+    def test_the_viewer_opens_only_what_it_knows(self):
+        self.assertIsNone(self.look(self.work / "older.dat", {}))
+        (self.work / "nothing").write_bytes(b"")
+        self.assertIsNone(self.look(self.work / "nothing", {}))
+        empty = self.look(self.make({}, "empty-look"), {}, {"at": "sent"}, {"at": "tables"})
+        self.assertEqual((empty[0]["total"], empty[0]["rows"], empty[1]["total"]), (0, [], 0))
+        self.assertGreater(len(empty[2]["branches"]), 4)
 
     # ---- User Access Logging, the maker: these run anywhere
     def test_the_reader_reads_the_access_log_the_maker_was_asked_for(self):

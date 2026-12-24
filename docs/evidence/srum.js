@@ -381,7 +381,15 @@
         return n;
       }
       const find = (name) => tables.get(name) || [...tables.values()].find((t) => t.name.toLowerCase() === String(name).toLowerCase()) || null;
-      return { pageSize, revision, state: STATES[state] || "not known (" + state + ")", pages, tables, lost, met, find, scan,
+      // Where every row of a table is, so that any one of them can be read later without the rest. row(i) gives
+      // its values, in an array that is used again for the next, or null.
+      function places(t) {
+        const at = [], out = new Array(t.columns.length);
+        walk(t.root, (key, p, end) => { at.push(p, end); }, false);
+        return { n: at.length / 2, row: (i) => (row(t, at[i * 2], at[i * 2 + 1], out) ? out : null) };
+      }
+      const again = () => { room = Math.max(MOST_LONG, b.length * 8); };
+      return { pageSize, revision, state: STATES[state] || "not known (" + state + ")", pages, tables, lost, met, find, scan, places, again,
         rows: (t) => { const all = []; scan(t, (v) => all.push(v.slice())); return all; } };
     }
 
@@ -613,6 +621,40 @@
       return { what: log ? "User Access Logging database" : "User Access Logging database (role names)", records, from, to, notes, machine, events, programs: [], lists };
     }
 
+    const columnOf = (t, name) => t.columns.findIndex((c) => c.name.toLowerCase() === name.toLowerCase());
+    // The numbers the other tables use for a program or an account. 0: a program's path, 1: a service,
+    // 2: an app from the Store, 3: an account, as the bytes of its SID.
+    function namesIn(db, ids) {
+      const known = new Map(), kind = columnOf(ids, "IdType"), index = columnOf(ids, "IdIndex"), blob = columnOf(ids, "IdBlob");
+      const rows = kind >= 0 && index >= 0 && blob >= 0 ? db.scan(ids, (v) => {
+        const raw = v[blob];
+        if (!(raw instanceof Uint8Array) || typeof v[index] !== "number") return;
+        const text = v[kind] === 3 ? sid(raw) : utf16.decode(raw.subarray(0, raw.length & ~1)).replace(/\0+$/, "");
+        if (text) known.set(v[index], { kind: v[kind], text });
+      }) : 0;
+      return { known, rows };
+    }
+    // The connections to a network. One is counted again in each hour's record, so its records are put together.
+    // null when the table does not have the columns expected.
+    function connections(db, t) {
+      const at = ["AutoIncId", "TimeStamp", "InterfaceLuid", "L2ProfileId", "ConnectedTime", "ConnectStartTime"].map((n) => columnOf(t, n)), links = new Map(), times = [];
+      if (at.some((i) => i < 0)) return null;
+      const rows = db.scan(t, (v) => {
+        const t = fromDays(v[at[1]]), start = fromFiletime(number(v[at[5]])), luid = number(v[at[2]]), key = luid + ":" + v[at[3]] + ":" + (sane(start) ? start : "r" + v[at[0]]);
+        if (sane(t)) times.push(t);
+        let l = links.get(key);
+        if (!l) links.set(key, l = { start: sane(start) ? start : 0, luid, profile: v[at[3]], seconds: 0, last: 0, rows: 0, row: v[at[0]] });
+        l.rows++; l.seconds = Math.max(l.seconds, number(v[at[4]]));
+        if (sane(t) && t > l.last) l.last = t;
+      });
+      return { rows, times, list: [...links.values()] };
+    }
+    // The top 16 bits of an interface's number are its type: 6 is a wired network, 71 Wi-Fi, 243 and 244 mobile broadband.
+    function by(luid) {
+      const type = Math.floor(luid / 2 ** 48);
+      return type === 6 ? "By wire" : type === 71 ? "By Wi-Fi" : type === 243 || type === 244 ? "By mobile broadband" : type === 131 || type === 53 ? "By a VPN or virtual adapter" : "Interface type " + type;
+    }
+
     function read(bytes, where) {
       const db = database(bytes);
       if (!db) return null;
@@ -623,18 +665,9 @@
       const span = (t) => { if (!from || t < from) from = t; if (t > to) to = t; };
       const column = (t, name) => t.columns.findIndex((c) => c.name.toLowerCase() === name.toLowerCase());
 
-      // The numbers the other tables use for a program or an account. 0: a program's path, 1: a service,
-      // 2: an app from the Store, 3: an account, as the bytes of its SID.
-      const known = new Map();
-      if (ids) {
-        const kind = column(ids, "IdType"), index = column(ids, "IdIndex"), blob = column(ids, "IdBlob");
-        if (kind >= 0 && index >= 0 && blob >= 0) records += db.scan(ids, (v) => {
-          const raw = v[blob];
-          if (!(raw instanceof Uint8Array) || typeof v[index] !== "number") return;
-          const text = v[kind] === 3 ? sid(raw) : utf16.decode(raw.subarray(0, raw.length & ~1)).replace(/\0+$/, "");
-          if (text) known.set(v[index], { kind: v[kind], text });
-        });
-      } else notes.push("This database has no SruDbIdMapTable, so its programs and accounts are only numbers.");
+      let known = new Map();
+      if (ids) { const got = namesIn(db, ids); known = got.known; records += got.rows; }
+      else notes.push("This database has no SruDbIdMapTable, so its programs and accounts are only numbers.");
 
       // What is known of one program under one account, added up from every table.
       const programs = new Map();
@@ -659,7 +692,7 @@
           seen(g, t); g.net++; g.sent += sent; g.received += received;
           if (!sane(t) || (sent < WORTH_AN_EVENT && received < WORTH_AN_EVENT)) return;
           events.push({ t, kind: "network-use", what: "Sent " + size(sent) + ", received " + size(received), who: accountOf(v[at[3]]), path: nameOf(v[at[2]]) || "program " + v[at[2]],
-            detail: HOURLY, from: file + ", table " + NETWORK + " (network data usage), row with AutoIncId " + v[at[0]], sent, received });
+            detail: (nameOf(v[at[2]]) ? "" : "SRUM gives this one a number and no name. ") + HOURLY, from: file + ", table " + NETWORK + " (network data usage), row with AutoIncId " + v[at[0]], sent, received });
         });
       }
       if (tables.apps) {
@@ -681,27 +714,16 @@
           g.focus += Math.max(0, number(v[at[3]]));
         });
       }
-      // A connection is counted again in each hour's record, so the records of one connection become one event.
       if (tables.links) {
-        const at = columns(tables.links, ["AutoIncId", "TimeStamp", "InterfaceLuid", "L2ProfileId", "ConnectedTime", "ConnectStartTime"]);
-        if (!at) notes.push("The network connectivity table does not have the columns expected, so it was not read.");
+        const joined = connections(db, tables.links);
+        if (!joined) notes.push("The network connectivity table does not have the columns expected, so it was not read.");
         else {
-          const links = new Map();
-          records += db.scan(tables.links, (v) => {
-            const t = fromDays(v[at[1]]), start = fromFiletime(number(v[at[5]])), luid = number(v[at[2]]), key = luid + ":" + v[at[3]] + ":" + (sane(start) ? start : "r" + v[at[0]]);
-            if (sane(t)) span(t);
-            let l = links.get(key);
-            if (!l) links.set(key, l = { start: sane(start) ? start : 0, luid, profile: v[at[3]], seconds: 0, last: 0, rows: 0, row: v[at[0]] });
-            l.rows++; l.seconds = Math.max(l.seconds, number(v[at[4]]));
-            if (sane(t) && t > l.last) l.last = t;
-          });
-          for (const l of links.values()) {
+          records += joined.rows; joined.times.forEach(span);
+          for (const l of joined.list) {
             const t = l.start || l.last;
             if (!t) continue;
-            // The top 16 bits of an interface's number are its type: 6 is a wired network, 71 Wi-Fi, 243 and 244 mobile broadband.
-            const type = Math.floor(l.luid / 2 ** 48), by = type === 6 ? "By wire" : type === 71 ? "By Wi-Fi" : type === 243 || type === 244 ? "By mobile broadband" : type === 131 || type === 53 ? "By a VPN or virtual adapter" : "Interface type " + type;
             events.push({ t, kind: "network", what: l.start ? "Connected to a network" : "Was connected to a network", who: "", path: "",
-              detail: by + (l.seconds ? ", connected for " + lasted(l.seconds) : "") + (l.last ? " by the record of " + stamp(l.last) : "") + ". " + plural(l.rows, "record") + ", network profile " + l.profile + ".",
+              detail: by(l.luid) + (l.seconds ? ", connected for " + lasted(l.seconds) : "") + (l.last ? " by the record of " + stamp(l.last) : "") + ". " + plural(l.rows, "record") + ", network profile " + l.profile + ".",
               from: file + ", table " + CONNECTED + " (network connectivity), row with AutoIncId " + l.row, start: l.start, seconds: l.seconds });
           }
         }
@@ -738,7 +760,251 @@
       return { what: "SRUM database (what each program used, hour by hour)", records, from, to, notes, events, programs: out };
     }
 
-    return { read, database };
+    // ---- opening the file: see "Opening one file" in README.md
+    const MOST_ROWS_SHOWN = 1000, MOST_CELL = 300, MOST_MORE = 10000, MOST_CHOICES = 60, MOST_COLUMNS = 60;
+    const short = (s, most) => (s.length > most ? s.slice(0, most - 1) + "\u2026" : s);
+    const facts = (...pairs) => pairs.filter((p) => p && p[1] !== "" && p[1] !== null && p[1] !== undefined && p[1] !== false).map(([label, value]) => ({ label, value: short(String(value), MOST_MORE) }));
+    // Nothing first, then numbers, then words, so a column with some of each still has an order.
+    const rank = (v) => (v === null || v === undefined ? 0 : typeof v === "string" ? 2 : 1);
+    const compare = (x, y) => (rank(x) - rank(y)) || (x < y ? -1 : x > y ? 1 : 0);
+    // Rows that can be searched, filtered, sorted by any column and given a page at a time. `n` is how many there
+    // are. A column has `show(i)`, what the cell of row i holds, and `by(i)` when it is sorted by something else.
+    // `words(i)` is what is searched, `time(i)` a row's time, `more(i)` the rest of the row, `at(i)` where a click on it leads. The order by a column
+    // is worked out once, and the last answer is kept, so the next page of it costs nothing. With no `first`, the
+    // rows start in the order they are stored. A filter has `of(i)` and, when the rows do not say which choices
+    // come first, `weigh(i)`.
+    const STORED = { id: "" };
+    function grid(g) {
+      const orders = new Map(), choices = new Map();
+      let asked = "", found = null;
+      function orderBy(c) {
+        if (!orders.has(c.id)) {
+          const by = c === STORED ? () => 0 : c.by || ((i) => { const v = c.show(i); return typeof v === "string" ? v.toLowerCase() : v; }), keys = new Array(g.n), order = new Uint32Array(g.n);
+          for (let i = 0; i < g.n; i++) { keys[i] = by(i); order[i] = i; }
+          orders.set(c.id, order.sort((x, y) => compare(keys[x], keys[y]) || x - y));
+        }
+        return orders.get(c.id);
+      }
+      function options(f) {
+        if (!choices.has(f.id)) {
+          const all = new Map();
+          for (let i = 0; i < g.n; i++) { const v = f.of(i); if (v === "") continue; let o = all.get(v); if (!o) all.set(v, o = { value: v, label: v, n: 0, weight: 0 }); o.n++; o.weight += f.weigh ? f.weigh(i) : 1; }
+          const list = [...all.values()].sort((x, y) => y.weight - x.weight || compare(x.value, y.value)).slice(0, MOST_CHOICES), same = new Map();
+          // A program is told by its file's name, unless two of them share it.
+          if (f.name) { for (const o of list) same.set(f.name(o.value), (same.get(f.name(o.value)) || 0) + 1); for (const o of list) if (same.get(f.name(o.value)) === 1) o.label = f.name(o.value); }
+          choices.set(f.id, list.map(({ value, label, n }) => ({ value, label, n })));
+        }
+        return choices.get(f.id);
+      }
+      return (ask) => {
+        const picked = g.columns.find((one) => one.id === ask.sort), c = picked || g.columns.find((one) => one.id === g.first) || STORED, desc = picked ? ask.desc : c !== STORED;
+        const chosen = (g.filters || []).map((f) => [f, ask.filters[f.id] || []]).filter(([, list]) => list.length), [from, to] = g.time ? [ask.filters.from, ask.filters.to].map((v) => (v && v.length && isFinite(v[0]) ? Number(v[0]) : null)) : [null, null];
+        const key = JSON.stringify([c.id, desc, ask.q, from, to, chosen.map(([f, list]) => [f.id, list])]);
+        if (key !== asked) {
+          const order = orderBy(c), q = ask.q.toLowerCase(), sets = chosen.map(([f, list]) => [f.of, new Set(list)]), kept = new Uint32Array(g.n);
+          let n = 0;
+          for (let k = 0; k < g.n; k++) {
+            const i = order[desc ? g.n - 1 - k : k];
+            if (from !== null || to !== null) { const t = g.time(i); if (!t || (from !== null && t < from) || (to !== null && t > to)) continue; }
+            if (sets.length && !sets.every(([of, set]) => set.has(of(i)))) continue;
+            if (q && !g.words(i).toLowerCase().includes(q)) continue;
+            kept[n++] = i;
+          }
+          found = kept.subarray(0, n); asked = key;
+        }
+        return { unit: g.unit || "rows", sort: c.id, desc, columns: g.columns.map(({ id, label, type }) => ({ id, label, type })), total: found.length, filters: (g.filters || []).map((f) => ({ id: f.id, label: f.label, options: options(f) })).filter((f) => f.options.length),
+          rows: Array.from(found.subarray(ask.offset, ask.offset + ask.limit), (i) => ({ cells: g.columns.map((one) => { const v = one.show(i); return typeof v === "string" ? short(v, MOST_CELL) : v; }), more: g.more(i), ...(g.at ? { at: g.at(i) } : {}) })) };
+      };
+    }
+
+    // The tables by what is in them. A GUID that is not here is shown as it is.
+    const TABLES = { [NETWORK]: "Network data usage", [APPS]: "Application resource usage", [CONNECTED]: "Network connectivity", [TIMELINE]: "App timeline", "{D10CA2FE-6FCF-4F6D-848E-B2E99266FA86}": "Push notifications",
+      "{FEE4E14F-02A9-4550-B5CE-5FA2DA202E37}": "Energy usage", "{FEE4E14F-02A9-4550-B5CE-5FA2DA202E37}LT": "Energy usage, long term", "{DA73FB89-2BEA-4DDC-86B8-6E048C6DA477}": "Energy estimation", "{B6D82AF1-F780-4E17-8077-6CB9AD8A6FC4}": "Energy, tagged",
+      "{7ACBBAA3-D029-4BE4-9A7A-0885927F1D8F}": "Usage recorded by vfuprov", SruDbIdMapTable: "Programs and accounts, by number", SruDbCheckpointTable: "Checkpoints", CLIENTS: "Accounts and addresses (CLIENTS)", DNS: "Names of addresses (DNS)", ROLE_ACCESS: "Roles in use (ROLE_ACCESS)",
+      ROLE_IDS: "Names of roles (ROLE_IDS)", SYSTEM_IDENTITY: "The machine (SYSTEM_IDENTITY)", CHAINED_DATABASES: "A file for each year (CHAINED_DATABASES)", VIRTUALMACHINES: "Virtual machines (VIRTUALMACHINES)",
+      MSysObjects: "The database's own list of tables (MSysObjects)", MSysObjectsShadow: "The copy of that list (MSysObjectsShadow)", MSysObjids: "The database's numbers for its tables (MSysObjids)", MSysLocales: "Languages (MSysLocales)" };
+    const ACCOUNTS = { "S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE" };
+    const lastPart = (path) => path.slice(path.lastIndexOf("\\") + 1) || path;
+    const hourOf = "Windows writes this about once an hour, so a time here is when the hour ended, not the moment something happened.";
+
+    function look(bytes, given) {
+      const db = database(bytes);
+      if (!db) return null;
+      const where = given || {}, ids = db.find("SruDbIdMapTable"), net = db.find(NETWORK), apps = db.find(APPS), links = db.find(CONNECTED), timeline = db.find(TIMELINE);
+      const srum = !!(ids || net || apps || links), log = !srum && (db.find("CLIENTS") || db.find("ROLE_ACCESS") || db.find("DNS") || db.find("ROLE_IDS") || db.find("SYSTEM_IDENTITY"));
+      if (!srum && !log) return null;
+      const file = String(where.name || (srum ? "SRUDB.dat" : "Current.mdb")), title = srum ? "SRUM database" : "User Access Logging database", views = new Map(), notes = [];
+      const column = (t, name) => t.columns.findIndex((c) => c.name.toLowerCase() === name.toLowerCase());
+      const columns = (t, names) => { const at = names.map((n) => column(t, n)); return at.every((i) => i >= 0) ? at : null; };
+      // What a table shows in place of a number, by the column's name, and in place of the bytes of a name.
+      let swap = {}, blob = () => "";
+      const top = [];                                          // the ways into the file, in order: { at, name, note, t, make }
+
+      if (srum) {
+        const known = ids ? namesIn(db, ids).known : new Map(), names = new Map(), who = new Map();
+        const asSaid = (id) => { const k = known.get(id); return k ? k.text : ""; };
+        const nameOf = (id) => { let n = names.get(id); if (n === undefined) { const text = asSaid(id), also = /^!!([^!]+)!/.exec(text); names.set(id, n = also ? also[1] : text || "program " + id); } return n; };
+        const sidOf = (id) => { const k = known.get(id); return k && k.kind === 3 ? k.text : ""; };
+        const accountOf = (id) => { let n = who.get(id); if (n === undefined) { const s = sidOf(id); who.set(id, n = ACCOUNTS[s] || s || (id ? "account " + id : "No account")); } return n; };
+        const kindOf = (id) => { const k = known.get(id); return k ? { 0: "A program", 1: "A Windows service", 2: "An app from the Store" }[k.kind] || "" : ""; };
+        const said = (id) => { const text = asSaid(id); return text !== nameOf(id) ? text : ""; };
+        const PROGRAM = (of, weigh) => ({ id: "program", label: "Program", of, weigh, name: lastPart }), ACCOUNT = (of, weigh) => ({ id: "account", label: "Account", of, weigh });
+        const groups = () => { const all = new Map(); return { all, of(app, user) { const key = app + ":" + user; let g = all.get(key); if (!g) all.set(key, g = { app, user, first: 0, last: 0, rows: 0, hours: new Set(), sent: 0, received: 0, most: 0, busiest: 0, cycles: 0, front: 0, read: 0, written: 0, focus: 0, input: 0 }); return g; } }; };
+        const seen = (g, t) => { g.rows++; if (!sane(t)) return; g.hours.add(t); if (!g.first || t < g.first) g.first = t; if (t > g.last) g.last = t; };
+        const latest = (list) => list.reduce((t, g) => Math.max(t, g.last), 0);
+
+        // ---- what was sent
+        const netAt = net && columns(net, ["AutoIncId", "TimeStamp", "AppId", "UserId", "BytesSent", "BytesRecvd"]), H = { row: [], t: [], app: [], user: [], sent: [], received: [], luid: [], profile: [] }, sending = groups();
+        if (net && !netAt) notes.push("The network data usage table does not have the columns expected. It can be read under Tables.");
+        if (netAt) {
+          const luid = column(net, "InterfaceLuid"), profile = column(net, "L2ProfileId");
+          db.scan(net, (v) => {
+            const t = fromDays(v[netAt[1]]), sent = Math.max(0, number(v[netAt[4]])), received = Math.max(0, number(v[netAt[5]])), g = sending.of(v[netAt[2]], v[netAt[3]]);
+            seen(g, t); g.sent += sent; g.received += received;
+            if (sent > g.most) { g.most = sent; g.busiest = t; }
+            H.row.push(v[netAt[0]]); H.t.push(sane(t) ? t : 0); H.app.push(v[netAt[2]]); H.user.push(v[netAt[3]]); H.sent.push(sent); H.received.push(received); H.luid.push(luid >= 0 ? number(v[luid]) : 0); H.profile.push(profile >= 0 ? number(v[profile]) : 0);
+          });
+          const G = [...sending.all.values()], end = latest(G);
+          top.push({ at: "sent", name: "Data sent, by program", note: plural(new Set(G.map((g) => g.app)).size, "program"), t: end, make: () => grid({ n: G.length, unit: "programs", at: (i) => "hours/" + nameOf(G[i].app), first: "sent", time: (i) => G[i].last, words: (i) => nameOf(G[i].app) + "\n" + accountOf(G[i].user) + "\n" + sidOf(G[i].user),
+            columns: [{ id: "program", label: "Program", type: "path", show: (i) => nameOf(G[i].app) }, { id: "account", label: "Account", type: "text", show: (i) => accountOf(G[i].user) }, { id: "sent", label: "Sent", type: "size", show: (i) => G[i].sent }, { id: "received", label: "Received", type: "size", show: (i) => G[i].received },
+              { id: "hours", label: "Hours", type: "number", show: (i) => G[i].hours.size }, { id: "first", label: "First", type: "time", show: (i) => G[i].first }, { id: "last", label: "Last", type: "time", show: (i) => G[i].last }],
+            filters: [PROGRAM((i) => nameOf(G[i].app), (i) => G[i].sent), ACCOUNT((i) => accountOf(G[i].user), (i) => G[i].sent)],
+            more: (i) => { const g = G[i]; return facts(["Program", nameOf(g.app)], ["As SRUM names it", said(g.app)], ["Kind", kindOf(g.app)], ["Account", accountOf(g.user)], ["Account number (SID)", sidOf(g.user)], ["Sent", size(g.sent)], ["Received", size(g.received)],
+              g.most > 0 && ["Most sent in one hour", size(g.most) + (sane(g.busiest) ? ", the hour that ended " + stamp(g.busiest) : "")], ["Records", plural(g.rows, "record")], ["Read from", `${file}, table ${NETWORK}, rows with AppId ${g.app} and UserId ${g.user}`]); } }) });
+          top.push({ at: "hours", name: "Data sent, hour by hour", note: plural(H.t.length, "record"), t: end, make: () => grid({ n: H.t.length, unit: "records", first: "t", time: (i) => H.t[i], words: (i) => nameOf(H.app[i]) + "\n" + accountOf(H.user[i]),
+            columns: [{ id: "t", label: "Hour that ended", type: "time", show: (i) => H.t[i] }, { id: "program", label: "Program", type: "path", show: (i) => nameOf(H.app[i]) }, { id: "account", label: "Account", type: "text", show: (i) => accountOf(H.user[i]) }, { id: "sent", label: "Sent", type: "size", show: (i) => H.sent[i] },
+              { id: "received", label: "Received", type: "size", show: (i) => H.received[i] }, { id: "by", label: "Network", type: "text", show: (i) => (H.luid[i] ? by(H.luid[i]) : "") }],
+            filters: [PROGRAM((i) => nameOf(H.app[i]), (i) => H.sent[i]), ACCOUNT((i) => accountOf(H.user[i]), (i) => H.sent[i])],
+            more: (i) => facts(["Program", nameOf(H.app[i])], ["As SRUM names it", said(H.app[i])], ["Kind", kindOf(H.app[i])], ["Account", accountOf(H.user[i])], ["Account number (SID)", sidOf(H.user[i])], ["Sent", size(H.sent[i])], ["Received", size(H.received[i])], H.profile[i] > 0 && ["Network profile", H.profile[i]],
+              ["Read from", `${file}, table ${NETWORK}, row with AutoIncId ${H.row[i]}`]) }) });
+        }
+
+        // ---- the networks
+        const joined = links && connections(db, links);
+        if (links && !joined) notes.push("The network connectivity table does not have the columns expected. It can be read under Tables.");
+        if (joined) {
+          const N = joined.list;
+          top.push({ at: "networks", name: "Networks joined", note: plural(N.length, "connection"), t: latest(N), make: () => grid({ n: N.length, unit: "connections", first: "start", time: (i) => N[i].start || N[i].last, words: (i) => by(N[i].luid) + "\nprofile " + N[i].profile,
+            columns: [{ id: "start", label: "Joined", type: "time", show: (i) => N[i].start, by: (i) => N[i].start || N[i].last }, { id: "last", label: "Last record", type: "time", show: (i) => N[i].last }, { id: "seconds", label: "Connected for", type: "text", show: (i) => (N[i].seconds ? lasted(N[i].seconds) : ""), by: (i) => N[i].seconds },
+              { id: "by", label: "How", type: "text", show: (i) => by(N[i].luid) }, { id: "profile", label: "Network profile", type: "number", show: (i) => number(N[i].profile) }, { id: "rows", label: "Records", type: "number", show: (i) => N[i].rows }],
+            filters: [{ id: "by", label: "How", of: (i) => by(N[i].luid) }],
+            more: (i) => facts(["Joined", N[i].start ? stamp(N[i].start) : "Not recorded"], ["Last record", N[i].last ? stamp(N[i].last) : ""], ["Connected for", N[i].seconds ? lasted(N[i].seconds) : ""], ["How", by(N[i].luid)], ["Network profile", N[i].profile + ". Its name is in the registry, under NetworkList, not in this file."],
+              ["Interface number (LUID)", N[i].luid], ["Read from", `${file}, table ${CONNECTED}, row with AutoIncId ${N[i].row}`]) }) });
+        }
+
+        // ---- what used the machine
+        const used = groups(), appsAt = apps && columns(apps, ["TimeStamp", "AppId", "UserId", "ForegroundCycleTime", "BackgroundCycleTime", "FaceTime", "ForegroundBytesRead", "BackgroundBytesRead", "ForegroundBytesWritten", "BackgroundBytesWritten"]);
+        if (apps && !appsAt) notes.push("The application resource usage table does not have the columns expected. It can be read under Tables.");
+        if (appsAt) {
+          const n = (v, k) => Math.max(0, number(v[appsAt[k]]));
+          db.scan(apps, (v) => { const g = used.of(v[appsAt[1]], v[appsAt[2]]); seen(g, fromDays(v[appsAt[0]])); g.cycles += n(v, 3) + n(v, 4); g.front += n(v, 5) / 1e7; g.read += n(v, 6) + n(v, 7); g.written += n(v, 8) + n(v, 9); });
+          const lineAt = timeline && columns(timeline, ["AppId", "UserId", "InFocusS", "UserInputS"]);
+          if (lineAt) db.scan(timeline, (v) => { const g = used.all.get(v[lineAt[0]] + ":" + v[lineAt[1]]); if (g) { g.focus += Math.max(0, number(v[lineAt[2]])); g.input += Math.max(0, number(v[lineAt[3]])); } });
+          const G = [...used.all.values()], billions = (g) => Math.round(g.cycles / 1e8) / 10;
+          top.push({ at: "programs", name: "Programs that used the machine", note: plural(new Set(G.map((g) => g.app)).size, "program"), t: latest(G), says: "Windows counts the processor's cycles, not seconds. A processor of 3 GHz does 3 billion cycles in a second on each of its cores.", make: () => grid({ n: G.length, unit: "programs", first: "cpu", time: (i) => G[i].last, words: (i) => nameOf(G[i].app) + "\n" + accountOf(G[i].user) + "\n" + sidOf(G[i].user),
+            columns: [{ id: "program", label: "Program", type: "path", show: (i) => nameOf(G[i].app) }, { id: "account", label: "Account", type: "text", show: (i) => accountOf(G[i].user) }, { id: "cpu", label: "CPU time (billion cycles)", type: "number", show: (i) => billions(G[i]), by: (i) => G[i].cycles }, { id: "read", label: "Read from disk", type: "size", show: (i) => G[i].read },
+              { id: "written", label: "Written to disk", type: "size", show: (i) => G[i].written }, { id: "front", label: "In the foreground", type: "text", show: (i) => (G[i].front >= 1 ? lasted(G[i].front) : ""), by: (i) => G[i].front }, { id: "hours", label: "Hours", type: "number", show: (i) => G[i].hours.size }, { id: "first", label: "First", type: "time", show: (i) => G[i].first }, { id: "last", label: "Last", type: "time", show: (i) => G[i].last }],
+            // The programs that sent most come first here too, then the ones that used the processor most.
+            filters: [PROGRAM((i) => nameOf(G[i].app), (i) => { const s = sending.all.get(G[i].app + ":" + G[i].user); return (s ? s.sent : 0) + G[i].cycles / 1e18; }), ACCOUNT((i) => accountOf(G[i].user))],
+            more: (i) => { const g = G[i], s = sending.all.get(g.app + ":" + g.user); return facts(["Program", nameOf(g.app)], ["As SRUM names it", said(g.app)], ["Kind", kindOf(g.app)], ["Account", accountOf(g.user)], ["Account number (SID)", sidOf(g.user)], ["CPU time", Math.round(g.cycles).toLocaleString("en-GB") + " cycles"], ["Read from disk", size(g.read)], ["Written to disk", size(g.written)],
+              g.focus > 0 && ["In focus, by the app timeline", lasted(g.focus)], g.input > 0 && ["With the keyboard or mouse in use", lasted(g.input)], s && ["Sent over the network", size(s.sent)], ["Records", plural(g.rows, "record")], ["Read from", `${file}, table ${APPS}, rows with AppId ${g.app} and UserId ${g.user}`]); } }) });
+        }
+        swap = { appid: { type: "path", of: (v) => (v === null || v === undefined ? "" : nameOf(v)) }, userid: { type: "text", of: (v) => (v === null || v === undefined ? "" : accountOf(v)) } };
+        blob = (t, row) => (t === ids ? asSaid(row[column(ids, "IdIndex")]) : "");
+        notes.push(hourOf);
+      } else {
+        // ---- User Access Logging
+        const clients = db.find("CLIENTS"), dns = db.find("DNS"), inUse = db.find("ROLE_ACCESS"), roles = db.find("ROLE_IDS"), named = new Map(Object.entries(ROLES)), listed = [], hosts = new Map();
+        const value = (v, at) => (at >= 0 ? v[at] : null);
+        if (roles) { const id = column(roles, "RoleGuid"), name = column(roles, "RoleName"); db.scan(roles, (v) => { const key = guid(value(v, id)), text = words(value(v, name)); if (key && text) named.set(key, text); if (key) listed.push(key); }); }
+        const D = [];
+        if (dns) { const at = ["Address", "HostName", "LastSeen"].map((n) => column(dns, n)); db.scan(dns, (v) => { const d = { host: address(value(v, at[0])), name: words(value(v, at[1])), t: when(value(v, at[2])) }, was = hosts.get(d.host); D.push(d); if (d.host && d.name && (!was || d.t >= was.t)) hosts.set(d.host, d); }); }
+        if (clients) {
+          const at = ["RoleGuid", "TotalAccesses", "InsertDate", "LastAccess", "Address", "AuthenticatedUserName", "ClientName"].map((n) => column(clients, n)), days = clients.columns.map((c, i) => [Number((/^Day(\d{1,3})$/i.exec(c.name) || [])[1]), i]).filter((d) => d[0] >= 1 && d[0] <= 366).sort((x, y) => x[0] - y[0]), C = [], place = db.places(clients);
+          for (let i = 0; i < place.n; i++) {
+            const v = place.row(i);
+            if (!v) continue;
+            const id = guid(value(v, at[0]));
+            let on = 0;
+            for (const d of days) if (number(v[d[1]]) > 0) on++;
+            C.push({ i, first: when(value(v, at[2])), last: when(value(v, at[3])), user: words(value(v, at[5])), client: words(value(v, at[6])), host: address(value(v, at[4])), role: named.get(id) || id, id, total: Math.max(0, number(value(v, at[1]))), on });
+          }
+          const nameOf = (c) => { const h = hosts.get(c.host); return h ? h.name : c.client; };
+          top.push({ at: "clients", name: "Accounts and addresses that reached this server", note: plural(C.length, "row"), t: C.reduce((t, c) => Math.max(t, c.last), 0), says: "One row is one account from one address using one role of the server, for a year. Click a row for how many times on each day.",
+            make: () => grid({ n: C.length, first: "last", time: (i) => C[i].last || C[i].first, words: (i) => [C[i].user, C[i].host, nameOf(C[i]), C[i].role].join("\n"),
+              columns: [{ id: "last", label: "Last", type: "time", show: (i) => C[i].last }, { id: "first", label: "First", type: "time", show: (i) => C[i].first }, { id: "account", label: "Account", type: "text", show: (i) => C[i].user || "No account name" }, { id: "address", label: "Address", type: "text", show: (i) => C[i].host }, { id: "name", label: "Computer", type: "text", show: (i) => nameOf(C[i]) },
+                { id: "role", label: "Role", type: "text", show: (i) => C[i].role }, { id: "times", label: "Times", type: "number", show: (i) => C[i].total }, { id: "days", label: "Days", type: "number", show: (i) => C[i].on }],
+              filters: [{ id: "role", label: "Role", of: (i) => C[i].role, weigh: (i) => C[i].total }, { id: "account", label: "Account", of: (i) => C[i].user || "No account name" }],
+              more: (i) => { const c = C[i], v = place.row(c.i) || [], year = new Date((c.first || c.last) * 1000).getUTCFullYear(), each = days.filter((d) => number(v[d[1]]) > 0).map((d) => `${new Date(Date.UTC(year, 0, d[0])).toISOString().slice(0, 10)}: ${number(v[d[1]]).toLocaleString("en-GB")}`);
+                return facts(["Account", c.user || "No account name"], ["Address", c.host], ["Computer", nameOf(c)], ["Role", c.role], ["Role number", c.id], ["First", c.first ? second(c.first) : ""], ["Last", c.last ? second(c.last) : ""], ["Times", c.total.toLocaleString("en-GB")], (c.first || c.last) && ["On each day", each.join("\n")], ["Read from", `${file}, CLIENTS`]); } }) });
+        }
+        const L = [];
+        if (inUse) { const at = ["RoleGuid", "FirstSeen", "LastSeen"].map((n) => column(inUse, n)); db.scan(inUse, (v) => { const id = guid(value(v, at[0])); L.push({ id, name: named.get(id) || "", first: when(value(v, at[1])), last: when(value(v, at[2])) }); }); }
+        else for (const id of listed) L.push({ id, name: named.get(id) || "", first: 0, last: 0 });
+        if (inUse || roles) top.push({ at: "roles", name: inUse ? "Roles in use" : "Names of roles", note: plural(L.length, "role"), t: L.reduce((t, r) => Math.max(t, r.last), 0), make: () => grid({ n: L.length, unit: "roles", first: inUse ? "last" : "", words: (i) => L[i].name + "\n" + L[i].id,
+          columns: [{ id: "role", label: "Role", type: "text", show: (i) => L[i].name || "Not known" }, { id: "id", label: "Number", type: "code", show: (i) => L[i].id }, ...(inUse ? [{ id: "first", label: "First", type: "time", show: (i) => L[i].first }, { id: "last", label: "Last", type: "time", show: (i) => L[i].last }] : [])],
+          more: (i) => facts(["Role", L[i].name || "Not known"], ["Role number", L[i].id], ["Read from", `${file}, ${inUse ? "ROLE_ACCESS" : "ROLE_IDS"}`]) }) });
+        if (dns) top.push({ at: "names", name: "Names of addresses", note: plural(D.length, "name"), t: D.reduce((t, d) => Math.max(t, d.t), 0), make: () => grid({ n: D.length, unit: "names", first: "last", time: (i) => D[i].t, words: (i) => D[i].host + "\n" + D[i].name,
+          columns: [{ id: "address", label: "Address", type: "text", show: (i) => D[i].host }, { id: "name", label: "Computer", type: "text", show: (i) => D[i].name }, { id: "last", label: "Last seen", type: "time", show: (i) => D[i].t }], more: (i) => facts(["Address", D[i].host], ["Computer", D[i].name], ["Read from", `${file}, DNS`]) }) });
+        swap = { roleguid: { type: "text", of: (v) => { const id = guid(v); return named.has(id) ? named.get(id) : id; } }, address: { type: "text", of: address } };
+      }
+
+      // ---- any table, as it is stored
+      const tables = [...db.tables.values()].sort((x, y) => x.name.startsWith("MSys") - y.name.startsWith("MSys") || compare(TABLES[x.name] || "~" + x.name, TABLES[y.name] || "~" + y.name)), placed = new Map();
+      const placeOf = (t) => { if (!placed.has(t)) placed.set(t, db.places(t)); return placed.get(t); };
+      const hexed = (v, most) => `${plural(v.length, "byte")}: ${[...v.subarray(0, most)].map((c) => hex(c, 2)).join(" ")}${v.length > most ? " \u2026" : ""}`;
+      function tableView(t) {
+        const place = placeOf(t), day = t.columns.map((c) => /^Day\d{1,3}$/i.test(c.name)), kinds = t.columns.map((c, k) => {
+          const low = c.name.toLowerCase(), time = c.type === 8 || (c.type === 15 && /^(?:connectstarttime|eventtimestamp|starttime|endtime)$/.test(low)), other = !c.many && Object.hasOwn(swap, low) ? swap[low] : null;
+          if (other) return { type: other.type, show: other.of, stored: low !== "address" };
+          if (time) return { type: "time", show: when, stored: true };
+          if (c.many) return { type: "text", show: (v) => (Array.isArray(v) ? v.map((one) => plain(one, 16)).join("; ") : "") };
+          if (c.type === 5 || c.type === 15 ? /^(?:bytes(?:sent|recvd)|(?:fore|back)groundbytes(?:read|written))$/.test(low) : false) return { type: "size", show: number };
+          if ([1, 9, 10, 11, 12, 16].includes(c.type)) return { type: "text", show: (v, row) => (v instanceof Uint8Array && blob(t, row)) || plain(v, 16, c.type), stored: t === ids };
+          return { type: /^id|id$|flags$|hash$/i.test(c.name) ? "text" : "number", show: (v) => (typeof v === "number" ? v : plain(v, 16)) };   // in a damaged file it can be bytes
+        });
+        const shown = t.columns.map((c, k) => k).filter((k) => !day[k]).slice(0, MOST_COLUMNS), none = t.columns.map(() => null);
+        let held = -1, row = none;
+        const at = (i) => { if (held !== i) { row = place.row(i) || none; held = i; } return row; };
+        return grid({ n: place.n, first: "", words: (i) => { const v = at(i); return shown.map((k) => (kinds[k].type === "time" ? "" : kinds[k].show(v[k], v))).join("\n"); },
+          columns: shown.map((k) => ({ id: t.columns[k].name, label: t.columns[k].name, type: kinds[k].type, show: (i) => { const v = kinds[k].show(at(i)[k], at(i)); return kinds[k].type === "text" ? String(v) : v; },
+            by: (i) => { const raw = at(i)[k]; return typeof raw === "number" && kinds[k].type !== "path" && !kinds[k].stored || typeof raw === "bigint" ? raw : ((v) => (typeof v === "string" ? v.toLowerCase() : v))(kinds[k].show(raw, at(i))); } })),
+          more: (i) => { const v = at(i); return t.columns.flatMap((c, k) => {
+            const raw = v[k], one = kinds[k];
+            if (raw === null || raw === undefined || (day[k] && !number(raw))) return [];
+            const text = one.type === "time" ? (one.show(raw) ? second(one.show(raw)) : "") : one.type === "size" ? one.show(raw).toLocaleString("en-GB") + " bytes" : raw instanceof Uint8Array && !one.show(raw, v) ? "" : raw instanceof Uint8Array && one.show(raw, v) === plain(raw, 16, c.type) ? plain(raw, 512, c.type) : String(one.show(raw, v));
+            return facts([c.name, text], one.stored && [c.name + ", as stored", raw instanceof Uint8Array ? hexed(raw, 512) : String(raw)]);
+          }); } });
+      }
+      const plain = (v, most, type) => (v === null || v === undefined ? "" : v === true ? "Yes" : v === false ? "No" : v instanceof Uint8Array ? (type === 16 || v.length === 16 && type === 9 && !srum ? guid(v) : v.length ? hexed(v, most) : "") : typeof v === "string" ? v.replace(/\0+$/, "") : String(v));
+
+      if (srum) unclosed(db, notes, " (SRU*.log)"); else unclosed(db, notes, "");
+      trouble(db, notes);
+      const branchOf = ({ at, name, note, t }) => ({ at, name, note, t: t || 0 });
+      const inTables = () => tables.map((t) => ({ at: "tables/" + t.name, name: TABLES[t.name] || t.name, note: plural(placeOf(t).n, "row"), t: 0 }));
+      return { view(asking) {
+        const a = asking || {}, chosen = a.filters && typeof a.filters === "object" ? a.filters : {}, filters = {};
+        for (const id of Object.keys(chosen)) { const v = chosen[id]; filters[id] = (Array.isArray(v) ? v : v === null || v === undefined || v === "" ? [] : [v]).map(String); }
+        const whole = (v, usual) => (Number.isFinite(Number(v)) && v !== null && v !== "" && v !== undefined ? Math.max(0, Math.floor(Number(v))) : usual);
+        const ask = { q: typeof a.q === "string" ? a.q.trim() : "", filters, sort: String(a.sort || ""), desc: a.desc !== false, offset: whole(a.offset, 0), limit: Math.min(MOST_ROWS_SHOWN, whole(a.limit, 200)) }, crumbs = [{ at: "", name: title }], at = String(a.at || "");
+        const make = (key, how) => { if (!views.has(key)) views.set(key, how()); return views.get(key)(ask); };
+        db.again();                                            // long values are put together afresh for each question
+        const way = top.find((one) => one.at === at), table = at.startsWith("tables/") && tables.find((t) => t.name === at.slice(7));
+        if (way) return { title, at, crumbs: [...crumbs, { at, name: way.name }], ...make(at, way.make), notes: way.says ? [way.says] : [] };
+        // The hours of one program: the same rows as all of them, with the program already chosen.
+        const hours = top.find((one) => one.at === "hours"), program = at.slice(6);
+        if (hours && at.startsWith("hours/")) {
+          const v = views.get("hours") || views.set("hours", hours.make()).get("hours"), got = v({ ...ask, filters: { ...filters, program: [program] } });
+          return { title, at, crumbs: [...crumbs, { at: "hours", name: hours.name }, { at, name: lastPart(program) }], ...got, filters: got.filters.filter((f) => f.id !== "program"), notes: [] };
+        }
+        if (at === "tables") return { title, at, crumbs: [...crumbs, { at, name: "Tables" }], branches: inTables(), notes: ["Each table as it is stored. The numbers of programs and accounts are shown as their names."] };
+        if (table) return { title, at, crumbs: [...crumbs, { at: "tables", name: "Tables" }, { at, name: TABLES[table.name] || table.name }], ...make(at, () => tableView(table)), notes: TABLES[table.name] && !TABLES[table.name].includes(table.name) ? [`The database calls this table ${table.name}.`] : [] };
+        const branches = [...top.map(branchOf), { at: "tables", name: "Tables", note: plural(tables.length, "table"), t: 0 }];
+        return top.length ? { title, at: "", crumbs, branches, ...make(top[0].at, top[0].make), notes } : { title, at: "", crumbs, branches: inTables(), notes };
+      } };
+    }
+
+    return { read, look, database };
   }
   (root.TRAWL_READERS || (root.TRAWL_READERS = {})).srum = reader;
 })(typeof window !== "undefined" ? window : globalThis);

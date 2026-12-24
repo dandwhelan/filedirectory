@@ -1,6 +1,7 @@
 // Runs docs/evidence/links.js in Node on made-up shortcuts, jump lists, tasks and PowerShell history, and
 // prints what it read, as JSON. tests/test_evidence_links.py reads it. Every name, path and machine here is made up.
 // Usage: node evidence_links.js <repo> cases                 every made-up file and what the reader makes of it
+//        node evidence_links.js <repo> looks                each kind opened for a person: its rows, search, filters, order and pages
 //        node evidence_links.js <repo> programs              is each jump list AppID in the reader's table the checksum of its program?
 //        node evidence_links.js <repo> damaged               cut short, scrambled and looping files: nothing may hang or crash
 //        node evidence_links.js <repo> fixtures [write]      are tests/data/links the bytes the maker writes now? (write: write them)
@@ -49,6 +50,7 @@ const MORE_LINKS = {
   "folder.lnk": { target: "D:\\Projekte\\Übersicht 2026\\", label: "Dätä", serial: 0xdeadbeef, created: T - 9000 },
   "cd.lnk": { target: "F:\\setup.exe", drive: "cd", label: "INSTALL" },
   "deep share.lnk": { target: "\\\\fs01.example.internal\\Staff Files$\\HR\\2026\\Leavers & joiners (final).docx", name: "A made-up shortcut" },
+  "with an icon.lnk": { target: "C:\\Users\\Public\\Documents\\rota.docx", icon: "C:\\Windows\\System32\\shell32.dll", iconIndex: 4, show: 7, record: 48211, sequence: 3, machine: "ws01", mac: "02:00:5E:00:53:01", seen: T - 500000 },
 };
 const MANY = Array.from({ length: 300 }, (_, i) => ({ path: `C:\\Users\\j.example\\Documents\\Project ${i % 7}\\report ${i}.docx`, t: T - i * 97, count: 1 + (i % 9), machine: "ws01", args: i === 17 ? "x".repeat(3000) : "" }));
 const JUMP_FILES = {
@@ -166,6 +168,79 @@ function cases() {
   return out;
 }
 
+// ---- opening one file
+// Every secret below is made up, and none may come back from read() or look().
+const SECRETS = ["Example-Passw0rd", "Winter-Example-26", "hunter2example", "sk-example-0123456789abcdef", "exampletokenvalue99"];
+const DECODES = "IEX (New-Object Net.WebClient)", B64 = Buffer.from(DECODES, "utf16le").toString("base64");
+// Every field a shortcut can hold. The card is one of the addresses kept for examples (RFC 7042), with the bit set that says it was given out locally.
+const FULL = { ...LINKS["staff-list.xlsx.lnk"], args: "--api-key sk-example-0123456789abcdef /p:hunter2example --open", name: "Pay list", icon: "C:\\Windows\\System32\\shell32.dll", iconIndex: 4, show: 7, admin: true,
+  record: 48211, sequence: 3, mac: "02:00:5E:00:53:01", seen: T - 500000, movedFrom: true };
+const XML = (inside, top) => text(["<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">", ...(top || []), "  <Actions>", ...inside, "  </Actions>", "</Task>"]);
+const SECRET_TASK = XML(["    <Exec><Command>C:\\Tools\\sync.exe</Command><Arguments>--user svc --password Winter-Example-26 --quiet</Arguments></Exec>", "    <Exec><Command>net.exe</Command><Arguments>user helper Example-Passw0rd /add</Arguments></Exec>",
+  "    <Exec><Command>powershell.exe</Command><Arguments>-NoProfile -enc " + B64 + "</Arguments></Exec>"], ["  <RegistrationInfo><Description>Signs in with password=hunter2example</Description></RegistrationInfo>", "  <Principals><Principal id=\"A\"><UserId>FS01\\svc</UserId><LogonType>Password</LogonType></Principal></Principals>"]);
+const SECRET_HISTORY = ["whoami", "", "net use Z: \\\\FS01\\Finance /user:svc Example-Passw0rd", "$p = ConvertTo-SecureString 'Winter-Example-26' -AsPlainText -Force", "curl.exe -H 'Authorization: Bearer exampletokenvalue99' https://files.example/a",
+  "powershell -EncodedCommand " + B64, ".\\tool.exe --api-key sk-example-0123456789abcdef /p:hunter2example", "Get-Help about_Passwords", "wevtutil cl Security"];
+const COM = () => text(["<Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Actions><ComHandler><ClassId>{11111111-2222-3333-4444-555555555555}</ClassId></ComHandler></Actions></Task>"]);
+
+function looks() {
+  const out = {}, open = (bytes, w) => { const got = R.look(bytes, w); return got && got.view; }, AUTO = RECENT + "\\AutomaticDestinations", jumpName = "9b9cdc69c1c24e2b.automaticDestinations-ms", PS = HOME + "PowerShell\\PSReadLine";
+  out.shortcut = open(M.shortcut(FULL), where("staff-list.xlsx.lnk", RECENT, T - 86400, T))({});
+  out.plain = open(FIXTURES["staff-list.xlsx.lnk"](), where("x.lnk", "Users\\j.example\\Desktop", 0, T))({});
+  out.encodedLink = open(M.shortcut({ ...HIDDEN, args: "-nop -enc " + B64 }), where("x.lnk", "", 0, 0))({});
+  out.shareLink = open(M.shortcut(MORE_LINKS["mapped.lnk"]), where("x.lnk", "", 0, 0))({});
+  // A jump list: the whole of it, then each thing a person can ask of it.
+  const jump = open(M.jumpList({ entries: JUMPS }), where(jumpName, AUTO, 0, T));
+  out.jump = jump({});
+  out.jumpFind = jump({ q: "PAYROLL" });
+  out.jumpFilter = jump({ filters: { machine: ["ws01"] } });
+  out.jumpTwo = jump({ filters: { machine: ["ws01"], drive: ["A removable drive"] } });
+  out.jumpSort = jump({ sort: "count", desc: false });
+  out.jumpNoSuch = jump({ sort: "nothing", filters: { nothing: ["x"], machine: "ws01" }, offset: -5, limit: "many" });
+  const many = open(M.jumpList({ entries: MANY }), where(jumpName, AUTO, 0, T));
+  out.many = [{}, { offset: 200 }, { offset: 299, limit: 50 }, { offset: 5000 }, { limit: 5000 }, { limit: 0 }].map((ask) => { const v = many(ask); return { total: v.total, n: v.rows.length, first: v.rows[0] && v.rows[0].cells[1] }; });
+  out.manyLong = many({ q: "report 17.docx" });
+  out.jumpUnknown = open(M.jumpList({ entries: JUMPS }), where("00aabbccddeeff11.automaticDestinations-ms", AUTO, 0, T))({});
+  out.jumpEmpty = open(M.jumpList({ entries: [] }), where(jumpName, AUTO, 0, T))({});
+  out.custom = open(CUSTOM(), where("5d696d521de238c3.customDestinations-ms", RECENT + "\\CustomDestinations", 0, T))({});
+  out.customUnknown = open(CUSTOM(), where("00aabbccddeeff11.customDestinations-ms", RECENT + "\\CustomDestinations", 0, T))({});
+  // Tasks.
+  const task = open(FIXTURES.Updater(), where("Updater", TASKS, T, T, ""));
+  out.task = task({});
+  out.taskFile = task({ at: "xml" });
+  out.taskFind = task({ q: "rclone" });
+  const handler = where("Tidy", TASKS + "\\Microsoft\\Windows\\Example", 0, 0, "");
+  out.taskHandler = open(HANDLER, handler)({});
+  out.taskOneLine = open(COM(), handler)({ at: "xml" });
+  const secret = open(SECRET_TASK, where("Sync", TASKS, 0, 0, ""));
+  out.secretTask = secret({});
+  out.secretTaskFile = secret({ at: "xml" });
+  out.secretTaskRead = R.read(SECRET_TASK, where("Sync", TASKS, 0, 0, ""));
+  // A part of Windows with no date: said in task, with nothing to say about each of two hundred of them.
+  out.comWindows = R.read(COM(), handler);
+  out.comElsewhere = R.read(COM(), where("Mine", TASKS + "\\Example", 0, 0, ""));
+  out.nothing = R.read(XML([]), where("Empty", TASKS, 0, 0, ""));
+  // History.
+  const history = open(text(SECRET_HISTORY), where("ConsoleHost_history.txt", PS, 0, T));
+  out.history = history({});
+  out.historyMarked = history({ filters: { marked: ["yes"] } });
+  out.historyFind = history({ q: "FS01" });
+  out.historyFindSecret = history({ q: "Example-Passw0rd" }).total;
+  out.historyRead = R.read(text(SECRET_HISTORY), where("ConsoleHost_history.txt", PS, 0, T));
+  out.historyOldest = history({ sort: "n", desc: false, limit: 1 }).rows[0].cells;
+  out.historyEmpty = open(text(["", "", "  "]), where("ConsoleHost_history.txt", PS, 0, T))({});
+  // A web page's shortcut: Windows keeps the address in the list of ids and nowhere else.
+  const address = "https://intranet.example/payroll?token=exampletokenvalue99", n16 = (v) => [v & 255, v >> 8], wide = [...Buffer.from(address + "\0", "utf16le")], page = new Uint8Array(M.shortcut({ target: "C:\\x.txt" }).subarray(0, 76));
+  const item = [0x61, 0x80, ...n16(0), ...n16(0), ...wide], ids = [...n16(20), 0x1f, 0x68, 0x80, 0x53, 0x1c, 0x87, 0xa0, 0x42, 0x69, 0x10, 0xa2, 0xea, 8, 0, 0x2b, 0x30, 0x30, 0x9d, ...n16(item.length + 2), ...item, 0, 0];
+  page.set([0x81, 0, 0, 0], 20);
+  const web = Uint8Array.from([...page, ...n16(ids.length), ...ids, 0, 0, 0, 0]);
+  out.web = R.read(web, where("https--intranet.example-payroll&token=exampletokenvalue99.lnk", RECENT, T - 60, T));
+  out.webLook = open(web, where("intranet.lnk", RECENT, T - 60, T))({});
+  // The files as they are given to read() are not changed, and what is not one of these opens as nothing.
+  out.nulls = [R.look(new Uint8Array(0), where("x.lnk", RECENT)), R.look(text(["just some words"]), where("notes.txt", "")), R.look(text(["not a jump list"]), where(jumpName, AUTO))];
+  out.leaks = SECRETS.filter((s) => JSON.stringify(out).includes(s));
+  return out;
+}
+
 // ---- the table of programs
 // A jump list's AppID is a CRC-64 (as Windows' own, polynomial 0x92C64265D32139A4 reflected) of the program's
 // path in upper case, with the folders Windows knows written as their ids, or of the name the program gives
@@ -198,6 +273,50 @@ function programs() {
     [PF86 + "\\Adobe\\Reader 9.0\\Reader\\AcroRd32.exe", "Adobe Reader"], [PF86 + "\\Adobe\\Reader 10.0\\Reader\\AcroRd32.exe", "Adobe Reader"], [PF86 + "\\Adobe\\Reader 11.0\\Reader\\AcroRd32.exe", "Adobe Reader"],
     [PF86 + "\\VideoLAN\\VLC\\vlc.exe", "VLC media player"], [PF + "\\VideoLAN\\VLC\\vlc.exe", "VLC media player"], [PF + "\\Notepad++\\notepad++.exe", "Notepad++"], [PF86 + "\\Notepad++\\notepad++.exe", "Notepad++"],
     ["Microsoft.VisualStudioCode", "Visual Studio Code"], ["SimonTatham.PuTTY", "PuTTY"], [PF86 + "\\WinSCP\\WinSCP.exe", "WinSCP"], ["FileZilla.Client.AppID", "FileZilla"], [PF86 + "\\TeamViewer\\TeamViewer.exe", "TeamViewer"],
+    ["Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "Calculator"], ["Microsoft.WindowsStore_8wekyb3d8bbwe!App", "Microsoft Store"], ["Microsoft.ScreenSketch_8wekyb3d8bbwe!App", "Snipping Tool"],
+    ["Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", "Windows Terminal"], ["Microsoft.PowerShell_8wekyb3d8bbwe!App", "PowerShell"], ["Microsoft.Paint_8wekyb3d8bbwe!App", "Paint"],
+    ["Microsoft.MSPaint_8wekyb3d8bbwe!Microsoft.MSPaint", "Paint 3D"], ["Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "Media Player"],
+    ["Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo", "Films & TV"], ["Microsoft.XboxGamingOverlay_8wekyb3d8bbwe!App", "Game Bar"],
+    ["Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App", "Xbox"], ["windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel", "Settings"],
+    ["Microsoft.SecHealthUI_8wekyb3d8bbwe!SecHealthUI", "Windows Security"], ["Microsoft.Windows.SecHealthUI_cw5n1h2txyewy!SecHealthUI", "Windows Security"],
+    ["Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe!App", "Sticky Notes"], ["Microsoft.WindowsAlarms_8wekyb3d8bbwe!App", "Clock"], ["Microsoft.WindowsCamera_8wekyb3d8bbwe!App", "Camera"],
+    ["Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe!App", "Sound Recorder"], ["Microsoft.WindowsMaps_8wekyb3d8bbwe!App", "Maps"], ["Microsoft.Todos_8wekyb3d8bbwe!App", "Microsoft To Do"],
+    ["Microsoft.YourPhone_8wekyb3d8bbwe!App", "Phone Link"], ["Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe!App", "Feedback Hub"],
+    ["microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.mail", "Mail"], ["microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.calendar", "Calendar"],
+    ["Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows", "Outlook"], ["Microsoft.Office.OneNote_8wekyb3d8bbwe!microsoft.onenoteim", "OneNote"],
+    ["Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe!Microsoft.MicrosoftOfficeHub", "Microsoft 365"], ["MSTeams_8wekyb3d8bbwe!MSTeams", "Microsoft Teams"], ["com.squirrel.Teams.Teams", "Microsoft Teams"],
+    ["Microsoft.Copilot_8wekyb3d8bbwe!App", "Copilot"], ["Microsoft.SkypeApp_kzf8qxf38zg5c!App", "Skype"], ["Microsoft.SkyDrive.Desktop", "OneDrive"],
+    ["Microsoft.VisualStudioCodeInsiders", "Visual Studio Code"], ["com.squirrel.Discord.Discord", "Discord"], ["com.squirrel.slack.slack", "Slack"],
+    ["5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", "WhatsApp"], ["Telegram.TelegramDesktop", "Telegram"], ["SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify"],
+    ["Claude_pzs8sxrjxfjjc!Claude", "Claude"], ["zoom.us.Zoom Video Meetings", "Zoom"], ["Microsoft.Windows.Shell.RunDialog", "Run"], ["Brave", "Brave"], ["Chromium", "Chromium"],
+    ["ChromeBeta", "Google Chrome"], ["ChromeCanary", "Google Chrome"], ["MSEdge.UserData.Profile1", "Microsoft Edge"], ["MSEdge.UserData.Profile2", "Microsoft Edge"],
+    ["MSEdge.UserData.Profile3", "Microsoft Edge"], ["MSEdge.UserData.Profile4", "Microsoft Edge"], ["MSEdge.UserData.Profile5", "Microsoft Edge"], ["Chrome.UserData.Profile1", "Google Chrome"],
+    ["Chrome.UserData.Profile2", "Google Chrome"], ["Chrome.UserData.Profile3", "Google Chrome"], ["Chrome.UserData.Profile4", "Google Chrome"], ["Chrome.UserData.Profile5", "Google Chrome"],
+    ["Microsoft.Office.MSPUB.EXE.15", "Publisher"], ["Microsoft.Office.VISIO.EXE.15", "Visio"], ["Microsoft.Office.WINPROJ.EXE.15", "Project"], ["Microsoft.Office.lync.exe.15", "Skype for Business"],
+    [OFFICE + "16\\EXCEL.EXE", "Excel 2016"], [OFFICE + "16\\POWERPNT.EXE", "PowerPoint 2016"], [OFFICE + "16\\OUTLOOK.EXE", "Outlook 2016"], [OFFICE + "15\\POWERPNT.EXE", "PowerPoint 2013"],
+    [OFFICE + "15\\OUTLOOK.EXE", "Outlook 2013"], [PF + "\\Microsoft Office\\Office14\\POWERPNT.EXE", "PowerPoint 2010"], [PF + "\\Microsoft Office\\Office14\\OUTLOOK.EXE", "Outlook 2010"],
+    [PF + "\\Microsoft Office\\Office15\\WINWORD.EXE", "Word 2013"], [PF + "\\Microsoft Office\\Office15\\EXCEL.EXE", "Excel 2013"], [PF + "\\Microsoft Office\\Office16\\WINWORD.EXE", "Word 2016"],
+    [PF + "\\Microsoft Office\\Office16\\EXCEL.EXE", "Excel 2016"], [OFFICE + "12\\OUTLOOK.EXE", "Outlook 2007"], ["TheDocumentFoundation.LibreOffice.Writer", "LibreOffice Writer"],
+    ["TheDocumentFoundation.LibreOffice.Calc", "LibreOffice Calc"], ["TheDocumentFoundation.LibreOffice.Impress", "LibreOffice Impress"],
+    ["TheDocumentFoundation.LibreOffice.Startcenter", "LibreOffice"], [SYS + "\\cmd.exe", "Command Prompt"], [SYS86 + "\\cmd.exe", "Command Prompt"], [SYS + "\\calc.exe", "Calculator"],
+    [SYS + "\\mstsc.exe", "Remote Desktop"], [WIN + "\\regedit.exe", "Registry Editor"], [SYS + "\\Taskmgr.exe", "Task Manager"], [SYS + "\\mmc.exe", "Microsoft Management Console"],
+    [SYS + "\\WindowsPowerShell\\v1.0\\PowerShell_ISE.exe", "PowerShell ISE"], [SYS86 + "\\WindowsPowerShell\\v1.0\\PowerShell_ISE.exe", "PowerShell ISE"],
+    [SYS + "\\mshta.exe", "HTML Application host (mshta)"], [SYS + "\\wscript.exe", "Windows Script Host"], [SYS + "\\rundll32.exe", "rundll32"], [SYS + "\\xpsrchvw.exe", "XPS Viewer"],
+    [SYS + "\\charmap.exe", "Character Map"], [SYS + "\\msinfo32.exe", "System Information"], [PF + "\\Internet Explorer\\iexplore.exe", "Internet Explorer"],
+    [PF + "\\PowerShell\\7\\pwsh.exe", "PowerShell"], [PF + "\\Mozilla Firefox\\firefox.exe", "Firefox"], [PF + "\\WinSCP\\WinSCP.exe", "WinSCP"], [PF + "\\TeamViewer\\TeamViewer.exe", "TeamViewer"],
+    [PF86 + "\\AnyDesk\\AnyDesk.exe", "AnyDesk"], [PF + "\\RustDesk\\rustdesk.exe", "RustDesk"], [PF + "\\FileZilla FTP Client\\filezilla.exe", "FileZilla"],
+    [PF86 + "\\FileZilla FTP Client\\filezilla.exe", "FileZilla"], ["SimonTatham.Pageant", "Pageant"], ["SimonTatham.PuTTYgen", "PuTTYgen"], [PF + "\\PuTTY\\putty.exe", "PuTTY"],
+    [PF86 + "\\PuTTY\\putty.exe", "PuTTY"], [PF + "\\Wireshark\\Wireshark.exe", "Wireshark"], [PF86 + "\\Advanced IP Scanner\\advanced_ip_scanner.exe", "Advanced IP Scanner"],
+    [PF + "\\Everything\\Everything.exe", "Everything"], [PF86 + "\\Everything\\Everything.exe", "Everything"], [PF + "\\KeePass Password Safe 2\\KeePass.exe", "KeePass"],
+    [PF86 + "\\KeePass Password Safe 2\\KeePass.exe", "KeePass"], [PF + "\\KeePassXC\\KeePassXC.exe", "KeePassXC"], [PF + "\\Oracle\\VirtualBox\\VirtualBox.exe", "VirtualBox"],
+    [PF86 + "\\VMware\\VMware Workstation\\vmware.exe", "VMware Workstation"], [PF86 + "\\VMware\\VMware Player\\vmplayer.exe", "VMware Player"], [PF + "\\nodejs\\node.exe", "Node.js"],
+    [PF86 + "\\Adobe\\Acrobat DC\\Acrobat\\Acrobat.exe", "Adobe Acrobat"], [PF86 + "\\Adobe\\Acrobat 10.0\\Acrobat\\Acrobat.exe", "Adobe Acrobat"],
+    [PF86 + "\\Adobe\\Acrobat 11.0\\Acrobat\\Acrobat.exe", "Adobe Acrobat"], [PF86 + "\\Adobe\\Acrobat 9.0\\Acrobat\\Acrobat.exe", "Adobe Acrobat"],
+    [PF86 + "\\Foxit Software\\Foxit Reader\\FoxitReader.exe", "Foxit Reader"], [PF86 + "\\Foxit Software\\Foxit PDF Reader\\FoxitPDFReader.exe", "Foxit Reader"],
+    [PF + "\\SumatraPDF\\SumatraPDF.exe", "SumatraPDF"], [PF + "\\IrfanView\\i_view64.exe", "IrfanView"], [PF86 + "\\IrfanView\\i_view32.exe", "IrfanView"],
+    [PF + "\\paint.net\\PaintDotNet.exe", "Paint.NET"], [PF + "\\Sublime Text\\sublime_text.exe", "Sublime Text"], [PF + "\\Sublime Text 3\\sublime_text.exe", "Sublime Text"],
+    ["Apple.iTunes", "iTunes"], [PF86 + "\\Steam\\steam.exe", "Steam"], [PF86 + "\\Winamp\\winamp.exe", "Winamp"], [PF + "\\Windows Media Player\\wmplayer.exe", "Windows Media Player"],
+    [PF86 + "\\Windows Media Player\\wmplayer.exe", "Windows Media Player"], [PF86 + "\\Dropbox\\Client\\Dropbox.exe", "Dropbox"],
   ];
   const bytes = FIXTURES["9b9cdc69c1c24e2b.automaticDestinations-ms"](), said = (id) => R.read(bytes, where(id + ".automaticDestinations-ms", RECENT, 0, T)).what.replace(/^Jump list of /, "");
   const wrong = KNOWN.map(([textOf, name]) => [textOf, name, appId(textOf), said(appId(textOf))]).filter((row) => row[1] !== row[3]);
@@ -220,12 +339,19 @@ function damaged() {
     [CUSTOM(), where("5d696d521de238c3.customDestinations-ms", RECENT + "\\CustomDestinations", 0, T)],
     [FIXTURES.Updater(), where("Updater", TASKS, 0, 0, "")], [HANDLER, where("Tidy", TASKS, 0, 0, "")], [text(HISTORY), where("ConsoleHost_history.txt", PS, 0, T)],
   ];
-  const tally = { reads: 0, results: 0, nulls: 0, plainErrors: 0, otherErrors: [], slowest: 0 };
+  const tally = { reads: 0, results: 0, nulls: 0, plainErrors: 0, otherErrors: [], slowest: 0, opened: 0, openErrors: 0, differ: 0 };
   const attempt = (bytes, w) => {
     const started = process.hrtime.bigint();
     tally.reads++;
-    try { const got = R.read(bytes, w); if (got === null) tally.nulls++; else { JSON.stringify(got); tally.results++; } }
+    let got;
+    try { got = R.read(bytes, w); if (got === null) tally.nulls++; else { JSON.stringify(got); tally.results++; } }
     catch (e) { if (e && e.constructor === Error && /^[A-Z].*\.$/.test(e.message)) tally.plainErrors++; else if (tally.otherErrors.length < 5) tally.otherErrors.push(String(e && e.stack || e).slice(0, 300)); }
+    // Opened as well, with every kind of question: it must open whenever read() gives something.
+    try {
+      const file = R.look(bytes, w);
+      if (file) { tally.opened++; for (const ask of [{}, { q: "e", offset: 1, limit: 5 }, { at: "xml" }]) { const v = file.view(ask); if (!v.title || !(v.text !== undefined || v.rows.length <= v.total)) throw new TypeError("a view with no title or too many rows"); JSON.stringify(v); } }
+      if (got !== undefined && !file !== !got) tally.differ++;
+    } catch (e) { if (e && e.constructor === Error && /^[A-Z].*\.$/.test(e.message)) tally.openErrors++; else if (tally.otherErrors.length < 5) tally.otherErrors.push("look: " + String(e && e.stack || e).slice(0, 300)); }
     tally.slowest = Math.max(tally.slowest, Number(process.hrtime.bigint() - started) / 1e6);
   };
   for (const [bytes, w] of files) {
@@ -280,7 +406,7 @@ function write(folder) {
   for (const [name, link] of Object.entries({ ...LINKS, ...MORE_LINKS })) {
     put(name, M.shortcut(link));
     const isFolder = link.target.endsWith("\\"), target = isFolder ? link.target.slice(0, -1) : link.target;
-    out.shortcuts[name] = { target, args: link.args || "", dir: isFolder ? "" : target.slice(0, target.lastIndexOf("\\")).replace(/^([a-z]:)$/i, "$1\\"), name: link.name || "" };
+    out.shortcuts[name] = { target, args: link.args || "", dir: isFolder ? "" : target.slice(0, target.lastIndexOf("\\")).replace(/^([a-z]:)$/i, "$1\\"), name: link.name || "", icon: (link.icon || "") + "," + (link.iconIndex || 0), style: link.show || 1 };
   }
   for (const [name, list] of Object.entries(JUMP_FILES)) { put(name, M.jumpList(list)); out.jumps[name] = { version: list.version || 4, paths: list.entries.map((e) => e.path) }; }
   for (const [name, task] of Object.entries(TASK_FILES)) {
@@ -292,7 +418,7 @@ function write(folder) {
   return out;
 }
 
-const run = { cases, programs, damaged, fixtures: () => fixtures(rest[0] === "write"), write: () => write(rest[0]),
+const run = { cases, looks, programs, damaged, fixtures: () => fixtures(rest[0] === "write"), write: () => write(rest[0]),
   read: () => { try { return R.read(new Uint8Array(fs.readFileSync(rest[0])), where(rest[1], rest[2] || "", +rest[3] || 0, +rest[4] || 0)); } catch (e) { return { error: String(e.message) }; } } }[what];
 if (!run) { console.error("Not a command: " + what); process.exit(1); }
 process.stdout.write(JSON.stringify(run()));

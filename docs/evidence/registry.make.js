@@ -51,6 +51,14 @@
 // typedUrls([{ url, t }]) gives the two keys of Internet Explorer's typed addresses, newest first. PuTTY and WinSCP
 // sessions and the time zone are plain values: see tests/evidence_registry.js for all of them in use.
 //
+// A machine copied while it runs has hives that are behind the times, with the newest changes in the .LOG1 and
+// .LOG2 files beside each. `behind` makes all three from the same hive at several moments, oldest first:
+//   const { bytes, logs } = make.behind([make.hive({ keys: before }), make.hive({ keys: after }), make.hive({ keys: later })]);
+// bytes is the oldest, marked as not closed cleanly, and logs is [log1, log2], a set of changes for each later moment.
+// A second argument may have: first (the number of the first set, 41), numbers (each set's own number, to leave a gap),
+// split (how many sets go in the first log; the rest go in the second, which is empty when there are none),
+// swap (true for the older sets in .LOG2) and old (true for the kind of log Windows 8 and before kept: one set, in .LOG1).
+//
 // Times are Unix seconds. A shell item keeps its times to two seconds.
 (function (root) {
   "use strict";
@@ -89,6 +97,15 @@
     const upper = (name) => Array.from({ length: name.length }, (unused, i) => { const up = name[i].toUpperCase(); return up.length === 1 ? up : name[i]; }).join("");
     // A name with only Latin-1 letters is kept one byte a letter.
     const named = (name) => /^[\x00-\xff]*$/.test(name) ? { bytes: Uint8Array.from(name, (c) => c.charCodeAt(0)), short: true } : { bytes: wide(name, false), short: false };
+
+    // The header ends with a sum of what is before it.
+    function checked(b) {
+      const dv = new DataView(b.buffer);
+      let sum = 0;
+      for (let o = 0; o < 508; o += 4) sum ^= dv.getUint32(o, true);
+      dv.setUint32(508, sum === -1 ? 0xfffffffe : sum === 0 ? 1 : sum >>> 0, true);
+      return b;
+    }
 
     function hive({ keys = {}, name = "ROOT", t = 1767225600, dirty = false, minor = 5 } = {}) {
       const node = (called) => ({ name: called, order: upper(called), t, values: new Map(), kids: new Map() });
@@ -209,9 +226,7 @@
       dv.setUint32(0x24, first.off, true);
       dv.setUint32(0x28, size, true);
       dv.setUint32(0x2c, 1, true);
-      let sum = 0;
-      for (let o = 0; o < 508; o += 4) sum ^= dv.getUint32(o, true);
-      dv.setUint32(508, sum === -1 ? 0xfffffffe : sum === 0 ? 1 : sum >>> 0, true);
+      checked(out);
       for (const bin of bins) {
         const start = 4096 + bin.at;
         let o = start + 32;
@@ -223,6 +238,66 @@
         if (o < start + bin.size) dv.setInt32(o, start + bin.size - o, true); // what is left of the bin is one free cell
       }
       return out;
+    }
+
+    // ---- the logs beside a hive
+    // The hash Windows puts on each set of changes: Marvin32, with a starting number that is always the same.
+    function marvin(b, from, to) {
+      const dv = new DataView(b.buffer), turn = (v, by) => (v << by) | (v >>> (32 - by));
+      let lo = 0x7a4e55c5, hi = 0x82ef4d88 | 0, rest = 0x80, o = from;
+      const mix = (v) => { lo = (lo + v) | 0; hi ^= lo; lo = (turn(lo, 20) + hi) | 0; hi = turn(hi, 9) ^ lo; lo = (turn(lo, 27) + hi) | 0; hi = turn(hi, 19); };
+      for (; o + 4 <= to; o += 4) mix(dv.getInt32(o, true));
+      for (let i = to - 1; i >= o; i--) rest = (rest << 8) | b[i];
+      mix(rest); mix(0);
+      return join(le(lo >>> 0, 4), le(hi >>> 0, 4));
+    }
+    // A hive's header with other numbers in it. A log starts with the same one, cut to 512 bytes, with its own type.
+    function header(b, one, two, type, length) {
+      const out = b.slice(0, length), dv = new DataView(out.buffer);
+      dv.setUint32(4, one, true);
+      dv.setUint32(8, two, true);
+      dv.setUint32(0x1c, type, true);
+      return checked(out);
+    }
+    // Where a hive has changed since it was as `from`, in whole pages of 4,096 bytes: [offset after the header, length], ...
+    function changes(from, to) {
+      const out = [];
+      for (let o = 4096; o < to.length; o += 4096) {
+        if (o + 4096 <= from.length && to.subarray(o, o + 4096).every((c, i) => c === from[o + i])) continue;
+        const last = out[out.length - 1];
+        if (last && last[0] + last[1] === o - 4096) last[1] += 4096; else out.push([o - 4096, 4096]);
+      }
+      return out;
+    }
+    function behind(moments, { first = 41, numbers = moments.slice(1).map((unused, i) => first + i), split = numbers.length, swap = false, old = false } = {}) {
+      const bytes = join(header(moments[0], first, first - 1, 0, 4096), moments[0].subarray(4096));
+      if (old) {
+        // A log of the older kind: "DIRT", then a bit for every 512 bytes of the hive that changed, then those bytes.
+        const now = moments[moments.length - 1], places = changes(moments[0], now), bits = new Uint8Array(Math.ceil((4 + (now.length - 4096) / 4096) / 512) * 512);
+        bits.set([0x44, 0x49, 0x52, 0x54]);
+        for (const [o, n] of places) for (let at = o / 512; at < (o + n) / 512; at++) bits[4 + (at >> 3)] |= 1 << (at & 7);
+        return { bytes, logs: [join(header(now, first, first, 1, 512), bits, ...places.map(([o, n]) => now.subarray(4096 + o, 4096 + o + n)), new Uint8Array(4096 - 512 - bits.length % 4096)), new Uint8Array(0)] };
+      }
+      const log = (from, to) => {
+        const out = from < to ? [header(bytes, numbers[from], numbers[from], 6, 512)] : [];
+        let end = 512;
+        for (let i = from; i < to; i++) {
+          // One set: its header, where each changed place is, the bytes themselves, and nothing up to the next 4,096.
+          const now = moments[i + 1], places = changes(moments[i], now), used = 40 + places.length * 8 + places.reduce((n, [, size]) => n + size, 0);
+          const whole = Math.ceil((end + used) / 4096) * 4096 - end, set = new Uint8Array(whole), dv = new DataView(set.buffer);
+          set.set([0x48, 0x76, 0x4c, 0x45]); // "HvLE"
+          [whole, 0, numbers[i], now.length - 4096, places.length].forEach((n, at) => dv.setUint32(4 + at * 4, n, true));
+          let o = 40 + places.length * 8;
+          places.forEach(([at, size], n) => { dv.setUint32(40 + n * 8, at, true); dv.setUint32(44 + n * 8, size, true); set.set(now.subarray(4096 + at, 4096 + at + size), o); o += size; });
+          set.set(marvin(set, 40, whole), 24);
+          set.set(marvin(set, 0, 32), 32);
+          out.push(set);
+          end += whole;
+        }
+        return join(...out);
+      };
+      const logs = [log(0, split), log(split, numbers.length)];
+      return { bytes, logs: swap ? logs.reverse() : logs };
     }
 
     // ---- values Windows writes in a format of its own
@@ -339,7 +414,7 @@
       return { [under + "TypedURLs"]: { t, values: each((one) => one.url) }, [under + "TypedURLsTime"]: { t, values: each((one) => fileTime(one.t || 0)) } };
     }
 
-    return { shellItem, shellItems, lastVisited, newestFirst, bag, typedUrls, hive, fileTime, wide, expand, rot13, userAssist, bam, usbTime, shimCache, officeItem, systemTime, mruList, recentDoc, samUser, samRid, samMachine };
+    return { shellItem, shellItems, lastVisited, newestFirst, bag, typedUrls, hive, behind, fileTime, wide, expand, rot13, userAssist, bam, usbTime, shimCache, officeItem, systemTime, mruList, recentDoc, samUser, samRid, samMachine };
   }
   (root.TRAWL_MAKERS || (root.TRAWL_MAKERS = {})).registry = maker;
 })(typeof window !== "undefined" ? window : globalThis);

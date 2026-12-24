@@ -9,6 +9,10 @@
 //     created: 1773133200, modified: 1773358800, accessed: 1773358800, size: 48200,   // the target's own, not the shortcut's
 //     drive: "removable",            // or "fixed" (when left out), "network", "cd"
 //     label: "BACKUP", serial: "1A2B-3C4D", machine: "ws01", args: "", name: "" })
+//   // and, when asked for: icon: "C:\\Windows\\System32\\shell32.dll", iconIndex: 4, show: 7 (a button on the taskbar),
+//   // admin: true, record: 48211 and sequence: 3 (the target's record in the $MFT), and with a machine
+//   // mac: "02:00:5E:00:53:01", seen: 1773100000 (the card and the time in the numbers Windows follows a file by),
+//   // movedFrom: true (it was on another drive when it was given them)
 //   make.shortcut({ target: "\\\\FS01\\Finance\\Budget\\2026.xlsx", share: "\\\\FS01\\Finance", machine: "fs01" })
 //   make.shortcut({ target: "Z:\\Budget\\2026.xlsx", share: "\\\\FS01\\Finance" })   // a share mapped as drive Z:
 //
@@ -19,6 +23,7 @@
 //
 //   make.task({ name: "Updater", date: 1773358800, author: "FS01\\j.example", command: "C:\\Users\\Public\\rclone.exe",
 //     args: "copy D:\\Shares remote:backup", runAs: "SYSTEM", hidden: true,
+//     handler: "{11111111-2222-3333-4444-555555555555}",   // a part of Windows, by its class id, in place of a command
 //     trigger: "logon" })            // or "startup", "daily", "once", or { kind: "daily", at: 1773367200, every: 15 } (minutes)
 (function (root) {
   "use strict";
@@ -44,6 +49,8 @@
     // Made-up numbers that are always the same for the same words.
     const hash = (text, seed) => { let h = (0x811c9dc5 ^ seed) >>> 0; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0; return h; };
     const guid = (text, seed) => bytes(n32(hash(text, seed)), n32(hash(text, seed + 1)), n32(hash(text, seed + 2)), n32(hash(text, seed + 3)));
+    // A GUID of the first kind: a time, in 100 ns from 15 October 1582, and the address of a network card.
+    const timeGuid = (seconds, mac, turn) => { const t = (BigInt(Math.floor(seconds)) + 12219292800n) * 10000000n; return bytes(n32(Number(t & 0xffffffffn)), n16(Number((t >> 32n) & 0xffffn)), n16(0x1000 | Number((t >> 48n) & 0xfffn)), Uint8Array.of(0x80 | ((turn >>> 8) & 0x3f), turn & 255), Uint8Array.from(String(mac).split(/[:-]/), (x) => parseInt(x, 16))); };
     const dosTime = (seconds) => {
       if (!seconds) return zeros(4);
       const d = new Date(seconds * 1000);
@@ -87,7 +94,7 @@
         const last = i === parts.length - 1, dir = !last || isFolder, short = z(shortName(name));
         const first = bytes(Uint8Array.of(dir ? 0x31 : 0x32, 0), n32(last && !dir ? o.size >>> 0 : 0), dosTime(last ? o.modified : o.created), n16(dir ? 0x10 : 0x20), short, zeros(short.length & 1));
         // The long name, in the block Windows 8.1 and later write (version 9).
-        const block = bytes(n16(9), n32(0xbeef0004), dosTime(o.created), dosTime(o.accessed), n16(0x2e), zeros(2), zeros(8), zeros(8), n16(0), zeros(4), zeros(4), zw(name), n16(2 + first.length));
+        const block = bytes(n16(9), n32(0xbeef0004), dosTime(o.created), dosTime(o.accessed), n16(0x2e), zeros(2), last && o.record ? bytes(n32(o.record), n16(0), n16(o.sequence || 1)) : zeros(8), zeros(8), n16(0), zeros(4), zeros(4), zw(name), n16(2 + first.length));
         items.push(item(bytes(first, n16(block.length + 2), block)));
       });
       const all = bytes(...items, zeros(2));
@@ -126,14 +133,15 @@
 
       const ids = letter ? idList(path, "", isFolder, o) : unc && isPlain(share) ? idList(path, share, isFolder, o) : null;
       const text = (s) => bytes(n16(s.length), wide(s));
-      const flags = (ids ? 1 : 0) | 2 | (title ? 4 : 0) | (parent ? 0x10 : 0) | (args ? 0x20 : 0) | 0x80;
+      const flags = (ids ? 1 : 0) | 2 | (title ? 4 : 0) | (parent ? 0x10 : 0) | (args ? 0x20 : 0) | (o.icon ? 0x40 : 0) | 0x80 | (o.admin ? 0x2000 : 0);
       const head = bytes(n32(0x4c), Uint8Array.of(1, 0x14, 2, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46), n32(flags), n32(isFolder ? 0x10 : 0x20),
-        fileTime(o.created), fileTime(o.accessed), fileTime(o.modified), n32(isFolder ? 0 : o.size >>> 0), n32(0), n32(1), zeros(12));
+        fileTime(o.created), fileTime(o.accessed), fileTime(o.modified), n32(isFolder ? 0 : o.size >>> 0), n32(o.iconIndex || 0), n32(o.show || 1), zeros(12));
       // The tracker block: the machine the target was on, and numbers that follow the file if it is moved.
       const name = o.machine ? plain(String(o.machine).slice(0, 15)) : null, machine = zeros(16);
       if (name) machine.set(name);
-      const tracker = name ? bytes(n32(0x60), n32(0xa0000003), n32(0x58), n32(0), machine, guid(path.slice(0, 3), 1), guid(path, 5), guid(path.slice(0, 3), 1), guid(path, 5)) : zeros(0);
-      return bytes(head, ids || zeros(0), info, title ? text(title) : zeros(0), parent ? text(parent) : zeros(0), args ? text(args) : zeros(0), tracker, zeros(4));
+      const file = o.mac ? timeGuid(o.seen || 0, o.mac, hash(path, 5)) : guid(path, 5);
+      const tracker = name ? bytes(n32(0x60), n32(0xa0000003), n32(0x58), n32(0), machine, guid(path.slice(0, 3), 1), file, guid(o.movedFrom ? "another drive" : path.slice(0, 3), 1), file) : zeros(0);
+      return bytes(head, ids || zeros(0), info, title ? text(title) : zeros(0), parent ? text(parent) : zeros(0), args ? text(args) : zeros(0), o.icon ? text(String(o.icon)) : zeros(0), tracker, zeros(4));
     }
 
     // ---- compound file
@@ -296,10 +304,8 @@
         "    <Priority>7</Priority>",
         "  </Settings>",
         "  <Actions Context=\"Author\">",
-        "    <Exec>",
-        `      <Command>${esc(o.command || "")}</Command>`,
-        ...(o.args ? [`      <Arguments>${esc(o.args)}</Arguments>`] : []),
-        "    </Exec>",
+        ...(o.handler ? ["    <ComHandler>", `      <ClassId>${esc(o.handler)}</ClassId>`, "    </ComHandler>"]
+          : ["    <Exec>", `      <Command>${esc(o.command || "")}</Command>`, ...(o.args ? [`      <Arguments>${esc(o.args)}</Arguments>`] : []), "    </Exec>"]),
         "  </Actions>",
         "</Task>",
       ];

@@ -24,12 +24,14 @@ const (
 	tokenElevationClass    = 20         // TokenElevation
 	errorVirusInfected     = syscall.Errno(225)
 	errorVirusDeleted      = syscall.Errno(226)
+	driveFixed             = 3 // DRIVE_FIXED
 	shareAll               = syscall.FILE_SHARE_READ | syscall.FILE_SHARE_WRITE | syscall.FILE_SHARE_DELETE
 )
 
 var (
 	kernel32           = syscall.NewLazyDLL("kernel32.dll")
 	procIsWow64Process = kernel32.NewProc("IsWow64Process")
+	procGetDriveType   = kernel32.NewProc("GetDriveTypeW")
 
 	wow64Once sync.Once
 	wow64     bool
@@ -95,6 +97,62 @@ func openForRead(path string) (*os.File, error) {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: errors.New("could not use the file handle")}
 	}
 	return f, nil
+}
+
+// otherDrive opens another disk of this machine for ordinary reads. It returns
+// nil for anything that is not a fixed disk: a network drive would mean
+// contacting another machine.
+func otherDrive(letter string) Source {
+	root := letter + `:\`
+	name, err := syscall.UTF16PtrFromString(root)
+	if err != nil || procGetDriveType.Find() != nil {
+		return nil
+	}
+	if kind, _, _ := procGetDriveType.Call(uintptr(unsafe.Pointer(name))); kind != driveFixed {
+		return nil
+	}
+	return &osSource{root: root}
+}
+
+// transcriptFolder is the folder that policy sends PowerShell transcripts to,
+// or nothing. It is read from the registry of the running system.
+func transcriptFolder() string {
+	for _, sub := range []string{
+		`SOFTWARE\Policies\Microsoft\Windows\PowerShell\Transcription`,
+		`SOFTWARE\Policies\Microsoft\PowerShellCore\Transcription`,
+	} {
+		if v := registryText(sub, "OutputDirectory"); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// registryText reads one text value under HKEY_LOCAL_MACHINE, or nothing.
+func registryText(sub, value string) string {
+	subPtr, err := syscall.UTF16PtrFromString(sub)
+	if err != nil {
+		return ""
+	}
+	valuePtr, err := syscall.UTF16PtrFromString(value)
+	if err != nil {
+		return ""
+	}
+	var key syscall.Handle
+	if syscall.RegOpenKeyEx(syscall.HKEY_LOCAL_MACHINE, subPtr, 0, syscall.KEY_QUERY_VALUE|syscall.KEY_WOW64_64KEY, &key) != nil {
+		return ""
+	}
+	defer syscall.RegCloseKey(key)
+	var buf [2048]uint16
+	size := uint32(len(buf) * 2)
+	var kind uint32
+	if syscall.RegQueryValueEx(key, valuePtr, nil, &kind, (*byte)(unsafe.Pointer(&buf[0])), &size) != nil {
+		return ""
+	}
+	if kind != syscall.REG_SZ && kind != syscall.REG_EXPAND_SZ {
+		return ""
+	}
+	return strings.TrimSpace(syscall.UTF16ToString(buf[:size/2]))
 }
 
 // refusedAsMalware reports whether Windows refused a file because a security

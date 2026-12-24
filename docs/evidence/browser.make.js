@@ -7,12 +7,13 @@
 //   make.chrome({                     // the file `History`, the same for Chrome and Edge: its folder says which
 //     visits: [{ t: 1773358800, url: "https://files.example.com/", title: "Shared files", typed: true },
 //              { t: 1773358860, url: "https://files.example.com/a", title: "A" }],
-//         // `transition` gives Chrome's own number instead of `typed`; `device` is any text for a visit synced from elsewhere
+//         // `transition` gives Chrome's own number instead of `typed`; `device` is any text for a visit synced from elsewhere;
+//         // `spent` is how many seconds the page was open
 //     searches: [{ t: 1773358700, term: "how to copy a whole drive", url: "https://search.example.com/?q=copy" }],
 //         // `url` may be left out. A search is also a visit, to the page of results
 //     downloads: [{ t: 1773358900, path: "C:\\Users\\j.example\\Downloads\\tool.zip", url: "https://files.example.com/tool.zip", size: 4404019 }],
 //         // also: urls (the chain of addresses, in place of url), end, received, state (1 finished, 0 going, 2 cancelled,
-//         // 4 broken off), danger (Chrome's danger_type: 0 safe, 1 dangerous), page (the page it was on), referrer, mime
+//         // 4 broken off), danger (Chrome's danger_type: 0 safe, 4 what Edge leaves on ordinary files, 1 dangerous), page (the page it was on), referrer, mime
 //   })
 //
 //   make.firefox({ visits: [...], downloads: [...] })     // the file `places.sqlite`, with the same visits and downloads
@@ -171,7 +172,7 @@
       for (const v of byTime([...(visits || []), ...asked])) {
         const how = v.transition === undefined ? 0x30000000 + (v.typed ? 1 : 0) : v.transition, u = urls.see(v, (how & 255) === 1);
         // Chrome keeps the transition as a signed 32-bit number.
-        rows.push([rows.length + 1, u.id, chromeTime(v.t), 0, "", how | 0, 0, 0, 0, 0, v.device ? guid(v.device) : "", 0, 0, 0, 1, "", 0]);
+        rows.push([rows.length + 1, u.id, chromeTime(v.t), 0, "", how | 0, 0, Math.round((v.spent || 0) * 1e6), 0, 0, v.device ? guid(v.device) : "", 0, 0, 0, 1, "", 0]);
         if (v.term !== undefined && !terms.some((k) => k[1] === u.id)) terms.push([2, u.id, v.term, v.term.toLowerCase()]);
       }
       const saved = byTime(downloads), chains = [];

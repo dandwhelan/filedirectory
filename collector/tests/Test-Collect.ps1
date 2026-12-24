@@ -44,6 +44,13 @@ function Start-TestCollection([string]$Name, [bool]$Secrets, [bool]$ToolSettings
     $script:Elevated = $false          # so the fallbacks are never run by a test
     $script:IncludeSecrets = $Secrets
     $script:IncludeToolSettings = $ToolSettings
+    $script:IncludeScreens = $false
+    $script:SkipListing = $false
+    $script:OnlyLive = $false
+    $script:WebLogDays = 60
+    $script:WebLogMaxMB = 2048
+    $script:SystemRootDrive = $false
+    $script:TranscriptFolder = ''
     Invoke-FileCollection
 }
 
@@ -415,14 +422,158 @@ $targets = @($script:Errors | ForEach-Object { $_.Target })
 Check 'missing: a missing folder and a missing hive are reported, and nothing else' ($script:Errors.Count -eq 2 -and ($targets -ccontains ($script:Tree + 'Windows\Prefetch')) -and ($targets -ccontains ($script:Tree + 'Windows\System32\config\SOFTWARE')))
 Check 'missing: the rest is still collected' ($script:Files.Count -eq $wanted.Count - 3)
 
+# --- a machine with more on it: web servers, other browsers, strange places ---------
+$script:Tree = $script:Base + '\tree2\'
+$recent = [System.DateTime]::UtcNow.AddDays(-2)
+$old = [System.DateTime]::UtcNow.AddDays(-400)
+New-TestFile 'Windows\System32\inetsrv\config\applicationHost.config' '<configuration><system.applicationHost><sites><site name="shop" id="7"><application path="/"><virtualDirectory path="/" physicalPath="C:\sites\shop" /></application><logFile directory="C:\weblogs" /></site></sites></system.applicationHost></configuration>'
+New-TestFile 'xampp\apache\conf\httpd.conf' "ServerRoot `"C:/xampp/apache`"`r`nCustomLog `"D:/nowhere/access.log`" common`r`nErrorLog `"logs/error.log`"`r`n"
+$more = @(
+    'weblogs\W3SVC7\u_ex261201.log',
+    'xampp\apache\logs\access.log',
+    'Users\alice\AppData\Local\BraveSoftware\Brave-Browser\User Data\Default\History',
+    'Users\alice\AppData\Roaming\Opera Software\Opera Stable\History',
+    'Users\alice\AppData\Local\Vivaldi\User Data\Default\Bookmarks',
+    'Program Files\ScreenConnect\App_Data\Session.db',
+    'ProgramData\TightVNC\Server\Logs\tvnserver.log',
+    'Users\Public\notes.ps1',
+    'ProgramData\readme.txt'
+)
+$leave = @(
+    'weblogs\W3SVC7\u_ex200101.log',                       # too old
+    'Users\Public\my passwords.txt',                       # the name says what it holds
+    'Users\Public\report.docx',                            # a document
+    'Users\alice\AppData\Local\Temp\tool.exe',             # a program
+    'Users\alice\AppData\Local\BraveSoftware\Brave-Browser\User Data\Default\Login Data',
+    'Users\alice\AppData\Local\BraveSoftware\Brave-Browser\User Data\Default\Network\Cookies',
+    'Users\alice\AppData\Local\Microsoft\Terminal Server Client\Cache\bcache24.bmc'
+)
+foreach ($rel in ($more + $leave)) { New-TestFile $rel ('made up: ' + $rel); [System.IO.File]::SetLastWriteTimeUtc($script:Tree + $rel, $recent) }
+[System.IO.File]::SetLastWriteTimeUtc($script:Tree + 'weblogs\W3SVC7\u_ex200101.log', $old)
+New-TestFile 'sites\shop\index.aspx' 'made up'
+New-TestFile 'sites\shop\picture.png' 'made up'
+
+Start-TestCollection 'stage5' $false
+$got = @{}
+foreach ($f in $script:Files) { $got[$f.Path] = $f }
+$notGot = @($more | Where-Object { -not $got.ContainsKey('C/' + $_.Replace('\', '/')) })
+Check ('more: web logs, other browsers, remote tools and strange files are taken (missing: {0})' -f ($notGot -join ' | ')) ($notGot.Count -eq 0)
+$taken = @($leave | Where-Object { $got.ContainsKey('C/' + $_.Replace('\', '/')) })
+Check ('more: old logs, secrets, documents, programs and passwords are not ({0})' -f ($taken -join ' | ')) ($taken.Count -eq 0)
+Check 'more: the settings of the web servers are read and not taken' (-not $got.ContainsKey('C/Windows/System32/inetsrv/config/applicationHost.config') -and -not $got.ContainsKey('C/xampp/apache/conf/httpd.conf'))
+Check 'more: the pages of a site with code in them are listed' ($got.ContainsKey('Live/web_pages.csv') -and @(Import-Csv -LiteralPath ($script:LiveDir + '\web_pages.csv') | ForEach-Object { $_.Path }) -join '|' -like '*\sites\shop\index.aspx')
+$said = @{}
+foreach ($x in $script:NotCollected) { $said[$x.Source.Replace($script:Tree, '').Replace('C:\', '')] = $x.Reason }
+Check 'more: a name that says password is named and not opened' ($said.ContainsKey('Users\Public\my passwords.txt'))
+Check 'more: the pictures of other screens are named, with the switch' ([string]$said['Users\alice\AppData\Local\Microsoft\Terminal Server Client\Cache\bcache24.bmc'] -like '*-IncludeScreens*')
+Check 'more: an old log is named, with the switch' ([string]$said['weblogs\W3SVC7\u_ex200101.log'] -like '*-WebDays*')
+
+$looked = @(Get-Looked)
+$byId = @{}
+foreach ($l in $looked) { $byId[$l.Id] = $l }
+$items = @(foreach ($g in (Get-Catalogue)) { foreach ($i in $g.items) { $i } })
+Check 'looked: one line for every item of the catalogue' ($looked.Count -eq $items.Count -and $byId.Count -eq $items.Count)
+Check 'looked: what was found is counted' ($byId['chromium-history'].Copied -eq 2 -and $byId['iis-logs'].Copied -eq 1 -and $byId['iis-logs'].Bytes -gt 0 -and $byId['anydesk'].Found -eq 0)
+Check 'looked: what was left out says why' ($byId['mft'].Skipped -like 'only trawl-collect*' -and $byId['registry-secrets'].Skipped -like '*-IncludeSecrets' -and $byId['saved-rdp'].Skipped -like '*-IncludeToolSettings')
+Check 'looked: the bytes add up to the files taken' (($looked | Where-Object { $byId[$_.Id].Bytes -gt 0 } | ForEach-Object { $_.Bytes } | Measure-Object -Sum).Sum -eq (($script:Files | ForEach-Object { $_.Size } | Measure-Object -Sum).Sum))
+$summary = @(Get-Summary $looked)
+Check 'summary: a line for every group' ($summary.Count -ge @(Get-Catalogue).Count -and ($summary -join "`n") -like '*Web servers*')
+
+$script:SkipStrange = $true
+Start-TestCollection 'stage6' $false
+Check 'strange: -NoStrange leaves them, and says so' (@($script:Files | Where-Object { $_.Path -like 'C/Users/Public/*' }).Count -eq 0 -and @(Get-Looked | Where-Object { $_.Id -eq 'strange-files' })[0].Skipped -ceq '-NoStrange')
+$script:SkipStrange = $false
+
+# --- the list, and the live files -------------------------------------------------
+$text = (Write-Catalogue 6>&1 | ForEach-Object { [string]$_ }) -join "`n"
+$absent = @($items | Where-Object { -not $text.Contains($_.name) })
+Check ('list: every item is there (missing {0})' -f $absent.Count) ($absent.Count -eq 0)
+$source = [System.IO.File]::ReadAllText([System.IO.Path]::Combine((Split-Path -Parent $here), 'Collect-Trawl.ps1'))
+$known = @{}
+foreach ($i in $items) { foreach ($w in $i.where) { if ($w.StartsWith('Live\')) { $known[$w.Substring(5)] = $true } } }
+$made = @([regex]::Matches($source, '(?:Save-Table -File |Save-Text |Register-LiveFile )''([a-z_]+\.(?:csv|txt))''') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+$unlisted = @($made | Where-Object { -not $known.ContainsKey($_) })
+$unmade = @($known.Keys | Where-Object { $made -notcontains $_ })
+Check ('list: it has every live file the script writes, and no other ({0} | {1})' -f ($unlisted -join ', '), ($unmade -join ', ')) ($made.Count -gt 20 -and $unlisted.Count -eq 0 -and $unmade.Count -eq 0)
+
+# --- what is still set to run: the same cases as the program's tests -------------------
+# Commands an antivirus would react to are put together here, so that no file holds one.
+$filling = @{
+    '{window}' = '-w' + 'indowstyle hid' + 'den'; '{encoded}' = '-e' + 'nc ' + ('SQBFAFgA' * 6); '{word}' = 'hunter' + '2'; '{delete}' = 'r' + 'd /s /q'
+    '{fetch}' = '(New-Object Net.Web' + 'Client).Down' + 'loadStr' + 'ing(''http://a.example/x'')'
+}
+function Expand-Case([string]$Text) { foreach ($k in $filling.Keys) { $Text = $Text.Replace($k, $filling[$k]) }; return $Text }
+function New-CaseEntry($Case, [datetime]$At) {
+    $e = New-Entry @{ Kind = [string]$Case.kind; Name = [string]$Case.entry; Runs = (Expand-Case ([string]$Case.runs)); Where = [string]$Case.where; Value = [string]$Case.value }
+    foreach ($k in 'Program', 'Target', 'Exists', 'Signed') { $e[$k] = [string]$Case.$k }
+    $e.SetUp = $At.AddDays(-[int]$Case.days)
+    $e.Off = [bool]$Case.off
+    $e.Hidden = [bool]$Case.hidden
+    foreach ($s in @($Case.given)) { if ($s) { Add-Sign $e $s } }
+    return $e
+}
+$cases = [System.IO.File]::ReadAllText([System.IO.Path]::Combine((Split-Path -Parent $here), 'testdata\persist-cases.json')) | ConvertFrom-Json
+$madeUpNow = New-Object System.DateTime(2026, 5, 1, 12, 0, 0, [System.DateTimeKind]::Utc)
+foreach ($c in $cases.judge) {
+    $e = New-CaseEntry $c $madeUpNow
+    $since = $madeUpNow.AddYears(-3)
+    if ($c.installed) { $since = $madeUpNow.AddDays(-[int]$c.installed) }
+    Set-Rank $e $madeUpNow $since
+    $want = @(@($c.signs) + @($c.alsoSigns) | Where-Object { $_ } | Sort-Object)
+    Check ('persist: {0}: {1}, {2}' -f $c.name, $e.Rank, (@($e.Signs) -join ' ')) ($e.Rank -ceq $c.rank -and (@($e.Signs | Sort-Object) -join ' ') -ceq ($want -join ' '))
+}
+foreach ($c in $cases.hide) { $is = Hide-Secret (Expand-Case $c[0]); Check ('persist: hidden: ' + $is) ($is -ceq $c[1]) }
+foreach ($c in $cases.off) { $is = Get-TurnOff (New-CaseEntry $c[0] $madeUpNow); Check ('persist: how to turn off: ' + $is) ($is -ceq $c[1]) }
+foreach ($c in $cases.split) { $two = @(Split-Program $c[0]); Check ('persist: divided: ' + $c[0]) ($two[0] -ceq $c[1] -and $two[1] -ceq $c[2]) }
+Check 'persist: a name cannot send codes to the console' ((Format-Plain ('a' + [char]27 + '[2J' + [char]0x202E + "b`r`nc")) -ceq 'a[2Jb  c')
+
+# The list and the table, from made-up entries.
+$r = Get-PersistRules
+$some = New-Object System.Collections.ArrayList
+foreach ($c in $cases.judge) { [void]$some.Add((New-CaseEntry $c $madeUpNow)) }
+$app = New-Entry @{ Kind = 'service'; Name = 'AnyDesk'; Runs = 'x'; Program = 'C:\Program Files\AnyDesk\AnyDesk.exe'; Exists = 'yes'; Signed = 'yes'; Part = 'AnyDesk' }
+[void]$some.Add($app)
+$ranked = @(Get-Ranked $some $madeUpNow $madeUpNow.AddYears(-3))
+Check 'persist: a part of a remote access program is said once, under the program' ($app.Rank -ceq 'ordinary' -and $app.Why -like '*AnyDesk*')
+$ranks = @($ranked | ForEach-Object { $_.Rank })
+Check 'persist: what to look at first comes first' (($ranks -join ' ') -match '^(first ?)+(look ?)+(ordinary ?)+$')
+$screen = @(Get-ScreenList $ranked @('services (3)') @('tasks') $madeUpNow)
+$joined = (($screen -join ' ') -replace '\s+', ' ')
+Check ('persist: at most {0} items on the screen' -f $r.Show) (@($screen | Where-Object { $_ -match '^[ \d]\d\. ' }).Count -eq $r.Show -and $joined.Contains('more, in Live/persistence.csv'))
+Check 'persist: the advice, what was looked at and what could not be read are there' ($joined.Contains('keep the zip first') -and $joined.Contains('Looked at: services (3).') -and $joined.Contains('Could not be read: tasks.'))
+$none = ((Get-ScreenList @() @('services (3)') @() $madeUpNow) -join ' ') -replace '\s+', ' '
+Check 'persist: when nothing stands out it says so, and not that the machine is clean' ($none.Contains($r.words.none) -and $none -notmatch '\bclean\b')
+$columns = ($script:PersistColumns -join ',')
+Check 'persist: the columns are the ones the website reads' ($columns -ceq 'Rank,Kind,Name,Runs,Where,Account,SetUpUtc,Signed,Running,Why,TurnOff')
+# Nothing in the check may change the machine.
+$from = $source.IndexOf('# What is still set to run' + $(if ($source.Contains("`r`n")) { "`r`n" } else { "`n" }) + '# ---')
+$part = $source.Substring($from, $source.IndexOf('# collection.json and the zip', $from) - $from)
+$changes = @([regex]::Matches($part, '(?i)\b(?:Set-(?:Service|ItemProperty|Item|MpPreference|Content|Acl)|Remove-[A-Z]\w+|Stop-\w+|Disable-\w+|Start-Process|New-(?:Service|ItemProperty|Item)|Invoke-Expression|SetValue|DeleteSubKey|DeleteValue|CreateSubKey|Unregister-\w+|WriteAll\w+)\b') | ForEach-Object { $_.Value })
+Check ('persist: nothing in the check changes anything ({0})' -f ($changes -join ', ')) ($from -gt 0 -and $changes.Count -eq 0)
+
 # --- the whole run, with stand-ins for the parts that collect or zip ----------------
 $realLive = ${function:Invoke-LiveCollection}
 $realZip = ${function:Write-Zip}
 function Invoke-LiveCollection { Save-Text 'made-up.txt' 'made up' 'made up' }
 $script:LiveOnly = $true
+$script:Quiet = $true
+function Get-Still { return @{ List = $ranked; Looked = @('services (3)'); Away = @(); Screen = @(Get-ScreenList $ranked @('services (3)') @() $madeUpNow) } }     # not this machine
 $script:Out = $script:Base + '\run1'
 $code = @(Invoke-Main)
 Check 'run: a good run returns 0 and leaves only the zip' ($code[$code.Count - 1] -eq 0 -and [System.IO.Directory]::GetFiles($script:Out, '*.zip').Count -eq 1 -and [System.IO.Directory]::GetDirectories($script:Out).Count -eq 0)
+$beside = @([System.IO.Directory]::GetFiles($script:Out, '*-still-running.txt'))
+$zipName = [System.IO.Path]::GetFileNameWithoutExtension([System.IO.Directory]::GetFiles($script:Out, '*.zip')[0])
+Check 'run: the list of what is still set to run is beside the zip, named like it' ($beside.Count -eq 1 -and [System.IO.Path]::GetFileName($beside[0]) -ceq ($zipName + '-still-running.txt') -and [System.IO.File]::ReadAllText($beside[0]).Contains('Look at first'))
+$zip = [System.IO.Compression.ZipFile]::OpenRead([System.IO.Directory]::GetFiles($script:Out, '*.zip')[0])
+try {
+    $reader = New-Object System.IO.StreamReader($zip.GetEntry('Live/persistence.csv').Open())
+    try { $table = @($reader.ReadToEnd() | ConvertFrom-Csv) } finally { $reader.Dispose() }
+} finally { $zip.Dispose() }
+Check 'run: the table in the zip has every entry, the ordinary ones too' ($table.Count -eq $ranked.Count -and $table[0].Rank -ceq 'first' -and $table[$table.Count - 1].Rank -ceq 'ordinary' -and $table[0].TurnOff -ne '')
+$script:NoPersist = $true
+$script:Out = $script:Base + '\run1b'
+$code = @(Invoke-Main)
+Check 'run: -NoPersist leaves the list out' ($code[$code.Count - 1] -eq 0 -and [System.IO.Directory]::GetFiles($script:Out).Count -eq 1)
 function Write-Zip([string]$Folder, [string]$ZipPath) { throw 'made-up failure' }
 $script:Out = $script:Base + '\run2'
 $code = @(Invoke-Main 3>$null)

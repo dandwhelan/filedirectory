@@ -1,0 +1,57 @@
+// Runs docs/remember.js with stand-in storage and file handles, and prints what
+// it did as JSON for test_remember.py.
+"use strict";
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const source = fs.readFileSync(path.join(__dirname, "..", "docs", "remember.js"), "utf8");
+
+// ``storage`` is "on", "off" (any use throws) or "full" (writing throws).
+function open(storage) {
+  const kept = new Map();
+  const box = {
+    getItem: (k) => kept.has(k) ? kept.get(k) : null,
+    setItem: (k, v) => { if (storage === "full") throw new Error("full"); kept.set(k, String(v)); },
+    removeItem: (k) => kept.delete(k),
+  };
+  const context = { window: {}, setTimeout, clearTimeout };
+  if (storage === "off") Object.defineProperty(context, "sessionStorage", { get() { throw new Error("off"); } });
+  else context.sessionStorage = box;
+  vm.runInNewContext(source, context);
+  return { Remember: context.window.Remember, kept };
+}
+
+const file = (size, lastModified) => ({ size, lastModified });
+const fileHandle = (name, size, when) => ({ kind: "file", name, getFile: async () => file(size, when) });
+const folder = (name, ...inside) => ({ kind: "directory", name, async *entries() { for (const one of inside) yield [one.name, one]; } });
+
+(async () => {
+  const out = {};
+  for (const storage of ["on", "off", "full"]) {
+    const { Remember, kept } = open(storage);
+    // No indexedDB here at all, which is what storage being off looks like to it.
+    out[storage] = { wrote: Remember.write({ v: 1, label: "made" }), read: Remember.read(), put: await Remember.handles.put([1]),
+      get: await Remember.handles.get(), dropped: await Remember.handles.drop(), forgot: await Remember.forget(), left: [...kept.keys()].filter((k) => k !== "trawl-tab") };
+  }
+  const { Remember } = open("on");
+  const a = [{ path: "b/two", file: file(2, 20) }, { path: "a", file: file(1, 10) }];
+  const same = [...a].reverse();
+  const print = Remember.print(a);
+  out.print = {
+    order: print === Remember.print(same),
+    size: print !== Remember.print([a[0], { path: "a", file: file(3, 10) }]),
+    when: print !== Remember.print([a[0], { path: "a", file: file(1, 11) }]),
+    name: print !== Remember.print([a[0], { path: "c", file: file(1, 10) }]),
+    names: print.includes("two"),
+    untouched: a[0].path,
+  };
+  out.walked = (await Remember.filesFrom([folder("Case", fileHandle("z.csv", 1, 1), folder("sub", fileHandle("y", 2, 2))), fileHandle("a.csv", 3, 3)])).map((f) => f.path);
+  let asked = 0;
+  const locked = (answer) => ({ queryPermission: async () => "prompt", requestPermission: async () => { asked++; return answer; } });
+  out.allowed = {
+    open: await Remember.allowed([fileHandle("a", 1, 1), { queryPermission: async () => "granted" }], false),
+    quiet: await Remember.allowed([locked("granted")], false),
+    askedQuietly: asked,
+    yes: await Remember.allowed([locked("granted")], true),
+    no: await Remember.allowed([locked("denied")], true),
+  };
+  console.log(JSON.stringify(out));
+})();

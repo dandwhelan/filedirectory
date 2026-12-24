@@ -1,3 +1,4 @@
 # Built programs and collections. A collection holds evidence: never commit one.
 *.exe
 *.zip
+*-still-running.txt

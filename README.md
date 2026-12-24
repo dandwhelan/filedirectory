@@ -252,9 +252,9 @@ installs ScreenConnect, and a two-week one with everything in it. Each loads
 5,000 made-up business files and the files that break-in left, with made-up
 evidence of every kind Trawl reads beside them (a change journal, Prefetch,
 Recycle Bin records, registry hives, event logs, SRUM, server access logs,
-shortcuts, tasks, PowerShell and browser history, remote tool logs), all
-telling the same story,
-and opens on the time line. **The story** at the top says what happened, to check against
+shortcuts, tasks, PowerShell and browser history, remote tool logs, and web
+server logs for the web shell one), all telling the same story, and opens on the
+time line. **The story** at the top says what happened, to check against
 what was found.
 
 Investigate reads names, sizes and times only. A name is not proof, because
@@ -280,8 +280,11 @@ inside the tab, beside the file list:
 | Shortcuts and jump lists | `Recent` in each profile | Files, folders and drives that were opened, including ones on USB drives and network shares |
 | Scheduled tasks | `C:\Windows\System32\Tasks` | What is set to run by itself, its command, and who set it up |
 | PowerShell history | `ConsoleHost_history.txt` in each profile | The commands each account typed |
-| Browser history | `History` in a Chrome or Edge profile, `places.sqlite` for Firefox | Downloads and where they came from, pages visited, searches |
-| Remote tool logs and settings | AnyDesk and TeamViewer logs, `rclone.conf`, `setupapi.dev.log`, `.rdp` files, SSH `known_hosts` and `authorized_keys`, FileZilla and WinSCP settings, `hosts` | Remote control sessions, where a copying tool was set up to send to, USB drives being set up, and saved connections |
+| Browser history | `History` in any Chromium browser's profile (Chrome, Edge, Brave, Opera, Vivaldi and others), `places.sqlite` for Firefox and Tor | Downloads and where they came from, pages visited, searches |
+| Web server logs | IIS and HTTPERR, Apache, nginx, Tomcat and Exchange, wherever each is installed | Web shells, attacks and whether they were answered, passwords guessed, and large amounts sent out through the site |
+| Remote tool logs | AnyDesk, TeamViewer, Splashtop, Supremo, UltraViewer, Remote Utilities, Ammyy, LogMeIn, Action1, Level, Atera, RustDesk, RealVNC, TightVNC, UltraVNC, OpenSSH, ngrok, Cloudflare Tunnel, Tailscale | Who connected and when, files sent, commands run from the tool's console, tunnels opened |
+| Settings files | `rclone.conf`, ScreenConnect, SimpleHelp, MeshAgent, NetSupport and RustDesk settings, `.rdp` files, SSH `known_hosts` and `authorized_keys`, FileZilla and WinSCP, `hosts` | Where a tool was set up to send to or who controls it, and saved connections |
+| Windows' own text logs | `setupapi.dev.log`, the PCA lists in `C:\Windows\appcompat\pca`, Defender's `MPLog`, `pfirewall.log`, crash reports, PowerShell transcripts | USB drives being set up, programs started from the desktop, what Defender checked and found, crashes of programs from odd folders |
 
 Trawl never reads the `SECURITY` hive or password hashes, and never shows a
 password or key from a settings file such as `rclone.conf`: it says one is
@@ -289,23 +292,60 @@ there.
 
 ![The Evidence page: one question for each kind of record, and what was read](screenshots/evidence.jpg)
 
-The four steps run across the top: **Evidence**, **Triage**, **Investigate**
-and **Report**. Evidence asks one question for each kind of record ("How much
+The five steps run across the top: **Evidence**, **Triage**, **Investigate**,
+**Toolkit** and **Report**. Evidence asks one question for each kind of record ("How much
 data each program sent"), says what was read, and marks what is missing as
-**Not here** with where to find it. **Add files** reads what is open again
+**Not here** with where to find it. When the file list shows the machine never
+had it (an empty Recycle Bin, a server's logs on a laptop) it says **None to
+collect**, and why. **Add files** reads what is open again
 together with more. It also lists what the registry says about the machine,
 and the lists worth reading: typed commands, opened folders, searches, saved
 connections.
 
 No collection yet? [`collector/`](collector/README.md) has a PowerShell script
 and a small Go program that copy these records from a Windows machine into one
-zip. Both need to run as an administrator. Read that page first: it says what
-they leave behind, and that the raw-volume copy has not been run on a live
-machine yet. Settings files that can hold a saved password or token
+zip: 95 kinds of record, listed in full on that page and under **Everything the
+collector picks up** in Trawl. Both need to run as an administrator. Read that
+page first: it says what they leave behind and what has not been tested.
+Settings files that can hold a saved password or token
 (`rclone.conf`, WinSCP and FileZilla settings, saved `.rdp` files) are left
 behind unless asked for, and listed by path so you know to go back for them.
 
-What they say lands on the Investigate time line:
+**Still set to run.** At the end the collector lists what is set to start by
+itself on the machine and looks out of place: new services, hidden tasks,
+startup entries, remote access programs, Defender told to look away. It says why
+each stands out and how to turn it off, and never turns anything off itself.
+Trawl shows the same list at the top of the Evidence page.
+
+**Refresh and Back.** Back and Forward in the browser move between the places you
+have been: a step, a folder, a tool, a file opened in it. After a refresh in
+Chrome or Edge, Trawl opens the same files again and returns to where you were.
+It keeps the browser's own pointers to the files, on this computer, for a day at
+most, and never the files or what is in them. The browser may ask first whether
+it can read them again. Firefox and Safari have no such pointers: choose the same
+file again there and your place comes back. Made-up data comes back by itself.
+
+**Toolkit** opens each kind of record as a tool of its own: Prefetch, Amcache,
+the change journal, sign-ins, browser history, data sent, USB drives, web logs,
+everything set to start by itself, and so on. The first page puts them all on
+one line of days, so a day when three of them light up together is easy to see.
+In a tool you can search, filter by clicking, drag across the dates, sort, open
+a row for all it says and save the list as CSV. Any collected file opens too: step
+through a registry hive key by key, read an event log whole, open a browser's
+own database, or see every file a program loaded. Passwords, keys, cookies and
+tokens are shown as "(hidden)", and files that hold nothing else are not opened.
+
+![The Toolkit: every kind of record on the same 42 days](screenshots/toolkit.jpg)
+
+![One tool: every program with a Prefetch file, by when it last ran](screenshots/toolkit-prefetch.jpg)
+
+What they say lands on the Investigate time line. The **Show** buttons pick
+which records are on it (file list, journal, Prefetch, registry, event logs,
+browser history and the rest), one or several at a time. A finding that has a
+usual explanation, such as a driver that came with an installed program, is
+folded under **Looks ordinary** with the reason beside it, and still counted.
+The reason has to fit the whole path and the program's own name: a file called
+`teams.exe` in a public folder is not ordinary.
 
 - A finding gains what the evidence knows about that file: "Ran 14 times", the
   last runs, where it ran from, and when its name was created, renamed and
@@ -322,8 +362,9 @@ What they say lands on the Investigate time line:
   each step tagged by the record that says so. Beside it, **What to do next**
   lists the questions an investigator asks (how often did it run, which
   account, how much did it send, where was it set up to send to, who connected
-  with it, where did it come from) as answered, with the record that answered
-  it, or as open with the file to go and get.
+  with it, where did it come from) as **Already looked up for you**, with the
+  record that answered it, or **Left for you to do** with the file to go and
+  get. Buttons open the same records in the Toolkit.
 
   ![One finding: figures, what happened in order, and the questions answered or open](screenshots/finding.jpg)
 - **Report** shows the case report as it will be saved, beside four
@@ -359,13 +400,14 @@ library behind it. How far each has been checked:
 | Reader | Checked against | Not checked |
 | ------ | --------------- | ----------- |
 | Change journal, Prefetch, Recycle Bin | Made-up files in the real formats; the Prefetch decompressor against data Windows compressed | A collection from a live machine |
-| Registry | Windows' own offline registry library, on hives it wrote and on real hives (key and value counts) | A real `SYSTEM`, `SOFTWARE`, `SAM` or `Amcache.hve`; network folders in shellbags |
+| Registry | Windows' own offline registry library, on hives it wrote and on eight real ones, with their `.LOG` files put back: the same keys, times and values | A real `SAM`; network folders in shellbags |
 | Event logs | `Get-WinEvent`, on two real exported logs and on made-up ones: the same events | Logs from a break-in |
-| SRUM | Windows' own database engine: every row the same, on databases it built | A real `SRUDB.dat`; its log files are not read |
+| SRUM | Windows' own database engine: every row the same, on databases it built. One real `SRUDB.dat` reads without a fault | That real one against another tool; its log files are not read |
 | User Access Logging | Windows' own database engine: every row the same, on databases it built with the tables the public write-ups describe | A database from a real server, so the real column types and layout are unconfirmed |
 | Shortcuts, jump lists, tasks | Made-up files in the real formats | Files from a live machine |
-| Browser history | Python's `sqlite3`: the same rows | A real profile; a history with unsaved changes in its `-wal` file |
-| Remote tool logs | Made-up logs in each tool's format | A real log from any of the tools |
+| Browser history | Python's `sqlite3`: the same rows, on made-up files and two real profiles | Firefox and the less common browsers on a real machine |
+| Web server logs | Made-up logs in each format | A log from a real server; Exchange's layouts are from its documentation and may differ |
+| Remote tool logs and other text logs | Made-up logs in each format; every text file in one real collection opened | A real log from any remote tool. Several layouts come from partial descriptions, so a line may be missed. Logs of ScreenConnect, SimpleHelp, MeshAgent, Tactical RMM, NetSupport, GoTo and Radmin are named and can be opened, but not put on the time line |
 
 A reader that cannot make sense of a file says so on the Evidence page and
 reads the rest. Check anything that matters with the tool the **?** card names.
@@ -735,3 +777,17 @@ python3 -m unittest discover tests    # unit tests (a few need Node and are skip
 cd frontend && npx tsc -b             # TypeScript type-check
 cd frontend && npm run lint           # ESLint
 ```
+
+## Sources
+
+The names and places Trawl looks for were drawn from public work, checked and
+rewritten for this. No list is copied in whole.
+
+| Source | Licence | Used for |
+| ------ | ------- | -------- |
+| [LOLRMM](https://github.com/magicsword-io/LOLRMM) | Apache-2.0 | Remote access programs and where they keep their logs |
+| [LOLDrivers](https://github.com/magicsword-io/LOLDrivers) | Apache-2.0 | Drivers that attackers bring with them |
+| [KapeFiles](https://github.com/EricZimmerman/KapeFiles) | MIT | Where records are kept |
+| [ForensicArtifacts](https://github.com/ForensicArtifacts/artifacts) | Apache-2.0 | Where records are kept |
+| [Ransomware Tool Matrix](https://github.com/BushidoUK/Ransomware-Tool-Matrix) | CC BY 4.0 | Which tools ransomware crews have used |
+| [CISA advisories](https://www.cisa.gov/news-events/cybersecurity-advisories) and [The DFIR Report](https://thedfirreport.com) | Read, not copied | Which tools were seen in real cases |

@@ -86,6 +86,52 @@ can go and look for themselves.
 Keep at most 200,000 events from one file. When there are more, keep the newest
 and say how many were left out in `notes`.
 
+## Opening one file: `look`
+
+The Toolkit page lets a person open one collected file and read it. A reader
+that can do that gives a second function beside `read`:
+
+```js
+look(bytes, where)   // -> { view(ask) }, or null when the bytes are not this kind of file
+```
+
+`look` does the slow work once (find the tables, index the records) and
+`view(ask)` answers quickly each time the person clicks, searches or sorts. The
+worker keeps the last file or two that were opened. `ask` is
+
+```js
+{ at: "", q: "", filters: {}, sort: "", desc: true, offset: 0, limit: 200 }
+```
+
+`at` is where in the file to look: `""` is the top, and otherwise one of the
+`at` values the reader itself gave in `branches` or `crumbs`. `q` is text to look
+for. `filters` holds the choices made from the last view's `filters`, each a
+list of values: `{ id: ["4624", "4625"] }`; none, or an empty list, means all.
+`view` returns
+
+```js
+{ title: "SOFTWARE registry hive",       // what is open, in plain words
+  at: "Microsoft\\Windows",               // where this view is
+  crumbs: [{ at: "", name: "SOFTWARE" }, { at: "Microsoft", name: "Microsoft" }],  // the way back, top first; none when flat
+  branches: [{ at, name, note, t }],     // what can be stepped into from here (keys, tables), at most 2,000
+  columns: [{ id: "t", label: "When", type: "time" }],
+  rows: [{ cells: [], more: [{ label, value }] }],
+  total: 1234,                           // rows that match, not only the ones given
+  filters: [{ id: "id", label: "Event", options: [{ value: "4624", label: "4624 Signed in", n: 120 }] }],
+  text: "",                              // for a file best read as text, instead of rows
+  notes: ["..."] }                       // plain sentences
+```
+
+A column's `type` is `text`, `time` (a cell is Unix seconds, UTC, 0 when there is
+none), `size` (bytes), `number`, `path` or `code`. `cells` has one value for each
+column. `more` is everything else there is to say about the row, shown when it
+is clicked: put long values there and keep cells short (300 characters). Every
+part but `title` may be left out.
+
+`look` shows a person what the file says, so it is less picky than `read`, but
+it has the same limits: nothing may hang on a damaged file, and a password, key,
+token, cookie or password hash is never returned. Give `"(hidden)"` in its place.
+
 ## Writing made-up files
 
 A reader `x.js` comes with `x.make.js`, which writes made-up files in the real

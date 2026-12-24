@@ -2,6 +2,7 @@
 // tests/test_evidence_srum.py reads it. Every database it is given is made up.
 // Usage: node evidence_srum.js <repo> read <file> [name]      what the reader gives the page
 //        node evidence_srum.js <repo> few <file> <most>       the same, from a reader that keeps that many events, not 200,000
+//        node evidence_srum.js <repo> look <file> <json>      what the viewer answers to each question in the JSON, a list; null when it opens nothing
 //        node evidence_srum.js <repo> rows <file>             every row of every table, as tools/evidence/make_srum.py --rows writes them
 //        node evidence_srum.js <repo> harm <file> <seed>      the file cut short and spoilt in many ways: it must never hang or crash
 //        node evidence_srum.js <repo> make <json> <out> [ual|identity]
@@ -38,6 +39,11 @@ const where = { path: "C/" + folder.replace(/\\/g, "/") + "/" + name, folder, na
 
 if (what === "read") print(reader.read(bytes, where));
 
+if (what === "look") {
+  const opened = reader.look(bytes, where);
+  print(opened && JSON.parse(fs.readFileSync(extra, "utf8")).map((ask) => opened.view(ask)));
+}
+
 if (what === "few") {
   const text = window.TRAWL_READERS.srum.toString(), less = text.replace("MOST_EVENTS = 200000", "MOST_EVENTS = " + Number(extra));
   if (less === text) throw new Error("The reader no longer says MOST_EVENTS = 200000.");
@@ -59,7 +65,25 @@ if (what === "harm") {
   // A small generator with a seed, so a failure can be run again.
   let seed = Number(extra) || 1;
   const random = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor((seed / 4294967296) * n); };
-  const pageSize = reader.database(bytes).pageSize, tally = { tried: 0, read: 0, refused: 0, notOne: 0, slowest: 0, broke: [] };
+  const pageSize = reader.database(bytes).pageSize, tally = { tried: 0, read: 0, opened: 0, refused: 0, notOne: 0, slowest: 0, broke: [] };
+  // Every way into the file, a few questions each: a view must come back whole.
+  const right = (v, type) => (type === "time" || type === "size" || type === "number" ? v === "" || typeof v === "number" && Number.isFinite(v) || /^-?\d+$|^\d+ bytes?: |^(?:Yes|No)$/.test(v) : typeof v === "string" && !/undefined|NaN|\[object/.test(v));
+  const open = (name, b) => {
+    const opened = reader.look(b, where);
+    if (!opened) return;
+    const todo = [""], met = new Set();
+    while (todo.length) {
+      const at = todo.pop();
+      if (met.has(at)) continue;
+      met.add(at);
+      const v = opened.view({ at, limit: 20 }), c = v.columns || [];
+      for (const one of v.branches || []) todo.push(one.at);
+      const views = c.length ? [v, opened.view({ at, q: "rclone", limit: 5 }), opened.view({ at, sort: c[c.length - 1].id, desc: false, offset: 3, limit: 5 })] : [v];
+      for (const one of views) for (const row of one.rows || [])
+        if (row.cells.length !== c.length || row.cells.some((cell, i) => !right(cell, c[i].type)) || row.more.some((m) => typeof m.value !== "string")) { tally.broke.push(`${name}, ${at}: ` + JSON.stringify(row).slice(0, 400)); return; }
+    }
+    tally.opened++;
+  };
   const attempt = (name, b) => {
     const began = Date.now();
     tally.tried++;
@@ -74,6 +98,7 @@ if (what === "harm") {
       if (e instanceof Error && e.constructor === Error && /^This is an ESE database/.test(e.message)) tally.refused++;
       else tally.broke.push(name + ": " + String(e && e.stack || e).slice(0, 300));
     }
+    try { open(name, b); } catch (e) { if (!(e.constructor === Error && /^This is an ESE database/.test(e.message))) tally.broke.push(name + ", opened: " + String(e && e.stack || e).slice(0, 300)); }
     tally.slowest = Math.max(tally.slowest, Date.now() - began);
   };
   for (const cut of [0, 1, 100, 667, 668, 4095, pageSize, pageSize * 2, pageSize * 4 + 7, pageSize * 5, pageSize * 6 - 1, pageSize * 9, bytes.length >> 1, bytes.length - pageSize, bytes.length - 1])

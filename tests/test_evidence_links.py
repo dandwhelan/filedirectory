@@ -60,6 +60,7 @@ def at(text: str) -> int:
 
 
 T = at("2026-03-12 23:40:00")
+UNDATED = "This task does not say when it was made: the file's own times in the file list are the next place to look."
 
 
 def node(*args: str):
@@ -188,6 +189,7 @@ class Reader(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.c = node("cases")
+        cls.l = node("looks")
         if cls.c is None:
             raise unittest.SkipTest("Node 20 or newer is not installed")
 
@@ -293,7 +295,7 @@ class Reader(unittest.TestCase):
     def test_the_table_of_programs_is_what_windows_would_work_out(self):
         got = node("programs")
         self.assertEqual(got["wrong"], [])
-        self.assertEqual(got["checked"], 59)
+        self.assertEqual(got["checked"], 191)
         self.assertEqual((got["quickAccess"], got["padded"], got["unknown"], got["notAnId"]), ("File Explorer's Quick Access", "Notepad", "an unknown program", "an unknown program"))
 
     def test_empty_undated_and_long_jump_lists(self):
@@ -339,7 +341,7 @@ class Reader(unittest.TestCase):
         facts = {f["label"]: f["value"] for f in program["facts"]}
         self.assertEqual((program["first"], program["who"]), (0, "FS01\\svc-backup"))
         self.assertEqual((facts["Task"], facts["When"], facts["Runs as"]), ("\\Example\\Backup\\Sync", "Every day at 02:00, then every 15 minutes", "FS01\\svc-backup"))
-        self.assertIn("does not say when it was made", got["notes"][0])
+        self.assertEqual(got["notes"], [UNDATED])
         bare = {f["label"]: f["value"] for f in self.c["taskBare"]["programs"][0]["facts"]}
         self.assertEqual((self.c["taskBare"]["programs"][0]["path"], bare["Arguments"], bare["When"]), ("C:\\Program Files\\Example & Co\\run <1>.exe", "/a \"b c\" & d", "Only when something starts it"))
 
@@ -355,7 +357,26 @@ class Reader(unittest.TestCase):
         got = self.c["taskHandler"]
         self.assertNotIn("programs", got)
         self.assertNotIn("events", got)
-        self.assertIn("so no program is listed for it", got["notes"][0])
+        # A PC has two hundred tasks like it: what it starts is in `task`, and there is no note on each.
+        self.assertNotIn("notes", got)
+        self.assertEqual(got["task"], {"name": "\\Microsoft\\Windows\\Example\\Tidy", "program": "", "command": "", "handler": True, "off": True, "hidden": False,
+                                       "runsAs": "anyone in the Users group", "when": "When Windows signals a change (WnfStateChange); When the computer is idle", "author": ""})
+
+    def test_every_task_says_what_it_runs(self):
+        self.assertEqual(self.c["task"]["task"], {"name": "\\Updater", "program": "C:\\Users\\Public\\rclone.exe", "command": "C:\\Users\\Public\\rclone.exe copy D:\\Shares remote:backup", "handler": False, "off": False,
+                                                  "hidden": True, "runsAs": "SYSTEM, with the highest rights it has", "when": "When anyone signs in", "author": "FS01\\j.example"})
+        self.assertEqual((self.c["taskDeep"]["task"]["name"], self.c["taskDeep"]["task"]["author"]), ("\\Example\\Backup\\Sync", "Example Software Ltd"))
+        # A part of Windows, with no date and nothing else in the file.
+        got = self.l["comWindows"]
+        self.assertEqual((got["task"]["handler"], got["task"]["program"], got["task"]["command"]), (True, "", ""))
+        self.assertFalse({"notes", "events", "programs"} & set(got))
+        self.assertTrue(self.l["comElsewhere"]["task"]["handler"])
+        self.assertEqual(self.l["comElsewhere"]["notes"], [UNDATED])
+        self.assertEqual((self.l["nothing"]["task"]["handler"], self.l["nothing"]["notes"]), (False, ["This task has no program to run.", UNDATED]))
+        kinds = {name for name, got in self.c.items() if isinstance(got, dict) and got.get("what") == "Scheduled task"}
+        for name in kinds:
+            self.assertEqual(set(self.c[name]["task"]), {"name", "program", "command", "handler", "off", "hidden", "runsAs", "when", "author"}, name)
+        self.assertEqual(len(kinds), 7)
 
     def test_a_date_with_a_time_zone_is_put_in_utc(self):
         (made,) = self.events("taskZone", 1)
@@ -379,7 +400,7 @@ class Reader(unittest.TestCase):
             "wevtutil cl Security": "Clears an event log", "Clear-EventLog -LogName System": "Clears an event log",
             "vssadmin delete shadows /all /quiet": "Deletes shadow copies, Windows' own backups",
             ".\\rclone.exe copy D:\\Shares remote:backup": "Names rclone, which copies files to cloud storage",
-            "net user support Example-Passw0rd /add": "Adds an account",
+            "net user support (hidden) /add": "Adds an account",  # the password it was given is never shown
             "net localgroup administrators support /add": "Puts an account in an administrators group",
             "Remove-Item (Get-PSReadlineOption).HistorySavePath": "Clears or turns off this history",
             "Get-ChildItem C:\\Users\\Public": "", "Get-Help Set-ExecutionPolicy -Examples": "",
@@ -396,12 +417,143 @@ class Reader(unittest.TestCase):
         self.assertEqual((newest["title"], newest["count"], newest["longest"]), ("PowerShell commands typed", 200, 500))
         self.assertEqual(newest["first"][0], {"text": "wevtutil cl System", "note": "Clears an event log"})
         self.assertTrue(newest["first"][1]["text"].endswith("…"))
-        self.assertEqual((older["title"], older["first"]), ("Older PowerShell commands worth a look", [{"text": "net user early Example-Passw0rd /add", "note": "Adds an account"}]))
+        self.assertEqual((older["title"], older["first"]), ("Older PowerShell commands worth a look", [{"text": "net user early (hidden) /add", "note": "Adds an account"}]))
 
     def test_other_histories_and_other_encodings(self):
         self.assertEqual(self.only_list("historyOtherHost", "PowerShell commands typed")["rows"], [{"text": "whoami", "note": ""}])
         self.assertEqual(self.c["historyEmpty"], {"what": "PowerShell command history", "records": 0, "notes": ["The history is empty."]})
         self.assertEqual([row["text"] for row in self.only_list("historyWide", "PowerShell commands typed")["rows"]], ["wevtutil cl Security", "whoami"])
+
+    # Opening one file
+
+    @staticmethod
+    def fields(view):
+        return {row["cells"][0]: row["cells"][1] for row in view["rows"]}
+
+    def test_a_shortcut_opens_as_everything_it_holds(self):
+        got = self.l["shortcut"]
+        self.assertEqual((got["title"], got["total"], got["notes"], got["filters"]), ("Shortcut to staff-list.xlsx", len(got["rows"]), [], []))
+        self.assertEqual([c["label"] for c in got["columns"]], ["Field", "Value"])
+        f = self.fields(got)
+        self.assertEqual({k: f[k] for k in ("Target", "Arguments", "Working folder", "Icon", "Description", "Opens", "Runs as administrator")},
+                         {"Target": "E:\\Payroll\\staff-list.xlsx", "Arguments": "--api-key (hidden) /p:(hidden) --open", "Working folder": "E:\\Payroll", "Icon": "C:\\Windows\\System32\\shell32.dll, number 4",
+                          "Description": "Pay list", "Opens": "as a button on the taskbar", "Runs as administrator": "Yes"})
+        self.assertEqual((f["Target made"], f["Target last changed"], f["Target last opened"]), ("2026-03-10 16:06:40 UTC", "2026-03-12 22:40:00 UTC", "2026-03-12 23:40:00 UTC"))
+        self.assertEqual((f["Drive type"], f["Drive label"], f["Drive serial number"], f["Machine"]), ("A removable drive", "BACKUP", "1A2B-3C4D", "ws01"))
+        self.assertEqual((f["Network card address (MAC)"], f["Target given its number"], f["Moved from another drive"]), ("02:00:5E:00:53:01", "2026-03-07 04:46:40 UTC", "Yes"))
+        self.assertTrue(f["Target's number"].endswith("-02005e005301}"))
+        self.assertEqual((f["Target's record in the file table"], f["First opened"], f["Last opened"]), ("48,211, use 3", "2026-03-11 23:40:00 UTC", "2026-03-12 23:40:00 UTC"))
+        # One that was given no card, icon or move says nothing of them.
+        plain = self.fields(self.l["plain"])
+        self.assertFalse({"Network card address (MAC)", "Icon", "Moved from another drive", "Runs as administrator", "First opened"} & set(plain))
+        self.assertEqual(plain["Shortcut last changed"], "2026-03-12 23:40:00 UTC")
+        self.assertEqual(self.fields(self.l["encodedLink"])["Decoded"], "IEX (New-Object Net.WebClient)")
+        share = self.fields(self.l["shareLink"])
+        self.assertEqual((share["Network share"], share["Mapped as"]), ("\\\\FS01\\Finance", "Z:"))
+
+    def test_a_shortcut_to_a_web_page_gives_the_address(self):
+        last, first = self.l["web"]["events"]
+        self.assertEqual((last["what"], first["what"], last["t"], first["t"]), ("Web page opened", "Web page first opened", T, T - 60))
+        self.assertEqual((last["path"], last["detail"]), ("", "https://intranet.example/payroll?token=(hidden)"))
+        self.assertNotIn("notes", self.l["web"])
+        self.assertEqual(self.fields(self.l["webLook"])["Target"], "https://intranet.example/payroll?token=(hidden)")
+
+    def test_a_jump_list_opens_as_a_row_for_each_entry(self):
+        got = self.l["jump"]
+        self.assertEqual((got["title"], got["total"], got["sort"], got["desc"]), ("Jump list of Notepad", 3, "t", True))
+        self.assertEqual([c["label"] for c in got["columns"]], ["When", "Path", "Times opened", "Pinned", "Drive serial", "Machine"])
+        self.assertEqual([r["cells"] for r in got["rows"]], [[T, "C:\\Users\\j.example\\Documents\\notes.txt", 3, "", "25A0-5475", "ws01"], [T - 600, "E:\\Payroll\\staff-list.xlsx", 1, "Yes", "1A2B-3C4D", "ws01"],
+                                                             [T - 7200, "\\\\FS01\\Finance\\Budget\\2026.xlsx", 12, "", "", "fs01"]])
+        more = {m["label"]: m["value"] for m in got["rows"][1]["more"]}
+        self.assertEqual((more["Drive label"], more["Drive type"], more["Entry"]), ("BACKUP", "A removable drive", "2"))
+        self.assertEqual({f["id"]: [(o["label"], o["n"]) for o in f["options"]] for f in got["filters"]},
+                         {"drive": [("A fixed drive", 1), ("A network share", 1), ("A removable drive", 1)], "machine": [("ws01", 2), ("fs01", 1)], "pinned": [("Yes", 1), ("Not pinned", 2)]})
+        self.assertIn("AppID", self.l["jumpUnknown"]["notes"][0])
+        self.assertEqual((self.l["jumpEmpty"]["total"], self.l["jumpEmpty"]["notes"], self.l["jumpEmpty"]["filters"]), (0, ["This jump list is empty."], []))
+
+    def test_search_filters_order_and_pages(self):
+        paths = lambda name: [r["cells"][1].split("\\")[-1] for r in self.l[name]["rows"]]
+        self.assertEqual((paths("jumpFind"), self.l["jumpFind"]["total"]), (["staff-list.xlsx"], 1))
+        self.assertEqual(paths("jumpFilter"), ["notes.txt", "staff-list.xlsx"])
+        # What the other filters leave decides a choice's number, so a machine not ticked still says how many it has.
+        self.assertEqual([(o["value"], o["n"]) for f in self.l["jumpFilter"]["filters"] if f["id"] == "machine" for o in f["options"]], [("ws01", 2), ("fs01", 1)])
+        self.assertEqual(paths("jumpTwo"), ["staff-list.xlsx"])
+        self.assertEqual(paths("jumpSort"), ["staff-list.xlsx", "notes.txt", "2026.xlsx"])
+        self.assertEqual(paths("jumpNoSuch"), ["notes.txt", "staff-list.xlsx", "2026.xlsx"])
+        self.assertEqual([(m["total"], m["n"]) for m in self.l["many"]], [(300, 200), (300, 100), (300, 1), (300, 0), (300, 300), (300, 0)])
+        self.assertTrue(self.l["many"][1]["first"].endswith("report 200.docx"))
+        (long,) = self.l["manyLong"]["rows"]
+        self.assertEqual(len({m["label"]: m["value"] for m in long["more"]}["Arguments"]), 3000)
+
+    def test_a_custom_jump_list_opens_as_its_items(self):
+        got = self.l["custom"]
+        self.assertEqual([c["label"] for c in got["columns"]], ["Order", "Name", "Opens", "Arguments"])
+        self.assertEqual([r["cells"][1:] for r in got["rows"]], [["Payroll - Example Intranet", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "https://intranet.example/payroll"],
+                                                                 ["Upload - Example Files", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "https://files.example/upload"],
+                                                                 ["", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "--incognito"]])
+        self.assertEqual(self.l["customUnknown"]["title"], "Jump list of a program whose items start chrome.exe")
+
+    def test_a_task_opens_as_what_it_does_with_its_own_file_one_step_in(self):
+        got = self.l["task"]
+        f = self.fields(got)
+        self.assertEqual({k: f[k] for k in ("Task", "Runs", "Arguments", "Trigger", "Runs as", "Author", "Made", "Hidden", "Turned on")},
+                         {"Task": "\\Updater", "Runs": "C:\\Users\\Public\\rclone.exe", "Arguments": "copy D:\\Shares remote:backup", "Trigger": "When anyone signs in", "Runs as": "SYSTEM, with the highest rights it has",
+                          "Author": "FS01\\j.example", "Made": "2026-03-12 23:40:00", "Hidden": "Yes", "Turned on": "Yes"})
+        self.assertIn("highest rights", f["Run level"])
+        self.assertEqual([b["at"] for b in got["branches"]], ["xml"])
+        file = self.l["taskFile"]
+        self.assertEqual([c["at"] for c in file["crumbs"]], ["", "xml"])
+        self.assertTrue(file["text"].startswith("<?xml") and file["text"].endswith("</Task>"))
+        self.assertIn("      <Command>C:\\Users\\Public\\rclone.exe</Command>\n", file["text"])
+        self.assertEqual(self.fields(self.l["taskFind"]), {"Runs": "C:\\Users\\Public\\rclone.exe"})
+        # Written on one line, it is given a line for each element.
+        self.assertIn("\n  <Actions>\n    <ComHandler>\n      <ClassId>", self.l["taskOneLine"]["text"])
+        # What read() no longer says of each of Windows' own tasks is still said of one that is opened.
+        self.assertEqual(self.l["taskHandler"]["notes"], ["This task starts a part of Windows by its class id ({11111111-2222-3333-4444-555555555555}), not a program.", UNDATED])
+        self.assertEqual(self.fields(self.l["taskHandler"])["Starts a part of Windows"], "{11111111-2222-3333-4444-555555555555}")
+        many = self.fields(self.l["secretTask"])
+        self.assertEqual((many["Runs 1"], many["Runs 2"], many["Decoded 3"]), ("C:\\Tools\\sync.exe", "net.exe", "IEX (New-Object Net.WebClient)"))
+
+    def test_history_opens_as_a_row_for_each_line(self):
+        got = self.l["history"]
+        self.assertEqual([c["label"] for c in got["columns"]], ["Line", "Command", "Why it is marked"])
+        self.assertEqual((got["total"], got["rows"][0]["cells"], got["rows"][-1]["cells"]), (8, [9, "wevtutil cl Security", "Clears an event log"], [1, "whoami", ""]))
+        self.assertEqual([(f["label"], [(o["label"], o["n"]) for o in f["options"]]) for f in got["filters"]], [("Marked", [("Marked", 3), ("Not marked", 5)])])
+        self.assertEqual([r["cells"][0] for r in self.l["historyMarked"]["rows"]], [9, 6, 5])
+        self.assertEqual(self.l["historyMarked"]["rows"][1]["more"], [{"label": "Decoded", "value": "IEX (New-Object Net.WebClient)", "type": "code"}])
+        self.assertEqual([r["cells"][0] for r in self.l["historyFind"]["rows"]], [3])
+        self.assertEqual(self.l["historyOldest"], [1, "whoami", ""])
+        self.assertEqual(self.l["historyEmpty"]["notes"], ["The history is empty."])
+
+    def test_no_password_key_or_token_comes_back(self):
+        self.assertEqual(self.l["leaks"], [])
+        shown = {r["cells"][0]: r["cells"][1] for r in self.l["history"]["rows"]}
+        self.assertEqual((shown[3], shown[4]), ("net use Z: \\\\FS01\\Finance /user:svc (hidden)", "$p = ConvertTo-SecureString '(hidden)' -AsPlainText -Force"))
+        self.assertEqual((shown[5], shown[7], shown[8]), ("curl.exe -H 'Authorization: Bearer (hidden)' https://files.example/a", ".\\tool.exe --api-key (hidden) /p:(hidden)", "Get-Help about_Passwords"))
+        self.assertEqual(self.l["historyFindSecret"], 0)  # nor can one be found by searching for it
+        self.assertEqual(self.l["secretTaskRead"]["task"]["command"], "C:\\Tools\\sync.exe --user svc --password (hidden) --quiet")
+        self.assertIn("<Arguments>user helper (hidden) /add</Arguments>", self.l["secretTaskFile"]["text"])
+
+    def test_every_view_keeps_to_the_contract(self):
+        views = {name: v for name, v in self.l.items() if isinstance(v, dict) and "title" in v}
+        self.assertGreater(len(views), 20)
+        for name, v in views.items():
+            self.assertRegex(v["title"], r"^[A-Z]", name)
+            for note in v["notes"]:
+                self.assertRegex(note, r"^[A-Z].*\.$", name)
+            if "text" in v:
+                continue
+            for c in v["columns"]:
+                self.assertIn(c["type"], ("text", "time", "size", "number", "path", "code"), name)
+            for row in v["rows"]:
+                self.assertEqual(len(row["cells"]), len(v["columns"]), name)
+                for cell in row["cells"]:
+                    self.assertLessEqual(len(str(cell)), 300, name)
+                for m in row["more"]:
+                    self.assertTrue(m["label"] and m["value"], (name, m))
+            for f in v["filters"]:
+                self.assertTrue(1 < len(f["options"]) <= 60, name)
+        self.assertEqual(self.l["nulls"], [None, None, None])
 
     # Everything
 
@@ -441,6 +593,8 @@ class Reader(unittest.TestCase):
         self.assertGreater(got["reads"], 20000)
         self.assertGreater(got["results"], 1000)
         self.assertGreater(got["plainErrors"], 100)
+        # Whatever is read also opens, and a jump list that cannot be read opens with the reason in its notes.
+        self.assertEqual((got["opened"], got["openErrors"], got["differ"]), (got["results"] + got["plainErrors"], 0, 0))
         self.assertLess(got["slowest"], 5000, "one damaged file took this many milliseconds")
 
 
@@ -505,10 +659,10 @@ class Windows(unittest.TestCase):
         got = powershell(
             "$shell = New-Object -ComObject WScript.Shell; $out = @{}; "
             "foreach ($f in Get-ChildItem -LiteralPath $env:TRAWL_FOLDER -Filter *.lnk) { $s = $shell.CreateShortcut($f.FullName); "
-            "$out[$f.Name] = @{ target = $s.TargetPath; args = $s.Arguments; dir = $s.WorkingDirectory; name = $s.Description } }", self.folder)
+            "$out[$f.Name] = @{ target = $s.TargetPath; args = $s.Arguments; dir = $s.WorkingDirectory; name = $s.Description; icon = $s.IconLocation; style = $s.WindowStyle } }", self.folder)
         if got is None:
             self.skipTest("The Windows shell could not be asked")
-        self.assertEqual(len(self.wrote["shortcuts"]), 7)
+        self.assertEqual(len(self.wrote["shortcuts"]), 8)
         for name, want in self.wrote["shortcuts"].items():
             self.assertEqual(got.get(name), want, name)
 
