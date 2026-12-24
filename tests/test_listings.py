@@ -568,6 +568,20 @@ class HttpTests(_PiiTestBase):
         self.assertEqual((rows["UK payroll forms"]["severity"], rows["UK payroll forms"]["region"]), (3, "GB"))
         self.assertEqual({row["region"] for row in data["rows"]}, {"", *pii.regions.CODES})
 
+    def test_a_finding_is_set_aside_from_the_page(self):
+        cookie = self.request("GET", "/review.html?token=k3y")[0].getheader("Set-Cookie").split(";")[0]
+        listing = "FullName,Length,LastWriteTime\nC:\\Tools\\mimikatz.exe,10,2026-03-01 10:00:00\n"
+        lid = json.loads(self.request("POST", "/api/listings?name=Up&file=m.csv", listing.encode(), Cookie=cookie)[1])["id"]
+        read = lambda: json.loads(self.request("GET", f"/api/listing/{lid}/findings", Cookie=cookie)[1])
+        key = read()["findings"][0]["key"]
+        send = lambda body, **headers: self.request("POST", f"/api/listing/{lid}/aside", json.dumps(body), **headers)
+        self.assertEqual(send({"key": key, "on": True})[0].status, 401)
+        r, data = send({"key": key, "on": True, "why": "A test"}, Cookie=cookie)
+        self.assertEqual((r.status, json.loads(data)["aside"][str(key)][1]), (200, "A test"))
+        self.assertEqual(list(read()["aside"]), [str(key)])
+        self.assertEqual(send({"key": 5, "on": True}, Cookie=cookie)[0].status, 400)
+        self.assertEqual(json.loads(send({"key": key, "on": False}, Cookie=cookie)[1])["aside"], {})
+
     def test_offline_copy_download(self):
         cookie = self.request("GET", "/review.html?token=k3y")[0].getheader("Set-Cookie").split(";")[0]
         lid = json.loads(self.request("POST", "/api/listings?name=Up&file=m.csv", MFT.encode(), Cookie=cookie)[1])["id"]

@@ -28,7 +28,7 @@
   function startWorker(job) {
     // The readers in docs/evidence go in as text, ahead of the worker: each is one function with all it needs.
     const readers = Object.entries(window.TRAWL_READERS || {}).map(([kind, reader]) => `try { self.TRAWL_READ[${JSON.stringify(kind)}] = (${reader.toString()})(); } catch (e) { /* that kind is left unread */ }\n`);
-    const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_READ = {};\n', ...readers, "(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
+    const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_READ = {};\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n", ...readers, "(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
     const w = new Worker(url);
     let started = false;
     w.onmessage = ({ data }) => {
@@ -460,6 +460,7 @@
     findings: () => ask("findings", {}),
     learn: window.TRAWL_LEARN || {},
     check: (o) => ask("check", o),
+    aside: (o) => ask("aside", o),
     // The confidence bar: with a number it is moved there. Either way, where it is and what it leaves out.
     bar: (level) => ask("bar", { level }),
     // What a collection held besides its file list, and everything its evidence saw between two times.
@@ -498,7 +499,7 @@
       say, start: job.start, resume: job.place,
       changed: (snapshot) => { if (live !== job) return; job.place = snapshot; keep(); },
       // The Report page: the case report as it will be downloaded, and the rest there is to take away.
-      report: { preview: () => ask("report", { name, learn: window.TRAWL_LEARN || {} }), items: [
+      report: { preview: () => caseReport(name), items: [
         ["Report", "one HTML file", "What was read, the machine, every finding with what it shows, and how to check each one by hand. Prints to PDF.", () => report(name)],
         ["Time line", "CSV", "Every finding and everything the evidence saw, oldest first. Opens in Excel, Timeline Explorer and Timesketch.", () => download("timeline")],
         ["Findings", "CSV", "The checklist: what was found, what it shows, what it cannot show, ticked or not.", () => download("findings")],
@@ -555,15 +556,16 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
 
+  const caseReport = async (name) => ask("report", { name, learn: window.TRAWL_LEARN || {}, scope: await live.explorer.scope() });
   async function report(name) {
     say("");
-    try { saveAs(await ask("report", { name, learn: window.TRAWL_LEARN || {} }), "trawl-case-report.html"); }
+    try { saveAs(await caseReport(name), "trawl-case-report.html"); }
     catch (e) { if (e.message !== "Stopped") say(e.message); }
   }
 
   async function download(kind) {
     say("");
-    try { saveAs(await ask("csv", { kind, filters: live.explorer.filters() }), (kind === "timeline" || kind === "findings" ? "trawl-" : "triage-") + kind + ".csv"); }
+    try { saveAs(await ask("csv", { kind, filters: live.explorer.filters(), scope: kind === "findings" ? await live.explorer.scope() : null }), (kind === "timeline" || kind === "findings" ? "trawl-" : "triage-") + kind + ".csv"); }
     catch (e) { if (e.message !== "Stopped") say(e.message); }
   }
 

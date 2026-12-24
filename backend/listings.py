@@ -1018,6 +1018,19 @@ _FINDING_COLUMNS = ("rule", "folder", "name", "size", "created", "modified", "ch
                     "flags", "at", "files", "first")
 
 
+def _finding_key(*parts) -> int:
+    """What a finding is known by when it is set aside: a number, so it says nothing of the name.
+    The same sum as ``markOf`` in docs/worker.js, over UTF-16 as JavaScript has it."""
+    a, b, low = 0xDEADBEEF, 0x41C6CE57, 0xFFFFFFFF
+    wide = "|".join(str(p) for p in parts).encode("utf-16-le", "surrogatepass")
+    for i in range(0, len(wide), 2):
+        c = wide[i] | wide[i + 1] << 8
+        a, b = (a ^ c) * 2654435761 & low, (b ^ c) * 1597334677 & low
+    a = ((a ^ a >> 16) * 2246822507 ^ (b ^ b >> 13) * 3266489909) & low
+    b = ((b ^ b >> 16) * 2246822507 ^ (a ^ a >> 13) * 3266489909) & low
+    return 4294967296 * (2097151 & b) + a
+
+
 def _store_findings(conn: sqlite3.Connection, listing_id: int, kind: str, spotter: "artefacts.Spotter",
                     by_folder: dict[str, list[tuple]], opened: dict[str, int]) -> None:
     found = spotter.findings()
@@ -1052,15 +1065,43 @@ def findings(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     names = about.get("names", {})  # by place in the list; a listing imported before this has none
     found = [{**{("when" if k == "at" else k): r[k] for k in ("id", *_FINDING_COLUMNS)}, "names": names.get(str(n), []),
               "folder_seq": -1 if r["folder_seq"] is None else r["folder_seq"],
-              "calm": artefacts.calm(r["rule"], r["folder"], r["files"], r["flags"])} for n, r in enumerate(rows)]
+              "calm": artefacts.calm(r["rule"], r["folder"], r["files"], r["flags"]),
+              "key": _finding_key(r["rule"], r["folder"], r["name"], r["at"], r["gone"])} for n, r in enumerate(rows)]
     return {
-        "ready": True, "format": FORMATS[kind], "utc": kind in ("mft", "chainsaw"), "partial": kind == "chainsaw",
+        "ready": True, "format": FORMATS[kind], "utc": kind in ("mft", "chainsaw", "body"), "partial": kind == "chainsaw",
         "examined": about["examined"], "gone": about["gone"], "totals": about["totals"], "days": about["days"],
         "opened": about["opened"],
         "catalogue": artefacts.catalogue(), "findings": found,
         "checked": dict(conn.execute("SELECT rule, checked_at FROM listing_checks WHERE listing_name = ?",
                                      (listing["name"],)).fetchall()),
+        "aside": _set_aside(conn, listing["name"]),
     }
+
+
+def _set_aside(conn: sqlite3.Connection, name: str) -> dict:
+    return {str(r["finding"]): [r["set_at"], r["why"]] for r in conn.execute(
+        "SELECT finding, set_at, why FROM listing_asides WHERE listing_name = ?", (name,))}
+
+
+def set_aside(conn: sqlite3.Connection, listing_id: int, data: dict) -> dict:
+    """Set one finding aside as not relevant, with a reason or without, or put it back."""
+    name = get_listing(conn, listing_id)["name"]
+    try:
+        key = int(data.get("key"))
+        if not 0 <= key < 2 ** 53:
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        raise ListingError("Unknown finding.") from None
+    if not data.get("on"):
+        conn.execute("DELETE FROM listing_asides WHERE listing_name = ? AND finding = ?", (name, key))
+    else:
+        if key not in {_finding_key(*r) for r in conn.execute(
+                "SELECT rule, folder, name, at, gone FROM listing_findings WHERE listing_id = ?", (listing_id,))}:
+            raise ListingError("Unknown finding.")
+        conn.execute("INSERT OR REPLACE INTO listing_asides (listing_name, finding, why, set_at) VALUES (?, ?, ?, ?)",
+                     (name, key, str(data.get("why") or "").strip()[:300], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+    conn.commit()
+    return {"aside": _set_aside(conn, name)}
 
 
 def set_check(conn: sqlite3.Connection, listing_id: int, data: dict) -> dict:

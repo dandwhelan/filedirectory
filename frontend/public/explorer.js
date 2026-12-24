@@ -58,6 +58,55 @@ window.Explorer = (() => {
     try { localStorage.setItem(OFFERED, "1"); } catch { /* not kept */ }
   };
 
+  // A time as it is written, with seconds, or the listing's own words where it is not a date we can read.
+  const clock = (text) => { const ms = V.timeOf(text); return ms === null ? text : V.sayTime(ms) + (text.length >= 19 ? text.slice(16, 19) : ""); };
+
+  // Every time a finding has: its own dates, and the date of each record that names it.
+  const timesOf = (f) => [f.when, f.created, f.born, f.modified, f.accessed, ...(f.said || []).flatMap((x) => [x.t, x.first]), ...(f.ran ? f.ran.runs : []),
+    ...(f.log ? [f.log.made, f.log.gone, ...f.log.events.map(([t]) => t)] : [])].map(V.timeOf).filter((t) => t !== null);
+  // The chosen dates in milliseconds, whole days, up to the end of the last one. Null when none are chosen.
+  const spanOf = (dates) => (dates ? [dates.from ? V.timeOf(dates.from) : -Infinity, dates.to ? V.timeOf(dates.to) + 864e5 : Infinity] : null);
+  const inSpan = (span, t) => t !== null && t >= span[0] && t < span[1];
+  // Where a finding goes between the chosen dates: at its own time, or else at the first of its records that is in
+  // them. One with no date at all is kept, since nothing says it is from another time. Undefined leaves it out.
+  function placeOf(f, times, span) {
+    const own = V.timeOf(f.when), first = V.timeOf(f.first);
+    if (!span || inSpan(span, own)) return own;
+    const inside = times.filter((t) => inSpan(span, t));
+    if (inside.length) return Math.min(...inside);
+    if (inSpan(span, first)) return first;
+    if (first !== null && own !== null && first < span[0] && own >= span[1]) return span[0]; // it went on all through them
+    return own === null && !times.length ? null : undefined;
+  }
+  // How often each account started a program, by UserAssist, which counts them apart. The same profile can have
+  // been collected twice, so an account's largest count is taken and not the sum.
+  function runsBy(said) {
+    const by = new Map();
+    for (const x of said) if (x.learn === "userassist" && x.n) by.set(x.who, Math.max(by.get(x.who) || 0, x.n));
+    return [...by].sort((a, b) => b[1] - a[1]);
+  }
+  // Every account that started it, the latest first, with how often and when, so no count is read as another's.
+  function startedBy(said) {
+    const by = new Map(), counts = new Map(runsBy(said));
+    for (const x of said) {
+      if (!x.who || /^S-1-/i.test(x.who) || !(x.learn === "userassist" || x.learn === "bam" || x.kind === "process")) continue;
+      const a = by.get(x.who) || { t: "", from: new Set() };
+      if (x.t > a.t) a.t = x.t;
+      a.from.add(x.by);
+      by.set(x.who, a);
+    }
+    const all = [...by].sort((a, b) => (a[1].t < b[1].t ? 1 : a[1].t > b[1].t ? -1 : 0)), from = [...new Set(all.flatMap(([, a]) => [...a.from]))];
+    if (!all.length) return "";
+    return `${from.join(" and ")}: ` + all.slice(0, 6).map(([who, a]) => { const n = counts.get(who), about = [n ? plural(n, "time") : "", a.t ? (n > 1 ? "last " : "") + clock(a.t) : ""].filter(Boolean).join(", "); return who + (about ? ` (${about})` : ""); }).join("; ") + (all.length > 6 ? `; and ${num(all.length - 6)} more` : "") + ".";
+  }
+  // Whether a download could be where a program came from: every word of one name is in the other, without the
+  // words that installers share. "Advanced" alone does not make a port scanner's download an IP scanner's.
+  const SHARED = /^(?:setup|install|installer|win|windows|amd|arm|bit|portable|full|latest|release|version|stable|beta|free|trial)$/;
+  function alikeName(a, b) {
+    const words = (name, apart) => (apart ? name.replace(/([a-z])([A-Z])/g, "$1 $2") : name).replace(/\.[a-z0-9]{1,4}$/i, "").toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 1 && !SHARED.test(w));
+    return [false, true].some((apart) => { const x = words(a, apart), y = words(b, apart); return x.length > 0 && x[0] === y[0] && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w))); });
+  }
+
   function open(root, source, { left = [], right = [], say = () => {}, start = "", report = null, resume = null, changed = null } = {}) {
     // ``resume`` is a snapshot from before a refresh, and ``changed`` is told when there is a new one to keep.
     const past = resume && resume.v === 1 && Array.isArray(resume.stack) && resume.stack.length ? resume : null;
@@ -229,18 +278,18 @@ window.Explorer = (() => {
       if (place.tk.path) tk.mark = V.markOf(place.tk.path);
       return { ...place, tk };
     };
-    let chosenByHand = { ticks: [], checked: {} }, noting = 0;
+    let chosenByHand = { ticks: [], checked: {}, aside: {} }, noting = 0;
     function snapshot() {
       const from = Math.max(0, pos - 40);
       return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11).map(plainly), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand,
-        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, near: inv.near, q: inv.q } };
+        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q } };
     }
     function note() {
       if (!changed) return;
       clearTimeout(noting);
       noting = setTimeout(() => { if (app.isConnected && pos >= 0) { at().top = main.scrollTop; changed(snapshot()); } }, 400);
     }
-    const readChoices = async () => { if (changed && source.choices) { const { ticks, checked } = await source.choices({}); chosenByHand = { ticks, checked }; note(); } };
+    const readChoices = async () => { if (changed && source.choices) { const { ticks, checked, aside } = await source.choices({}); chosenByHand = { ticks, checked, aside }; note(); } };
     main.addEventListener("scroll", note, { passive: true });
     // Put back what a snapshot holds. The browser's own entries from before a refresh are still there, so its
     // Back and Forward keep working when they carry this key.
@@ -248,7 +297,10 @@ window.Explorer = (() => {
       if (Object.hasOwn(HINTS, past.view) || VIEWS.some(([id]) => id === past.view)) view = past.view;
       by = past.by || by; group = past.group || group; sort = past.sort || sort;
       Object.assign(inv, past.inv, { from: new Set((past.inv && past.inv.from) || []), kept: true });
-      if (source.choices && ((past.ticks || []).length || Object.keys(past.checked || {}).length)) { const { ticks, checked } = await source.choices({ ticks: past.ticks || [], checked: past.checked || {} }); chosenByHand = { ticks, checked }; }
+      if (source.choices && ((past.ticks || []).length || Object.keys(past.checked || {}).length || Object.keys(past.aside || {}).length)) {
+        const { ticks, checked, aside } = await source.choices({ ticks: past.ticks || [], checked: past.checked || {}, aside: past.aside || {} });
+        chosenByHand = { ticks, checked, aside };
+      }
       if (past.bar && source.bar) sure = await source.bar(past.bar);
       const marks = past.stack.map((p) => p.tk && p.tk.mark).filter(Boolean);
       if (marks.length && source.named) {
@@ -808,7 +860,7 @@ window.Explorer = (() => {
 
     // What the artefact rules found, read once. ``items`` are the findings in time order.
     let found = null, signs = null;
-    const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0, from: new Set(), calm: false, near: "all" };
+    const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0, from: new Set(), calm: false, aside: false, dates: null, near: "all" };
     // The kinds of record a finding was seen in.
     function seenBy(f) {
       if (f.event) return new Set([f.event.src]);
@@ -819,35 +871,51 @@ window.Explorer = (() => {
       if (f.source === "bin") out.add("bin");
       return out;
     }
+    function arrange(data) {
+      const rules = new Map(data.catalogue.rules.map((r) => [r.id, r])), order = new Map(data.catalogue.questions.map((q, i) => [q.id, i])), span = spanOf(inv.dates);
+      // A file that two rules found has the records of both.
+      const byPath = new Map(), pathOf = (f) => (f.event || !f.name ? "" : (f.folder + "\\" + f.name).toLowerCase());
+      for (const f of data.findings) { const p = pathOf(f); if (p) byPath.set(p, [...(byPath.get(p) || []), ...timesOf(f)]); }
+      if (!data.newest) data.newest = data.findings.reduce((n, f) => timesOf(f).reduce((m, t) => (t > m && t < Date.now() + 864e5 ? t : m), n), 0);
+      const items = [];
+      for (const f of data.findings) {
+        const rule = rules.get(f.rule), own = V.timeOf(f.when), late = V.timeOf(f.modified), early = V.timeOf(f.first), t = placeOf(f, byPath.get(pathOf(f)) || timesOf(f), span);
+        if (t === undefined) continue;
+        // The stretch a finding covers: first run to last run, or the oldest to the newest of many files.
+        let from = null, to = null;
+        if (t === null || t !== own) from = null;
+        else if (rule.many && early !== null && early < t) { from = early; to = t; }
+        else if (rule.clock === "created" && late !== null && late > t + 60e3) { from = t; to = late; }
+        else if (f.event && early !== null && early < t) { from = early; to = t; } // the first to the last time it happened
+        items.push({ f, rule, q: order.get(rule.question), t, from, to, in: seenBy(f) });
+      }
+      // Each run that Prefetch kept is a mark of its own, on the file that records it.
+      const recorded = new Set(data.findings.filter((f) => /\.pf$/i.test(f.name)).map((f) => f.name.toLowerCase()));
+      for (const it of [...items]) {
+        const ran = it.f.ran;
+        if (!ran || (!/\.pf$/i.test(it.f.name) && ran.files.some((x) => recorded.has(x.file.toLowerCase())))) continue;
+        for (const stamp of ran.runs) {
+          const t = V.timeOf(stamp);
+          if (t !== null && (!span || inSpan(span, t)) && (it.t === null || Math.abs(t - it.t) > 60e3)) items.push({ f: it.f, rule: it.rule, q: it.q, t, from: null, to: null, run: stamp, in: it.in });
+        }
+      }
+      data.items = items.sort((a, b) => (a.t === null) - (b.t === null) || a.t - b.t || a.f.id - b.f.id);
+      data.items.forEach((it, index) => { it.index = index; });
+      tally(data);
+    }
+    // Triage marks the files a stronger rule points at, and counts them, without what was set aside.
+    function tally(data) {
+      const strong = data.items.filter((it) => it.rule.weight >= 2 && !it.f.calm && !it.run && !data.aside[it.f.key]);
+      flagged.clear();
+      for (const it of strong) if (!it.f.gone && it.f.name && !it.f.event) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it);
+      signs = strong.length;
+    }
     function findings() {
       if (!found) {
         found = source.findings().then((data) => {
           if (!data.ready) return data;
-          const rules = new Map(data.catalogue.rules.map((r) => [r.id, r])), order = new Map(data.catalogue.questions.map((q, i) => [q.id, i]));
-          const items = data.findings.map((f) => {
-            const rule = rules.get(f.rule), t = V.timeOf(f.when), late = V.timeOf(f.modified), early = V.timeOf(f.first);
-            // The stretch a finding covers: first run to last run, or the oldest to the newest of many files.
-            let from = null, to = null;
-            if (t !== null && rule.many && early !== null && early < t) { from = early; to = t; }
-            else if (t !== null && rule.clock === "created" && late !== null && late > t + 60e3) { from = t; to = late; }
-            else if (t !== null && f.event && early !== null && early < t) { from = early; to = t; } // the first to the last time it happened
-            return { f, rule, q: order.get(rule.question), t, from, to, in: seenBy(f) };
-          });
-          // Each run that Prefetch kept is a mark of its own, on the file that records it.
-          const recorded = new Set(data.findings.filter((f) => /\.pf$/i.test(f.name)).map((f) => f.name.toLowerCase()));
-          for (const it of [...items]) {
-            const ran = it.f.ran;
-            if (!ran || (!/\.pf$/i.test(it.f.name) && ran.files.some((x) => recorded.has(x.file.toLowerCase())))) continue;
-            for (const stamp of ran.runs) {
-              const t = V.timeOf(stamp);
-              if (t !== null && (it.t === null || Math.abs(t - it.t) > 60e3)) items.push({ f: it.f, rule: it.rule, q: it.q, t, from: null, to: null, run: stamp, in: it.in });
-            }
-          }
-          data.items = items.sort((a, b) => (a.t === null) - (b.t === null) || a.t - b.t || a.f.id - b.f.id);
-          // Triage marks the files a stronger rule points at.
-          flagged.clear();
-          data.items.forEach((it, index) => { it.index = index; if (it.rule.weight >= 2 && !it.f.calm && !it.f.gone && !it.run && it.f.name && !it.f.event) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it); });
-          signs = data.items.filter((it) => it.rule.weight >= 2 && !it.f.calm && !it.run).length;
+          data.aside = data.aside || {};
+          arrange(data);
           if (inv.kept) inv.kept = false;
           else { inv.picked = Math.max(0, data.items.findIndex((it) => it.rule.weight === 3 && !it.f.calm)); inv.fresh = true; }
           return data;
@@ -856,8 +924,6 @@ window.Explorer = (() => {
       }
       return found;
     }
-    // A time as it is written, with seconds, or the listing's own words where it is not a date we can read.
-    const clock = (text) => { const ms = V.timeOf(text); return ms === null ? text : V.sayTime(ms) + (text.length >= 19 ? text.slice(16, 19) : ""); };
     const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const press = (box, keys, key) => [...box.children].forEach((b, i) => { b.ariaPressed = String(keys[i] === key); });
 
@@ -869,7 +935,7 @@ window.Explorer = (() => {
       const items = data.items, questions = data.catalogue.questions;
       const about = el("p", { className: "small" }, data.evidence ? "Trawl has read names, sizes and times, and the records Windows keeps about this machine. It has not opened any document. Each finding says what it shows and what it cannot."
         : "Trawl has read names, sizes and times only, not what is inside any file. Each finding says what it shows and what it cannot.");
-      if (!items.length) return main.replaceChildren(top, el("p", { className: "empty" }, `None of the ${num(data.catalogue.rules.length)} kinds of file Investigate looks for are among the ${plural(data.examined, "file")} in this listing. A $MFT of a system drive gives the most.`), about);
+      if (!data.findings.length) return main.replaceChildren(top, el("p", { className: "empty" }, `None of the ${num(data.catalogue.rules.length)} kinds of file Investigate looks for are among the ${plural(data.examined, "file")} in this listing. A $MFT of a system drive gives the most.`), about);
       const { cells } = await source.cells({ folder: 0 });
       if (mine !== turn) return;
 
@@ -880,8 +946,10 @@ window.Explorer = (() => {
       // With Prefetch read, a mark on the time line is a finding or one run of a program.
       const marks = items.some((it) => it.run) ? "marks" : "findings";
       // What is on show: findings from the chosen records, without the ones that look ordinary unless asked for.
-      const ordinary = data.findings.filter((f) => f.calm).length, known = new Set(items.map((it) => it.rule.id));
-      const onShow = (it) => (inv.calm || !it.f.calm) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
+      const ordinary = data.findings.filter((f) => f.calm).length, known = new Set(data.findings.map((f) => f.rule)), within = spanOf(inv.dates);
+      const isAside = (f) => !!data.aside[f.key];
+      const onShow = (it) => (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f)) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
+      const files = (some) => new Set(some.map((it) => it.f)).size;
       let shownNow = [], groups = new Map();
       function regroup() {
         shownNow = [];
@@ -894,17 +962,59 @@ window.Explorer = (() => {
       const picker = el("div", { className: "inv-from", role: "group", ariaLabel: "Which records to show findings from" });
       function paintPicker() {
         const n = new Map();
-        for (const it of items) if (!it.run && (inv.calm || !it.f.calm)) for (const k of it.in) n.set(k, (n.get(k) || 0) + 1);
+        for (const it of items) if (!it.run && (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f))) for (const k of it.in) n.set(k, (n.get(k) || 0) + 1);
         const pill = (words, on, run, count, title) => el("button", { type: "button", ariaPressed: String(on), title: title || "", className: count === 0 ? "none" : "", onclick: run }, words, count === undefined ? "" : el("i", {}, num(count)));
         picker.replaceChildren(...(records.length > 1 ? [el("b", {}, "Show"), pill("Everything", !inv.from.size, () => { inv.from.clear(); refilter(); }),
           // The ones with something first. The rest stay, quieter: their records are still in the list under the time line.
           ...[...records.filter((k) => n.get(k)), ...records.filter((k) => !n.get(k))].map((k) => pill(RECORDS[k], inv.from.has(k), () => { if (inv.from.has(k)) inv.from.delete(k); else inv.from.add(k); refilter(); }, n.get(k) || 0))] : []),
-          ordinary ? el("span", { className: "calm" }, pill("Looks ordinary", inv.calm, () => { inv.calm = !inv.calm; refilter(); }, ordinary, "Findings with an everyday explanation. They are left out until you ask for them, and each says why.")) : "");
+          el("span", { className: "calm" },
+            ordinary ? pill("Looks ordinary", inv.calm, () => { inv.calm = !inv.calm; refilter(); }, files(items.filter((it) => it.f.calm)), "Findings with an everyday explanation. They are left out until you ask for them, and each says why.") : "",
+            Object.keys(data.aside).length || inv.aside ? pill("Not relevant", inv.aside, () => { inv.aside = !inv.aside; refilter(); }, files(items.filter((it) => isAside(it.f))), "Findings you set aside. They are left out until you ask for them, and each can be put back.") : ""));
+      }
+      // The dates: a finding stays when any record of it is in them, not only its own date, which can be years older.
+      const dater = el("div", { className: "inv-from inv-dates", role: "group", ariaLabel: "Which dates to show findings from" }), told = el("span", { className: "small", role: "status" });
+      let dating = 0;
+      const lastDays = (n) => ({ from: V.dayOf(data.newest - (n - 1) * 864e5), to: V.dayOf(data.newest) });
+      const same = (a, b) => (a ? a.from + ".." + a.to : "") === (b ? b.from + ".." + b.to : "");
+      const day = (which, words) => el("label", {}, words, el("input", { type: "date", className: which, value: (inv.dates && inv.dates[which]) || "", min: "1980-01-01", max: "2099-12-31", onchange: () => {
+        clearTimeout(dating);
+        // A year being typed is a date at every key, so wait for a whole one, and for a pause.
+        dating = setTimeout(() => {
+          const [from, to] = ["from", "to"].map((k) => dater.querySelector("input." + k).value);
+          if ([from, to].some((d) => d && d < "1980")) return;
+          if (from && to && from > to) { told.textContent = "The first date is after the last one."; return; }
+          setDates(from || to ? { from, to } : null, ".inv-dates input." + which);
+        }, 700);
+      } }));
+      const setDates = (dates, then) => guard(async () => {
+        clearTimeout(dating);
+        const was = items[inv.picked];
+        if (same(dates, inv.dates)) return;
+        inv.dates = dates;
+        arrange(data);
+        const at_ = was ? data.items.findIndex((it) => it.f === was.f && it.run === was.run) : -1;
+        inv.picked = at_ >= 0 ? at_ : Math.max(0, data.items.findIndex((it) => it.rule.weight === 3 && !it.f.calm && !isAside(it.f)));
+        inv.zoom = dates ? "all" : "";
+        inv.quick = true;
+        paintBars();
+        await repaint(then || ".inv-dates button[aria-pressed=true]");
+        if (then) main.querySelector(then)?.focus();
+        note();
+      })();
+      function paintDates() {
+        const pill = (words, dates, title) => el("button", { type: "button", ariaPressed: String(same(dates, inv.dates)), title: title || "", onclick: () => setDates(dates) }, words);
+        dater.replaceChildren(el("b", {}, "Dates"), pill("All", null),
+          ...(data.newest ? [7, 30, 90].map((n) => pill(`Last ${n} days`, lastDays(n), `Counted back from ${V.sayTime(data.newest, false)}, the newest time in these findings`)) : []),
+          day("from", "From"), day("to", "To"), told);
+        if (!within) { told.textContent = ""; return; }
+        const passing = data.findings.filter((f) => onShow({ f, in: seenBy(f) })).length, here_ = files(items.filter(onShow)), undated = files(items.filter((it) => it.t === null && onShow(it)));
+        told.textContent = `${num(here_)} of ${num(passing)} findings have a record in these dates.${undated ? ` ${num(undated)} with no date ${undated === 1 ? "is" : "are"} among them.` : ""}`;
       }
       function refilter() {
         const at_ = [...picker.querySelectorAll("button")].indexOf(document.activeElement);
         regroup();
         paintPicker();
+        paintDates();
         if (at_ >= 0) picker.querySelectorAll("button")[at_]?.focus();
         chart.only((i) => onShow(items[i]));
         if (shownNow.length && !(items[inv.picked] && onShow(items[inv.picked]))) inv.picked = shownNow.find((i) => items[i].rule.weight === 3) ?? shownNow[0];
@@ -936,11 +1046,18 @@ window.Explorer = (() => {
       near.replaceChildren(el("div", { className: "near-top" }, nearTitle, explain("timeline"), ...(kinds.length ? [chips, filter] : [])), nearRows);
       const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", amcache: "Amcache", logs: "Event log", srum: "SRUM", links: "Shortcut", tasks: "Task", history: "PowerShell", browser: "Browser", tools: "Tool log", weblog: "Web log", ual: "Server access" };
       const openedButton = el("button", { type: "button", className: "link", hidden: true }, "List the files last opened in this period");
+      const keepButton = el("button", { type: "button", className: "link", hidden: true }, "Keep only findings from this period");
       const crumbs = el("nav", { className: "inv-crumbs", ariaLabel: "Where on the time line" });
       main.replaceChildren(top,
         el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons below choose which records to look at${data.utc ? "" : "; their times are UTC"}.` : ""}`, explain("timestamps")),
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "",
-        picker, el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, crumbs, el("p", { className: "inv-range small" }, range, openedButton), stageBox, near, finding), list), about);
+        picker, dater, el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, crumbs, el("p", { className: "inv-range small" }, range, openedButton, keepButton), stageBox, near, finding), list), about);
+      // Every finding is outside the chosen dates: there is nothing to draw, but the way back is still there.
+      if (!items.length) {
+        paintPicker();
+        paintDates();
+        return main.querySelector(".inv-layout").replaceWith(el("p", { className: "empty" }, "No finding has a record in these dates. Choose other dates, or press All."));
+      }
 
       const chart = V.investigate(stageBox, {
         questions, cells, days: data.days, opened: data.opened, changes: data.changes || [],
@@ -978,6 +1095,9 @@ window.Explorer = (() => {
           clearTimeout(nearTimer);
           nearTimer = setTimeout(paintNear, 150);
           openedButton.hidden = !data.opened.length;
+          const period = { from: V.dayOf(Math.max(from, 0)), to: V.dayOf(to - 1) };
+          keepButton.hidden = all || same(period, inv.dates);
+          keepButton.onclick = () => setDates(period);
           openedButton.onclick = () => find({ opened: V.dayOf(Math.max(from, 0)) + ".." + V.dayOf(to) }, 0);
         },
       });
@@ -998,14 +1118,16 @@ window.Explorer = (() => {
       const counts = [["days", "Files changed"], ...(data.changes?.length ? [["changes", "Journal changes"]] : []), ...(data.opened.length ? [["opened", "Sensitive files opened"]] : [])];
       if (!counts.some(([k]) => k === inv.series)) inv.series = "days";
       const under = V.choice("What to count underneath", counts, inv.series, (k) => { inv.series = k; chart.series(k); });
-      const tools = () => { zooms.hidden = steps.hidden = levels.hidden = under.hidden = crumbs.hidden = inv.view !== "time"; if (counts.length < 2) under.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = near.hidden = true; } };
+      const tools = () => { zooms.hidden = steps.hidden = levels.hidden = under.hidden = crumbs.hidden = inv.view !== "time"; if (counts.length < 2) under.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = keepButton.hidden = near.hidden = true; } };
       options.append(...(chart.hasDates ? [V.choice("How to arrange the findings", [["time", "By time"], ["question", "By question"]], inv.view, (k) => { inv.view = k; tools(); chart.show(k); })] : []), zooms, steps, levels, under);
       tools();
       chart.series(inv.series);
       if (inv.jump && chart.hasDates) { inv.zoom = "custom"; chart.zoom([inv.jump - 18e5, inv.jump + 18e5], false); }
       else if (inv.zoom !== "all") chart.zoom(span || inv.zoom, false);
       inv.jump = 0;
-      chart.open(inv.view);
+      if (inv.quick) chart.show(inv.view, false); // the dates changed: no need to see it all arrive again
+      else chart.open(inv.view);
+      inv.quick = false;
 
       function choose(i, scroll) {
         inv.picked = i;
@@ -1023,9 +1145,38 @@ window.Explorer = (() => {
         paintFinding();
         paintList();
       })();
+      // Set one finding aside, or put it back. Setting one aside moves on to the next, with the way back at the top.
+      const setAside = (f, on, why = "") => guard(async () => {
+        const held = finding.contains(document.activeElement) || list.contains(document.activeElement);
+        const place = shownNow.indexOf(inv.picked), next = shownNow.slice(place + 1).find((i) => items[i].f !== f) ?? shownNow.slice(0, Math.max(0, place)).reverse().find((i) => items[i].f !== f), stays = !on || inv.aside || isAside(f);
+        data.aside = (await source.aside({ key: f.key, on, why })).aside;
+        readChoices();
+        tally(data);
+        paintBars();
+        inv.last = on ? f.key : null;
+        if (!stays && next !== undefined) inv.picked = next;
+        refilter();
+        if (held && !app.contains(document.activeElement)) finding.querySelector(".aside-button")?.focus({ preventScroll: true });
+      })();
+      // Saved without drawing the finding again: leaving the box is often the start of a click on something beside it.
+      const setReason = (f, why) => guard(async () => {
+        data.aside = (await source.aside({ key: f.key, on: true, why })).aside;
+        readChoices();
+        const shown = list.querySelector(`[data-why="${f.key}"]`);
+        if (shown) shown.textContent = data.aside[f.key][1] || "No reason given";
+      })();
+      const reasonOf = (f) => el("label", { className: "why" }, "Why (optional)", el("input", { type: "text", maxLength: 300, value: (data.aside[f.key] || ["", ""])[1], placeholder: "Such as: installed by IT in 2020", onchange: (e) => setReason(f, e.target.value) }));
+      // The one just set aside, while another finding is open.
+      function justNow(open) {
+        const f = inv.last && isAside({ key: inv.last }) && (!open || open.key !== inv.last) ? data.findings.find((x) => x.key === inv.last) : null;
+        if (!f) return "";
+        const rule = data.catalogue.rules.find((r) => r.id === f.rule);
+        return el("div", { className: "set-aside", role: "status" }, el("p", {}, el("b", {}, "Set aside as not relevant: "), rule.title + (label({ f }) ? ", " + label({ f }) : "") + ". "), reasonOf(f), el("button", { type: "button", onclick: () => setAside(f, false) }, "Undo"));
+      }
 
       function paintFinding() {
-        if (!shownNow.length) return finding.replaceChildren(el("p", { className: "empty" }, "None of the findings come from these records. The records themselves are in the Toolkit, and in the list above when the time line is zoomed in to three days or less."));
+        if (!shownNow.length) return finding.replaceChildren(justNow(), el("p", { className: "empty" }, items.some((it) => isAside(it.f)) ? "Nothing is left here. Press Not relevant above to see what was set aside."
+          : "None of the findings come from these records. The records themselves are in the Toolkit, and in the list above when the time line is zoomed in to three days or less."));
         const it = items[Math.min(inv.picked, items.length - 1)], f = it.f, r = it.rule, done = !!data.checked[r.id], more = data.totals[r.id] || 0;
         const times = r.times || ["Created", "Last changed"], event = f.event, record = f.source === "record";
         const which = [[r.clock === "created" ? f.created : r.clock === "accessed" ? f.accessed : r.clock === "born" ? "" : f.modified, r.clock === "created" ? times[0] : r.clock === "accessed" ? "Last opened" : times[1]],
@@ -1051,11 +1202,21 @@ window.Explorer = (() => {
           chart.zoom([from - pad, to + pad]);
           stageBox.scrollIntoView({ block: "nearest", behavior: "smooth" });
         } }, "See it on the time line") : "";
+        // Why it is here when its own date is outside the chosen ones.
+        const inside = within ? steps.filter((x) => inSpan(within, V.timeOf(x.t))) : [], away = isAside(f), own = V.timeOf(f.when);
+        const point = inside[0], did = point ? point.text.split(". ")[0].replace(/\.$/, "") : "";
+        const dates = !within || it.run || inSpan(within, own) ? "" : el("p", { className: "finding-dates" },
+          ...(point ? [el("b", {}, "In your dates: "), `${clock(point.t)}, ${did.charAt(0).toLowerCase()}${did.slice(1)} (${point.by})${inside.length > 1 ? `, and ${plural(inside.length - 1, "more record")} below` : ""}.`]
+            : [own === null ? "It has no date, so it is kept whichever dates you choose." : `It happened from ${clock(f.first)} to ${clock(f.when)}, which takes in your dates.`]));
         finding.replaceChildren(
-          el("div", { className: "finding-top" }, el("span", { className: "small" }, `${marks === "marks" ? "Mark" : "Finding"} ${num(place + 1)} of ${num(shownNow.length)}, in time order`), el("span", { className: "gap" }), step(-1), step(1)),
+          justNow(f),
+          el("div", { className: "finding-top" }, el("span", { className: "small" }, `${marks === "marks" ? "Mark" : "Finding"} ${num(place + 1)} of ${num(shownNow.length)}, in time order`), el("span", { className: "gap" }),
+            source.aside ? el("button", { type: "button", className: "aside-button", title: away ? "Show it with the others again" : "Set this one finding aside. It can be put back.", onclick: () => setAside(f, !away) }, away ? "Put back" : "Not relevant") : "", step(-1), step(1)),
+          away ? el("div", { className: "set-aside" }, el("p", {}, el("b", {}, "Set aside as not relevant"), " on " + clock(data.aside[f.key][0]) + " UTC. The report lists it apart from the others."), reasonOf(f)) : "",
           el("p", { className: "finding-q" }, el("i", { className: "dot q" + it.q }), questions[it.q].title, el("span", { className: "weight w" + r.weight }, WEIGHTS[r.weight])),
           el("h3", {}, r.title, explain(learnOf(r))),
           el("p", { className: "finding-when" }, ...when, tag ? el("span", { className: "gone-tag" }, tag) : ""),
+          dates,
           f.name ? el("p", { className: "finding-path" }, (journal && f.log && !f.log.known ? "(folder not known)\\" : f.folder ? f.folder + "\\" : "") + f.name, journal || event || record ? "" : el("small", {}, " " + size(f.size))) : "",
           event ? el("p", { className: "finding-said" }, event.what, event.who ? " · " : "", event.who ? el("b", {}, event.who) : "", said ? " · " + said : "") : "",
           reasons ? el("ul", { className: "finding-why" }, ...reasons.map((x) => el("li", {}, x.charAt(0).toUpperCase() + x.slice(1)))) : "",
@@ -1168,7 +1329,7 @@ window.Explorer = (() => {
           if (!x) { day = ""; return el("li", { className: "gap" }, el("button", { type: "button", className: "link", onclick: () => { inv.story = it.index; paintFinding(); } }, `Show the ${num(hidden)} steps in between`)); }
           const ms = x.t ? V.timeOf(x.t) : null, d = ms === null ? "" : V.dayOf(ms), whole = x.t ? clock(x.t) : "No time kept", same = !!d && d === day;
           if (d) day = d;
-          return el("li", {}, el("span", { className: "when" }, same ? whole.slice(V.sayTime(ms, false).length + 1) : whole),
+          return el("li", { className: within && !inSpan(within, ms) ? "out" : "" }, el("span", { className: "when" }, same ? whole.slice(V.sayTime(ms, false).length + 1) : whole),
             el("div", {}, el("span", { className: "what" }, x.text), " ", el("span", { className: "src " + x.src }, x.by), help(x), x.small ? el("small", {}, x.small) : "",
               x.row && x.row.command ? el("code", { className: "ran-as" }, x.row.command) : ""));
         }));
@@ -1177,7 +1338,7 @@ window.Explorer = (() => {
       function tilesOf(f, steps) {
         if (!source.evidence) return "";
         const tiles = [], said = f.said || [], sum = (k) => said.reduce((n, x) => n + (x[k] || 0), 0);
-        const counted = f.ran ? f.ran.count : Math.max(0, ...said.filter((x) => x.learn === "userassist").map((x) => x.n || 0));
+        const counted = f.ran ? f.ran.count : runsBy(said).reduce((n, [, k]) => n + k, 0);
         if (f.event && f.event.n > 1) tiles.push(["Happened", plural(f.event.n, "time"), f.first ? "first on " + clock(f.first) : ""]);
         if (counted) tiles.push(["Ran", plural(counted, "time"), f.ran ? "counted by Prefetch" : "counted by UserAssist"]);
         const sent = f.event ? f.event.sent : sum("sent"), received = f.event ? f.event.received : sum("received");
@@ -1194,11 +1355,10 @@ window.Explorer = (() => {
         const said = f.said || [], name = f.name || "", program = /\.(exe|com|scr|dll|bat|cmd|ps1|msi)$/i.test(name), fetched = program || /\.(zip|7z|rar|iso|img)$/i.test(name);
         const asks = [], ask = (q, answer, open, get) => asks.push({ q, answer, open, get });
         if (program) {
-          const counted = said.find((x) => x.n);
-          ask("How often did it run?", f.ran ? `Prefetch: ${plural(f.ran.count, "time")}.` : counted ? `${counted.by}: ${plural(counted.n, "time")}.` : "",
+          const counts = runsBy(said), counted = counts.length ? null : said.find((x) => x.n), total = counts.reduce((n, [, k]) => n + k, 0);
+          ask("How often did it run?", f.ran ? `Prefetch: ${plural(f.ran.count, "time")}.` : counts.length ? `UserAssist: ${plural(total, "time")}${counts.length > 1 ? ": " + counts.slice(0, 6).map(([who, n]) => `${num(n)} by ${who || "an account it does not name"}`).join(", ") : counts[0][0] ? ", by " + counts[0][0] : ""}.` : counted ? `${counted.by}: ${plural(counted.n, "time")}.` : "",
             has.prefetch ? "Prefetch has no file for it. Either it never ran, or its Prefetch file was deleted." : "Prefetch counts every run and keeps the last eight times.", has.prefetch ? "" : "Add the Prefetch folder");
-          const who = said.find((x) => x.who && !/^S-1-/i.test(x.who) && (x.learn === "userassist" || x.learn === "bam" || x.kind === "process"));
-          ask("Which account ran it?", who ? `${who.by}: ${who.who}.` : "",
+          ask("Which account ran it?", startedBy(said),
             has.registry ? "The registry hives that were read do not name it. Check that each profile's NTUSER.DAT was collected." : "UserAssist and BAM, in the registry, name the account that started a program.", has.registry ? "" : "Add the registry hives");
           const sha = said.map((x) => /SHA-1: ([0-9a-f]{40})/i.exec(x.detail || "")).find(Boolean);
           ask("What is its hash?", sha ? `Amcache: SHA-1 ${sha[1]}. Search for it on a site such as VirusTotal: a search by hash does not send the file.` : "",
@@ -1223,13 +1383,14 @@ window.Explorer = (() => {
             has.tools ? `No ${tool} log with a session was read.` : `${tool} keeps its own log of every session, with the other end's ID or address.`, `Add the ${tool} logs`);
         }
         if (fetched) {
-          const stem = (/^[a-z]{4,}/i.exec(name) || [""])[0].toLowerCase(), alike = stem ? other(/^ev-download/, (x) => x.name && x.name.toLowerCase().startsWith(stem)) : null;
+          // A download from after the file was already here is not where it came from.
+          const came = V.timeOf(f.born || (f.log && f.log.made) || ""), alike = other(/^ev-download/, (x) => x.name && alikeName(name, x.name) && (came === null || V.timeOf(x.when) === null || V.timeOf(x.when) <= came + 60e3));
           const down = said.find((x) => x.kind === "download");
-          ask("Where did it come from?", down ? `${down.by}: ${down.detail}.` : alike ? `browser history: ${alike.name} was downloaded ${clock(alike.when)}. ${alike.event.detail}.` : "",
+          ask("Where did it come from?", down ? `${down.by}: ${down.detail}.` : alike ? `browser history has a download with a matching name: ${alike.name}, ${clock(alike.when)}. ${alike.event.detail}.` : "",
             has.browser ? "The browser history that was read has no download of this name. It may have arrived another way." : "A browser's history keeps each download with the address it came from.", has.browser ? "" : "Add the browser history");
         }
         ask("When did it arrive, and was it deleted?", f.log ? `the change journal: ${f.log.made ? "created " + clock(f.log.made) : "its name is there"}${f.log.gone ? ", deleted " + clock(f.log.gone) : ""}.` : "",
-          has.journal ? "The journal that was read does not go back far enough to have this name." : "The change journal has the minute a name was created, renamed and deleted.", has.journal ? "" : "Add the change journal");
+          has.journal ? "The journal that was read does not go back far enough to have this name." : (data.unread || []).includes("journal") ? "This collection has a change journal, but Trawl could not read it. Evidence says why." : "The change journal has the minute a name was created, renamed and deleted.", has.journal || (data.unread || []).includes("journal") ? "" : "Add the change journal");
         return asks;
       }
       // What a record says besides its times.
@@ -1289,7 +1450,7 @@ window.Explorer = (() => {
         // Three columns that line up down the list: the time, where it comes from, and what happened.
         const when = (t, stamp) => (stamp.length >= 19 ? stamp.slice(11, 19) : V.sayTime(t).slice(-5));
         const lines = [...found.slice(0, most).map((it) => [it.t, 0, el("li", { className: "found" + (it.index === inv.picked ? " now" : "") },
-          el("button", { type: "button", onclick: () => choose(it.index) }, el("span", { className: "when" }, when(it.t, it.run || it.f.when)), el("span", { className: "src finding" }, el("i", { className: "dot q" + it.q }), "Finding"),
+          el("button", { type: "button", onclick: () => choose(it.index) }, el("span", { className: "when" }, when(it.t, it.run || (V.timeOf(it.f.when) === it.t ? it.f.when : new Date(it.t).toISOString()))), el("span", { className: "src finding" }, el("i", { className: "dot q" + it.q }), "Finding"),
             el("span", { className: "what" }, el("b", {}, label(it)), it.run ? el("span", { className: "gone-tag" }, "Ran") : it.f.gone ? el("span", { className: "gone-tag" }, "Deleted") : ""), el("small", {}, it.rule.title)))]),
         ...rows.map((r) => { const t = V.timeOf(r.t), tool = hasKit && (r.tool || { journal: "journal", prefetch: "prefetch", bin: "bin" }[r.source]), at_ = Math.floor(t / 1000);
           return [t, 1, el("li", { className: "event" }, el(tool ? "button" : "div", tool ? { type: "button", title: "Open it in the Toolkit", onclick: () => openTool(tool === "network" || tool === "starts" || tool === "prefetch" ? { tool, q: r.name } : { tool, q: r.name, from: at_, to: at_ }) } : {}, el("span", { className: "when" }, when(t, r.t)), el("span", { className: "src " + r.source }, SOURCES[r.source]),
@@ -1315,8 +1476,20 @@ window.Explorer = (() => {
       function calmList() {
         const by = new Map();
         items.forEach((it, i) => { if (!it.f.calm || it.run) return; const key = it.rule.id + "|" + it.f.calm; if (!by.has(key)) by.set(key, { it, i, n: 0 }); by.get(key).n++; });
-        return el("details", { className: "absent" }, el("summary", {}, `Looks ordinary (${num(ordinary)})`), el("p", { className: "small" }, "Left out of the time line because each has an everyday explanation. Press one to see it."),
+        return el("details", { className: "absent" }, el("summary", {}, `Looks ordinary (${num(files(items.filter((it) => it.f.calm)))})`), el("p", { className: "small" }, "Left out of the time line because each has an everyday explanation. Press one to see it."),
           el("ul", { className: "calm-list" }, ...[...by.values()].map((g) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { inv.calm = true; inv.picked = g.i; refilter(); choose(g.i, true); } }, g.it.rule.title + (g.n > 1 ? ` (${num(g.n)})` : "")), el("small", {}, g.it.f.calm)))));
+      }
+      function whyLine(f) {
+        const line = el("small", {}, data.aside[f.key][1] || "No reason given");
+        line.dataset.why = f.key;
+        return line;
+      }
+      // What was set aside by hand, each with its reason and a way back.
+      function asideList() {
+        const mine = items.filter((it) => isAside(it.f) && !it.run), rows = mine.slice(0, 200).map((it) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { inv.aside = true; if (it.f.calm) inv.calm = true; inv.from.clear(); inv.picked = it.index; refilter(); choose(it.index, true); } }, it.rule.title + (label(it) ? ": " + label(it) : "")),
+          whyLine(it.f), el("button", { type: "button", className: "link back", ariaLabel: "Put back: " + it.rule.title, onclick: () => setAside(it.f, false) }, "Put back")));
+        return el("details", { className: "absent", open: inv.asideOpen, ontoggle: (e) => { inv.asideOpen = e.target.open; } }, el("summary", {}, `Not relevant (${num(mine.length)})`), el("p", { className: "small" }, "You set these aside. The report lists them apart from the others."),
+          el("ul", { className: "calm-list" }, ...rows), mine.length > rows.length ? el("p", { className: "small" }, `And ${num(mine.length - rows.length)} more. Press Not relevant above to see them all.`) : "");
       }
       function paintList() {
         const all = [...groups.values()], latest = (g) => items[g.at[g.at.length - 1]].t || 0;
@@ -1332,18 +1505,20 @@ window.Explorer = (() => {
           return item;
         };
         // What it looked for and did not find, for the systems this listing seems to hold.
-        const seen = new Set(items.map((it) => it.rule.system).filter(Boolean));
+        const ruleOf = new Map(data.catalogue.rules.map((r) => [r.id, r])), seen = new Set([...known].map((id) => ruleOf.get(id).system).filter(Boolean));
         const absent = data.catalogue.rules.filter((r) => !known.has(r.id) && (!r.system || !seen.size || seen.has(r.system)));
-        const expected = absent.filter((r) => r.expect && seen.has(r.system) && items.some((it) => it.rule.expect));
+        const expected = absent.filter((r) => r.expect && seen.has(r.system) && [...known].some((id) => ruleOf.get(id).expect));
         list.replaceChildren(el("h3", {}, "Checklist"), el("p", { className: "small" }, `${num(done)} of ${num(all.length)} checked`), el("span", { className: "track" }, bar),
           ...[3, 2, 1].flatMap((w) => { const mine = all.filter((g) => g.rule.weight === w); return mine.length ? [el("h4", {}, WEIGHTS[w]), el("ul", {}, ...mine.map(row))] : []; }),
-          !inv.calm && ordinary ? calmList() : "",
+          items.some((it) => isAside(it.f) && !it.run) ? asideList() : "",
+          !inv.calm && items.some((it) => it.f.calm) ? calmList() : "",
           expected.length ? el("p", { className: "notice small" }, "Usually on a system drive but not in this listing: " + expected.map((r) => r.title).join(", ") + ". They may have been removed, or the listing may not cover their folders.") : "",
           absent.length ? el("details", { className: "absent" }, el("summary", {}, `Looked for and not found (${num(absent.length)})`),
             el("p", { className: "small" }, data.partial ? "This listing is only part of the drive, so this says little." : "Not finding a name does not prove it was never there: files are renamed and deleted."),
             ...questions.flatMap((q) => { const mine = absent.filter((r) => r.question === q.id); return mine.length ? [el("h4", {}, q.title), el("ul", {}, ...mine.map((r) => el("li", {}, r.title)))] : []; })) : "");
       }
       paintPicker();
+      paintDates();
       paintFinding();
       paintList();
       chart.pick(inv.picked, false);
@@ -1848,6 +2023,12 @@ window.Explorer = (() => {
       // The numbers have changed, such as the status filter: read them again and stay here.
       refresh: () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await readBar(); await show(true); noteSigns(); })(),
       // The files on show, for the download.
+      // What Investigate is limited to, for the report: the chosen dates, and where each finding in them is put.
+      async scope() {
+        if (!inv.dates || !source.findings) return null;
+        const data = await findings();
+        return data.ready ? { ...inv.dates, at: Object.fromEntries(data.items.filter((it) => !it.run).map((it) => [it.f.id, it.t === null ? "" : new Date(it.t).toISOString().slice(0, 19).replace("T", " ")])) } : null;
+      },
       filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
       close: () => { if (endTour) endTour(); closeAbout(); removeEventListener("click", closeAbout); removeEventListener("popstate", onPop); root.replaceChildren(); },
       tour: () => startTour(),
@@ -1866,5 +2047,6 @@ window.Explorer = (() => {
     box.addEventListener("keydown", (e) => { if (e.key === "Escape") { box.open = false; box.querySelector("summary").focus(); } });
     return box;
   }
-  return { open, menu };
+  // The last is for the tests: how a finding's records are read.
+  return { open, menu, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName } };
 })();

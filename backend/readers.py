@@ -4,8 +4,8 @@ Every reader yields ``Entry`` tuples. The format is worked out from the
 content, not the file extension, because clients rename things.
 
 Supported: MFTECmd $MFT CSV, Chainsaw's CSV of flagged $MFT records, any CSV
-with a path column, the app's JSON export, ``dir /s`` output, and plain text with one path per line. Any of them
-may be zipped or gzipped.
+with a path column, the app's JSON export, ``dir /s`` output, a bodyfile (UAC, The Sleuth Kit's ``fls -m``, MFTECmd)
+and plain text with one path per line. Any of them may be zipped or gzipped.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import json
 import re
 import zipfile
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, NamedTuple
 
@@ -49,6 +50,7 @@ FORMATS = {
     "csv": "CSV file list",
     "json": "JSON export",
     "dir": "dir /s output",
+    "body": "Bodyfile",
     "text": "Text list of paths",
 }
 
@@ -77,6 +79,12 @@ _DIR_ROW = re.compile(
     r"^(\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4})\s+(\d{1,2}:\d{2}(?:\s?[AaPp][Mm])?)\s+"
     r"(<[A-Z]+>|\d[\d,.\u00a0\u202f]*)\s+(.+?)\s*$"
 )
+
+# hash|name|inode|mode|user|group|size|opened|modified|changed|created, the times in Unix seconds. A name can hold
+# the separator, so the fields after it are counted from the end.
+_BODY_ROW = re.compile(r"^[0-9A-Fa-f]*\|(.+)\|[^|]*\|([^|]*)\|\d*\|\d*\|(\d+)"
+                       r"\|(-?\d+)(?:\.\d+)?\|(-?\d+)(?:\.\d+)?\|(-?\d+)(?:\.\d+)?\|(-?\d+)(?:\.\d+)?$", re.ASCII)
+_BODY_GONE = re.compile(r" \(deleted(?:-realloc)?\)$")
 
 
 def clean_path(path: str) -> str:
@@ -198,6 +206,8 @@ def detect(path: Path) -> str:
     lines = [ln for ln in head.splitlines() if ln.strip() and not ln.startswith("#TYPE")]
     if not lines:
         raise ListingError("No files were found in that listing.")
+    if sum(1 for ln in lines if _BODY_ROW.match(ln)) * 2 > len(lines):
+        return "body"
     _, columns = _columns(lines[0])
     if {"entrynumber", "parentpath", "filename", "inuse"} <= columns.keys():
         missing = [c for c in _MFT_COLUMNS if c not in lines[0]]
@@ -348,6 +358,45 @@ def _read_dir(path: Path) -> Iterator[Entry]:
             yield Entry(folder, name, int(re.sub(r"\D", "", size)), f"{date} {clock}", "")
 
 
+def _unix_time(value: str) -> str:
+    seconds = int(value)
+    if not 0 < seconds < 253402300800:
+        return ""
+    return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def body_name(name: str, mode: str) -> str:
+    """The path in a bodyfile's row. On Linux a backslash is part of a name, not a separator, so it is written %5C."""
+    if mode.startswith("l"):  # a link is "name -> target", and UAC leaves a quote after the name
+        name = name.split("' -> " if "' -> " in name else " -> ")[0]
+    if name.startswith("/"):
+        name = re.sub(r"\\(['\"\\])", r"\1", name).replace("\\", "%5C")
+    return clean_path(name)
+
+
+def _read_body(path: Path, include_deleted: bool = False, traces: bool = False) -> Iterator[Entry]:
+    with open_text(path) as f:
+        for line in f:
+            row = _BODY_ROW.match(line.rstrip("\r\n"))
+            if not row:
+                continue
+            name, mode, size, accessed, modified, changed, created = row.groups()
+            if name.endswith(" ($FILE_NAME)"):
+                continue  # the same file again, with its other set of times
+            whole = _BODY_GONE.sub("", name)
+            gone = whole != name
+            full = body_name(whole, mode)
+            if not full or (gone and not (include_deleted or traces)):
+                continue
+            if mode.startswith("d"):
+                if include_deleted or not gone:
+                    yield Entry(full, "", 0, "", "")
+                continue
+            folder, _, leaf = full.rpartition("\\")
+            yield Entry(folder, leaf, int(size), _unix_time(modified), "", _unix_time(created), _unix_time(changed),
+                        "", gone, False, _unix_time(accessed))
+
+
 def _read_text(path: Path) -> Iterator[Entry]:
     """One path per line. A path that is the parent of another is a folder."""
     with open_text(path) as f:
@@ -372,4 +421,6 @@ def read_listing(path: Path, *, include_deleted: bool = False, traces: bool = Fa
         return kind, _read_mft(path, include_deleted, traces)
     if kind in ("csv", "chainsaw"):
         return kind, _read_csv(path, include_deleted, traces)
+    if kind == "body":
+        return kind, _read_body(path, include_deleted, traces)
     return kind, {"json": _read_json, "dir": _read_dir, "text": _read_text}[kind](path)
