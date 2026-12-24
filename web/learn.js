@@ -323,7 +323,7 @@
       name: "User Access Logging",
       what: "Windows Server keeps a database of which accounts and which addresses used its services, such as file sharing, day by day.",
       why: "It can go back two or three years, far longer than the event logs, and gives the client's address and the first and last day it was seen.",
-      cannot: "What was done, or the time of day of each visit. It exists on Windows Server only, not on desktop Windows.",
+      cannot: "What was done, or the time of day of each visit. A File Server row does not mean a file was opened: remote administration tools use the same sharing service. It exists on Windows Server only, not on desktop Windows, and is written about once a day, so the last day can be missing.",
       where: "C:\\Windows\\System32\\LogFiles\\Sum\\*.mdb",
       look: "Parse the folder with Eric Zimmerman's SumECmd. First check for addresses outside your network and accounts seen from new addresses.",
       more: [["User Access Logging, by Microsoft", "https://learn.microsoft.com/en-us/windows-server/administration/user-access-logging/get-started-with-user-access-logging"]]

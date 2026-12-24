@@ -4,10 +4,12 @@
 //        node evidence_srum.js <repo> few <file> <most>       the same, from a reader that keeps that many events, not 200,000
 //        node evidence_srum.js <repo> rows <file>             every row of every table, as tools/evidence/make_srum.py --rows writes them
 //        node evidence_srum.js <repo> harm <file> <seed>      the file cut short and spoilt in many ways: it must never hang or crash
-//        node evidence_srum.js <repo> make <json> <out>       docs/evidence/srum.make.js writes a database from the JSON;
-//                                                             prints how much room it has, or what it said when it would not
+//        node evidence_srum.js <repo> make <json> <out> [ual|identity]
+//                                                             docs/evidence/srum.make.js writes a database from the JSON (SRUM's, or one
+//                                                             of User Access Logging's); prints how much room it has, or what it said
+//                                                             when it would not
 const path = require("path"), fs = require("fs");
-const [root, what, file, extra] = process.argv.slice(2);
+const [root, what, file, extra, kind] = process.argv.slice(2);
 if (Number(process.versions.node.split(".")[0]) < 20) process.exit(3);
 global.window = {};
 require(path.join(root, "docs", "evidence", "srum.js"));
@@ -19,17 +21,20 @@ if (what === "make") {
   require(path.join(root, "docs", "evidence", "srum.make.js"));
   const maker = new Function("return (" + window.TRAWL_MAKERS.srum.toString() + ")()")();
   let made = null, said = "";
-  try { made = maker.database(JSON.parse(fs.readFileSync(file, "utf8"))); } catch (e) {
+  try { made = maker[kind || "database"](JSON.parse(fs.readFileSync(file, "utf8"))); } catch (e) {
     if (!(e instanceof Error) || e.constructor !== Error) throw e;   // only a plain sentence is a refusal
     said = e.message;
   }
   if (made) fs.writeFileSync(extra, made);
-  print({ room: maker.room, size: made ? made.length : 0, said });
+  print({ room: maker.room, roles: maker.roles, size: made ? made.length : 0, said });
   process.exit(0);
 }
 const bytes = new Uint8Array(fs.readFileSync(file));
-const name = (what === "read" && extra) || "SRUDB.dat";
-const where = { path: "C/Windows/System32/sru/" + name, folder: "Windows\\System32\\sru", name, size: bytes.length, user: "", created: 0, modified: 0 };
+// A file named .mdb is one of User Access Logging's and keeps its name; any other is called SRUDB.dat.
+const logged = /\.mdb$/i.test(file);
+const name = (what === "read" && extra) || (logged ? path.basename(file) : "SRUDB.dat");
+const folder = logged ? "Windows\\System32\\LogFiles\\Sum" : "Windows\\System32\\sru";
+const where = { path: "C/" + folder.replace(/\\/g, "/") + "/" + name, folder, name, size: bytes.length, user: "", created: 0, modified: 0 };
 
 if (what === "read") print(reader.read(bytes, where));
 

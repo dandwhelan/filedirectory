@@ -5,10 +5,16 @@ the engine every Windows has. This script asks it, through ctypes, to make a dat
 table and column names, fills it with made-up programs, and can read any such database back the way
 Windows reads it. Windows only; nothing to install. Every name and number in it is made up.
 
+It writes the two databases of User Access Logging the same way (a Windows Server keeps them in
+C:\\Windows\\System32\\LogFiles\\Sum): Current.mdb, who reached the server, and SystemIdentity.mdb, the
+names of its roles.
+
     python tools/evidence/make_srum.py out.dat                       the story: 60 days, about 11,500 rows
     python tools/evidence/make_srum.py out.dat --page 32768 --wide 1200 --rows rows.json
     python tools/evidence/make_srum.py small.dat --days 3 --blank    small enough to keep
     python tools/evidence/make_srum.py out.dat --usage usage.json    your own rows, see below
+    python tools/evidence/make_srum.py Current.mdb --ual 2000        a made-up server's User Access Logging
+    python tools/evidence/make_srum.py SystemIdentity.mdb --identity the names of its roles
     python tools/evidence/make_srum.py --read some.dat               print its rows as Windows reads them
     python tools/evidence/make_srum.py --skeleton                    what docs/evidence/srum.make.js writes over
 
@@ -24,6 +30,9 @@ Windows reads it. Windows only; nothing to install. Every name and number in it 
          [{ "t": "2026-03-12 21:00:00", "path": "\\Device\\HarddiskVolume3\\Users\\Public\\rclone.exe",
             "sid": "S-1-5-21-1004336348-1177238915-682003330-1001", "sent": 1900000000, "received": 250000 }]
          "t" is UTC, or Unix seconds; "kind" is 1 for a service's name and 2 for a Store app's.
+--ual    Current.mdb: the made-up break-in and this many more rows of ordinary staff. --page, --rows,
+         --format and --blank work as for SRUM.
+--identity  SystemIdentity.mdb: the server's roles by name, the machine, and which file holds which year.
 --format the engine's number for the Windows whose way of writing a file to use: 8020 is the first
          Windows 10, which packs long values with LZ77 and numbers them in 32 bits. Left out, it is
          this Windows' own; Windows 11 packs with LZ4 and numbers in 64 bits.
@@ -32,22 +41,25 @@ Windows reads it. Windows only; nothing to install. Every name and number in it 
          looks through the whole file for this computer's name and this account's name, as ASCII and
          as UTF-16. It stops if either is there. Check the result with
          esentutl /mh out.dat  and  esentutl /g out.dat
---skeleton  A browser cannot run esent.dll, so srum.make.js carries a small database made here: every
-         table, with rows of nothing in them. It writes its rows over those. This makes that database,
-         takes out what the page can work out again (each row's number and each page's checksum), packs
-         it as an LZ4 block and puts it in srum.make.js between the two "skeleton" lines.
+--skeleton  A browser cannot run esent.dll, so srum.make.js carries three small databases made here
+         (SRUDB.dat, Current.mdb, SystemIdentity.mdb): every table, with rows of nothing in them. It
+         writes its rows over those. This makes the databases, takes out what the page can work out
+         again (each page's checksum, and for SRUM each row's number), packs each as an LZ4 block and
+         puts them in srum.make.js between the two "skeleton" lines.
 """
 from __future__ import annotations
 
 import argparse
 import base64
 import ctypes
+import ipaddress
 import json
 import os
 import random
 import struct
 import sys
 import tempfile
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -90,6 +102,48 @@ TABLES = {
                       ("InFocusS", LONG, 0), ("PSMForegroundS", LONG, 0), ("UserInputS", LONG, 0), ("CompRenderedS", LONG, 0),
                       ("AudioInS", LONG, 0), ("AudioOutS", LONG, 0), ("Cycles", LONGLONG, 0), ("DiskRaw", LONGLONG, 0),
                       ("NetworkBytesRaw", LONGLONG, 0), ("KeyboardInputS", LONG, 0), ("MouseInputS", LONG, 0)],
+}
+# User Access Logging. The table and column names are the real ones. The types are what the public tools
+# say where they say: a DateTime column holds a FILETIME (not days, as in SRUM), an address in CLIENTS is
+# 4 or 16 bytes, an account's name is long text, a day's count is 16 bits. The rest are ours. A table can
+# have 127 columns of a fixed size at most, so the 366 days cannot be among them: they are tagged, which
+# also means a row holds only the days it has a count for.
+CLIENTS, DNS, ROLE_ACCESS, MACHINES = "CLIENTS", "DNS", "ROLE_ACCESS", "VIRTUALMACHINES"
+ROLE_IDS, IDENTITY, CHAINED = "ROLE_IDS", "SYSTEM_IDENTITY", "CHAINED_DATABASES"
+_NAME = lambda name, most=255: (name, TEXT, 0, most, UNICODE, None)
+UAL_TABLES = {
+    CLIENTS: [("RoleGuid", GUID, 0), ("TenantId", GUID, 0), ("TotalAccesses", ULONG, 0), ("InsertDate", DATETIME, 0),
+              ("LastAccess", DATETIME, 0), ("Address", BINARY, 0, 16, 0, None),
+              ("AuthenticatedUserName", LONGTEXT, 0, 0, UNICODE, None), ("ClientName", LONGTEXT, 0, 0, UNICODE, None)]
+             + [(f"Day{n}", USHORT, TAGGED) for n in range(1, 367)],
+    DNS: [("LastSeen", DATETIME, 0), _NAME("Address", 80), _NAME("HostName")],
+    ROLE_ACCESS: [("RoleGuid", GUID, 0), ("FirstSeen", DATETIME, 0), ("LastSeen", DATETIME, 0)],
+    MACHINES: [("VmGuid", GUID, 0), ("BIOSGuid", GUID, 0), ("CreationTime", DATETIME, 0), ("LastSeenActive", DATETIME, 0), _NAME("SerialNumber")],
+}
+IDENTITY_TABLES = {
+    ROLE_IDS: [("RoleGuid", GUID, 0), _NAME("ProductName"), _NAME("RoleName")],
+    IDENTITY: [("CreationTime", DATETIME, 0), ("PhysicalProcessorCount", ULONG, 0), ("CoresPerPhysicalProcessor", ULONG, 0),
+               ("LogicalProcessorsPerPhysicalProcessor", ULONG, 0), ("MaximumMemory", LONGLONG, 0), ("OSMajor", ULONG, 0),
+               ("OSMinor", ULONG, 0), ("OSBuildNumber", ULONG, 0), ("OSPlatformId", ULONG, 0), ("ServicePackMajor", ULONG, 0),
+               ("ServicePackMinor", ULONG, 0), ("OSSuiteMask", ULONG, 0), ("OSProductType", ULONG, 0), ("OSCurrentTimeZone", LONG, 0),
+               ("OSDaylightInEffect", BIT, 0), _NAME("SystemManufacturer", 128), _NAME("SystemProductName", 128),
+               _NAME("SystemSMBIOSUUID", 128), _NAME("SystemSerialNumber", 128), _NAME("SystemDNSHostName", 128),
+               _NAME("SystemDomainName", 128), _NAME("OSSerialNumber", 128), _NAME("OSCountryCode", 128), _NAME("OSLastBootUpTime", 128)],
+    CHAINED: [("Year", LONG, 0), _NAME("FileName")],
+}
+# The roles a server can have, as the public tools list them (KStrike, and CrowdStrike's write-up).
+ROLES = {
+    "10a9226f-50ee-49d8-a393-9a501d47ce04": "File Server", "4116a14d-3840-4f42-a67f-f2f9ff46eb4c": "Windows Deployment Services",
+    "48eed6b2-9cdc-4358-b5a5-8dea3b2f3f6a": "DHCP Server", "7cc4b071-292c-4732-97a1-cf9a7301195d": "FAX Server",
+    "7fb09bd3-7fe6-435e-8348-7d8aefb6cea3": "Print and Document Services", "910cbaf9-b612-4782-a21f-f7c75105434a": "BranchCache",
+    "952285d9-edb7-4b6b-9d85-0c09e3da0bbd": "Remote Access", "b4cdd739-089c-417e-878d-855f90081be7": "Active Directory Rights Management Service",
+    "bbd85b29-9dcc-4fd9-865d-3846dcba75c7": "Network Policy and Access Services", "c23f1c6a-30a8-41b6-bbf7-f266563dfcd6": "FTP Server",
+    "c50fcc83-bc8d-4df5-8a3d-89d7f80f074b": "Active Directory Certificate Services", "d6256cf7-98fb-4eb4-aa18-303f1da1f770": "Web Server",
+    "d8dc1c8e-ea13-49ce-9a68-c9dca8db8b33": "Windows Server Update Services", "ad495fc3-0eaa-413d-ba7d-8b13fa7ec598": "Active Directory Domain Services",
+    "bd7f7c0d-7c36-4721-afa8-0ba700e26d9e": "SQL Server Database Engine", "dde30b98-449e-4b93-84a6-ea86af0b19fe": "MSMQ",
+    "1479a8c1-9808-411e-9739-2d3c5923e86a": "Remote Desktop Gateway", "90e64afa-70db-4fef-878b-7eb8c868f091": "Remote Desktop Services",
+    "2414bc1b-1572-4cd9-9ca5-65166d8def3d": "SQL Server Analysis Services", "8cc0ac85-40f7-4886-9dab-021519800418": "Reporting Services",
+    "4ad13311-ec3b-447e-9056-14ede9fa7052": "Active Directory Lightweight Directory Services",
 }
 # (name, type, flags, most bytes, code page, value a row has when it sets none)
 MADE_UP = [("Key", TEXT, 0, 220, ANSI, None), ("Flag", BIT, 0, 0, 0, None), ("Tiny", UBYTE, 0, 0, 0, None),
@@ -186,8 +240,8 @@ class Engine:
         self.call("JetCreateDatabaseW", self.session, path, None, ctypes.byref(db), 0)
         return db.value
 
-    def table(self, db: int, name: str, columns: list, key: str, also: dict[str, str] | None = None):
-        """Makes a table. Returns its handle and each column's id."""
+    def table(self, db: int, name: str, columns: list, key: str | None, also: dict[str, str] | None = None):
+        """Makes a table. Returns its handle and each column's id. With no key, rows stay in the order they were written."""
         table = ctypes.c_size_t(0)
         self.call("JetCreateTableA", self.session, db, name.encode(), 0, 100, ctypes.byref(table))
         ids = {}
@@ -198,8 +252,9 @@ class Engine:
             got = ctypes.c_ulong(0)
             self.call("JetAddColumnA", self.session, table, col_name.encode(), ctypes.byref(define), usual, len(usual or b""), ctypes.byref(got))
             ids[col_name] = got.value
-        spec = ("+" + key).encode() + b"\0\0"
-        self.call("JetCreateIndexA", self.session, table, b"ByKey", 0x2 | 0x1, spec, len(spec), 100)  # primary, unique
+        if key:
+            spec = ("+" + key).encode() + b"\0\0"
+            self.call("JetCreateIndexA", self.session, table, b"ByKey", 0x2 | 0x1, spec, len(spec), 100)  # primary, unique
         for index, column in (also or {}).items():
             spec = ("+" + column).encode() + b"\0\0"
             self.call("JetCreateIndexA", self.session, table, index.encode(), 0, spec, len(spec), 100)
@@ -438,6 +493,8 @@ def wide_rows(count: int, page: int) -> list[dict]:
 
 
 def packed(value, kind: int, page: int) -> bytes:
+    if isinstance(value, bytes):
+        return value
     if kind == BIT:
         return b"\xff" if value else b"\0"
     if kind in PACK:
@@ -538,7 +595,7 @@ def read(path: str, work: str) -> dict:
     engine = Engine(page, work)
     db = engine.open(path)
     tables = {}
-    for name, columns in list(TABLES.items()) + [(TYPES, MADE_UP)]:
+    for name, columns in list(TABLES.items()) + [(TYPES, MADE_UP)] + list(UAL_TABLES.items()) + list(IDENTITY_TABLES.items()):
         rows = engine.rows(db, name, columns)
         if rows is not None:
             tables[name] = {"columns": [[c[0], c[1]] for c in columns], "rows": rows}
@@ -546,6 +603,119 @@ def read(path: str, work: str) -> dict:
     engine.call("JetDetachDatabaseW", engine.session, path)
     engine.close()
     return {"page": page, "tables": tables}
+
+
+# ---- User Access Logging: the made-up server
+SERVER, DOMAIN = "FS01", "example.test"
+INTRUDER = "203.0.113.7"                               # an address kept for examples, as every outside address here is
+LINE_OF_BUSINESS = "0c5f9d8e-7a6b-4c3d-9e2f-1a0b9c8d7e6f"  # a role of our own, which only SystemIdentity.mdb names
+_ROLE = {name: guid for guid, name in ROLES.items()}
+
+
+def _at(month: int, day: int, hour: int = 0, minute: int = 0, second: int = 0) -> datetime:
+    return datetime(2026, month, day, hour, minute, second, tzinfo=timezone.utc)
+
+
+def stamp(when: datetime | None) -> bytes | None:
+    """A time the way these databases hold it: a FILETIME, in a column whose type says date and time."""
+    return None if when is None else struct.pack("<q", filetime(when))
+
+
+def guid_bytes(role: str) -> bytes:
+    return uuid.UUID(_ROLE.get(role, role)).bytes_le
+
+
+def ual_story(staff: int) -> dict[str, list[dict]]:
+    """Who reached the made-up file server FS01 in 2026. The same every time. A row is an account, an
+    address and a role: its first and last time, and how many times on each day of the year."""
+    rnd = random.Random(20260311)
+    clients, names = [], {}
+
+    def add(user, address, role, first, last, days, client=None):
+        clients.append(dict(user=user, address=address, role=role, first=first, last=last, days=days, total=sum(days.values()), client=client))
+
+    def some_days(first: datetime, last: datetime, most: int) -> dict[int, int]:
+        a, b = first.timetuple().tm_yday, last.timetuple().tm_yday
+        chosen = {a, b} | {d for d in range(a, b + 1) if rnd.random() < 0.6}
+        return {d: rnd.randrange(1, most) for d in sorted(chosen)}
+
+    # The break-in: one outside address, a service account's password, three evenings.
+    add("EXAMPLE\\svc-backup", INTRUDER, "File Server", _at(3, 11, 22, 41, 7), _at(3, 13, 23, 58, 12), {70: 37, 71: 190, 72: 185})
+    add("EXAMPLE\\administrator", INTRUDER, "File Server", _at(3, 12, 20, 2, 11), _at(3, 12, 20, 40, 0), {71: 9})
+    add(None, INTRUDER, "File Server", _at(3, 11, 22, 40, 51), _at(3, 11, 22, 40, 58), {70: 3})          # before it had a name to give
+    add("", "198.51.100.23", "Web Server", _at(2, 2, 3, 14, 15), _at(2, 2, 3, 14, 15), {33: 1})             # a name of no letters
+    # The server itself, and addresses of the longer kind.
+    add(f"EXAMPLE\\{SERVER}$", "::1", "File Server", _at(1, 2, 7, 0, 30), _at(3, 14, 23, 50, 2), {d: 24 for d in range(2, 74)})
+    add("EXAMPLE\\m.okafor", "2001:db8:20:30::15", "File Server", _at(1, 5, 8, 31, 0), _at(3, 13, 17, 2, 44), some_days(_at(1, 5), _at(3, 13), 60))
+    add("EXAMPLE\\m.okafor", "fe80::1c2d:3e4f:5a6b:7c8d", "Print and Document Services", _at(1, 9, 9, 15, 0), _at(2, 27, 16, 20, 9), {9: 2, 58: 1})
+    add("EXAMPLE\\p.novak", "10.20.30.41", LINE_OF_BUSINESS, _at(1, 12, 10, 0, 0), _at(3, 12, 15, 45, 30), some_days(_at(1, 12), _at(3, 12), 9), client="WS041")
+    for i in range(staff):
+        user = f"EXAMPLE\\staff{i:04d}" if i % 9 else f"EXAMPLE\\WS{i:04d}$"      # every ninth is a computer's own account
+        address = f"10.20.{30 + i // 200}.{10 + i % 200}"
+        names[address] = f"ws{i:04d}.{DOMAIN}"
+        first = _at(1, 2, 7) + timedelta(seconds=rnd.randrange(60 * 86400))
+        last = min(first + timedelta(seconds=rnd.randrange(1, 40 * 86400)), _at(3, 14, 23, 59, 59))
+        role = "Print and Document Services" if i % 7 == 3 else "Web Server" if i % 31 == 5 else "File Server"
+        add(user, address, role, first, last, some_days(first, last, 300))
+    roles = {}
+    for c in clients:
+        seen = roles.setdefault(c["role"], [c["first"], c["last"]])
+        seen[0], seen[1] = min(seen[0], c["first"]), max(seen[1], c["last"])
+    dns = [dict(address=a, host=h, last=_at(3, 14, 6, 0, 0) - timedelta(minutes=n)) for n, (a, h) in enumerate(names.items()) if n % 2 == 0]
+    dns.append(dict(address="2001:db8:20:30::15", host=f"ws-okafor.{DOMAIN}", last=_at(3, 13, 17, 0, 0)))
+    dns.append(dict(address="10.20.30.250", host=None, last=_at(3, 1, 0, 0, 0)))                         # an address with no name
+    return {"clients": clients, "dns": dns, "roles": [dict(role=r, first=a, last=b) for r, (a, b) in roles.items()]}
+
+
+def build_ual(path: str, page: int, staff: int, work: str, extend: int, version: int = 0):
+    made = ual_story(staff)
+    engine = Engine(page, work, extend, version)
+    db = engine.create(path)
+    text = lambda t: None if t is None else t.encode("utf-16-le")
+    sets = {
+        CLIENTS: [dict({"RoleGuid": guid_bytes(c["role"]), "TenantId": bytes(16), "TotalAccesses": c["total"], "InsertDate": stamp(c["first"]),
+                        "LastAccess": stamp(c["last"]), "Address": ipaddress.ip_address(c["address"]).packed,
+                        "AuthenticatedUserName": text(c["user"]), "ClientName": text(c["client"])},
+                       **{f"Day{d}": n for d, n in c["days"].items()}) for c in made["clients"]],
+        DNS: [dict(LastSeen=stamp(d["last"]), Address=d["address"], HostName=d["host"]) for d in made["dns"]],     # a name of None is left out below
+        ROLE_ACCESS: [dict(RoleGuid=guid_bytes(r["role"]), FirstSeen=stamp(r["first"]), LastSeen=stamp(r["last"])) for r in made["roles"]],
+        MACHINES: [],
+    }
+    for name, rows in sets.items():
+        table, ids = engine.table(db, name, UAL_TABLES[name], None)
+        fill(engine, table, ids, UAL_TABLES[name], [{k: v for k, v in row.items() if v is not None} for row in rows], "")
+        engine.call("JetCloseTable", engine.session, table)
+    engine.call("JetCloseDatabase", engine.session, db, 0)
+    engine.close()
+
+
+def identity_story() -> dict[str, list[dict]]:
+    """What SystemIdentity.mdb says of the made-up server: its roles by name, itself, and its files by year."""
+    product = "Windows Server 2022 Standard"
+    roles = [dict(RoleGuid=uuid.UUID(g).bytes_le, ProductName=product, RoleName=n) for g, n in list(ROLES.items())[:14]]
+    roles.append(dict(RoleGuid=uuid.UUID(LINE_OF_BUSINESS).bytes_le, ProductName="Example Ledger 4", RoleName="Example Ledger Service"))
+    machine = dict(PhysicalProcessorCount=2, CoresPerPhysicalProcessor=8, LogicalProcessorsPerPhysicalProcessor=16, MaximumMemory=68_719_476_736,
+                   OSMajor=10, OSMinor=0, OSBuildNumber=20348, OSPlatformId=2, ServicePackMajor=0, ServicePackMinor=0, OSSuiteMask=272,
+                   OSProductType=3, OSCurrentTimeZone=0, OSDaylightInEffect=False, SystemManufacturer="Example Computers",
+                   SystemProductName="Example Server 100", SystemSMBIOSUUID="11111111-2222-3333-4444-555555555555",
+                   SystemSerialNumber="EX-0001", SystemDomainName=DOMAIN, OSSerialNumber="00000-00000-00000-AA000", OSCountryCode="44")
+    # A row is added when something about the machine changes: it had another name until February.
+    machines = [dict(machine, CreationTime=stamp(datetime(2024, 6, 3, 9, 30, 12, tzinfo=timezone.utc)), SystemDNSHostName="NEWSERVER", OSLastBootUpTime="20240603092800.500000+000"),
+                dict(machine, CreationTime=stamp(_at(2, 1, 6, 15, 40)), SystemDNSHostName=SERVER, OSLastBootUpTime="20260301061500.500000+000")]
+    years = [dict(Year=2024, FileName="{2B5F4E71-6A9C-4D1E-8F30-9C1A2B3D4E5F}.mdb"), dict(Year=2025, FileName="{7D3E9A10-4C2B-4F8A-B6D5-0E1F2A3B4C5D}.mdb"),
+             dict(Year=2026, FileName="{A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5E}.mdb")]
+    return {ROLE_IDS: roles, IDENTITY: machines, CHAINED: years}
+
+
+def build_identity(path: str, page: int, work: str, extend: int, version: int = 0):
+    engine = Engine(page, work, extend, version)
+    db = engine.create(path)
+    for name, rows in identity_story().items():
+        table, ids = engine.table(db, name, IDENTITY_TABLES[name], None)
+        fill(engine, table, ids, IDENTITY_TABLES[name], rows, "")
+        engine.call("JetCloseTable", engine.session, table)
+    engine.call("JetCloseDatabase", engine.session, db, 0)
+    engine.close()
 
 
 # ---- the computer's name
@@ -587,7 +757,7 @@ def blank(path: str):
 # ---- the skeleton that docs/evidence/srum.make.js writes over
 ROOM = {"ids": 160, "net": 4000, "apps": 2000, "links": 400}   # how many rows each table has room for
 BLOB = 520                                                      # the bytes a name may take: 259 letters and the zero after them
-SHORT = {"ids": IDS, "net": NETWORK, "apps": APPS, "links": CONNECTED}
+SHORT_NAMES = {"ids": IDS, "net": NETWORK, "apps": APPS, "links": CONNECTED}
 MAKER = Path(__file__).resolve().parents[2] / "docs" / "evidence" / "srum.make.js"
 MARKS = ("    // ---- the skeleton: written by tools/evidence/make_srum.py --skeleton, not by hand", "    // ---- end of the skeleton")
 
@@ -621,18 +791,20 @@ def first_leaf(data, root: int, size: int = 4096) -> int:
     return pgno
 
 
-def catalog(data) -> tuple[dict[str, int], dict[str, dict[str, int]]]:
-    """From the catalog, the tree at page 4: each table's first page, and where in a row each of its columns is."""
+def catalog(data, whole: bool = False):
+    """From the catalog, the tree at page 4: each table's first page, and where in a row each of its columns is.
+    With `whole`, each column is (its number, its type, where it is) and not only where it is."""
     names, roots, places = {}, {}, {}
     for _, _, p, end, _ in tree_rows(data, 4):
-        table, kind, _, a = struct.unpack_from("<iHii", data, p + 4)
+        table, kind, number, a = struct.unpack_from("<iHii", data, p + 4)
         variable = p + struct.unpack_from("<H", data, p + 2)[0]
         count = max(0, data[p + 1] - 127)
         name = bytes(data[variable + 2 * count:variable + 2 * count + (struct.unpack_from("<H", data, variable)[0] & 0x7FFF)]).decode("ascii")
         if kind == 1:
             names[table], roots[name] = name, a
         elif kind == 2:
-            places.setdefault(table, {})[name] = struct.unpack_from("<H", data, p + 31)[0]
+            at = struct.unpack_from("<H", data, p + 31)[0]
+            places.setdefault(table, {})[name] = (number, a, at) if whole else at
     return roots, {names[t]: c for t, c in places.items() if t in names}
 
 
@@ -679,7 +851,7 @@ def skeleton(work: str) -> bytes:
     path = os.path.join(work, "skeleton.dat")
     engine = Engine(4096, work, 8)
     db = engine.create(path)
-    for short, name in list(SHORT.items()) + [("", TIMELINE)]:
+    for short, name in list(SHORT_NAMES.items()) + [("", TIMELINE)]:
         # No index but the row's number: the page will write values over these, and an index is sorted by its values.
         table, ids = engine.table(db, name, TABLES[name], "IdIndex" if short == "ids" else "AutoIncId")
         nothing = {"IdType": 0, "IdBlob": bytes(BLOB)} if short == "ids" else {c[0]: 0.0 if c[1] == DATETIME else 0 for c in TABLES[name][1:]}
@@ -697,7 +869,7 @@ def stripped(data: bytes) -> tuple[bytes, dict[str, int]]:
     data = bytearray(blanked(data))
     roots, places = catalog(data)
     first = {}
-    for short, name in SHORT.items():
+    for short, name in SHORT_NAMES.items():
         columns = [c[0] for c in TABLES[name] if c[1] not in (LONGBINARY, LONGTEXT)]
         where, at = {}, 4
         for column_name, kind, _ in (c for c in TABLES[name] if c[0] in columns):
@@ -727,18 +899,99 @@ def stripped(data: bytes) -> tuple[bytes, dict[str, int]]:
     return bytes(data), first
 
 
+# The two databases of User Access Logging are simpler to write over: their tables have no key of their
+# own, so the engine numbers the rows as they come, and the page writes each row afresh, shorter than the
+# row of nothing it takes the place of. Here: how many rows each table has room for, and a row of
+# nothing as long as a row may be.
+UAL_ROOM = {CLIENTS: 400, DNS: 120, ROLE_ACCESS: 24}
+IDENTITY_ROOM = {ROLE_IDS: 40, IDENTITY: 4, CHAINED: 8}
+_SIZES = {BIT: 1, UBYTE: 1, SHORT: 2, LONG: 4, CURRENCY: 8, SINGLE: 4, DOUBLE: 8, DATETIME: 8, ULONG: 4, LONGLONG: 8, GUID: 16, USHORT: 2}
+NOTHING = {
+    CLIENTS: {"RoleGuid": bytes(16), "TenantId": bytes(16), "TotalAccesses": 0, "InsertDate": bytes(8), "LastAccess": bytes(8),
+              "Address": bytes(16), "AuthenticatedUserName": bytes(900)},
+    DNS: {"LastSeen": bytes(8), "Address": bytes(80), "HostName": bytes(254)},
+    ROLE_ACCESS: {"RoleGuid": bytes(16), "FirstSeen": bytes(8), "LastSeen": bytes(8)},
+    ROLE_IDS: {"RoleGuid": bytes(16), "ProductName": bytes(128), "RoleName": bytes(128)},
+    IDENTITY: {c[0]: bytes(128 if c[1] == TEXT else _SIZES[c[1]]) for c in IDENTITY_TABLES[IDENTITY]},
+    CHAINED: {"Year": 0, "FileName": bytes(100)},
+}
+
+
+def plain_skeleton(work: str, tables: dict, room: dict) -> bytes:
+    """A database with these tables and rows of nothing, 4 KB to a page, as esent.dll writes it."""
+    path = os.path.join(work, "plain.dat")
+    if os.path.exists(path):
+        os.remove(path)
+    engine = Engine(4096, work, 8)
+    db = engine.create(path)
+    for name, columns in tables.items():
+        table, ids = engine.table(db, name, columns, None)
+        fill(engine, table, ids, columns, [NOTHING[name]] * room[name] if name in room else [], "")
+        engine.call("JetCloseTable", engine.session, table)
+    engine.call("JetCloseDatabase", engine.session, db, 0)
+    engine.close()
+    return Path(path).read_bytes()
+
+
+def plain_stripped(data: bytes, room: dict) -> tuple[bytes, dict]:
+    """That database without the checksums of its pages of rows, and what srum.make.js needs to know of each
+    table to write a row: its first page of rows, how many rows and how long one may be, where each
+    column of a fixed size is, and the numbers of the others. What the page takes for granted is checked here."""
+    data = bytearray(blanked(data))
+    roots, places = catalog(data, whole=True)
+    layout = {}
+    for name, most in room.items():
+        columns = sorted(((number, kind, at, column) for column, (number, kind, at) in places[name].items()))
+        fixed = [[column, at, _SIZES[kind]] for number, kind, at, column in columns if number <= 127]
+        some = [column for number, kind, at, column in columns if 128 <= number <= 255]
+        tagged = {column: number for number, kind, at, column in columns if number > 255}
+        if [n for n, *_ in columns if n <= 127] != list(range(1, len(fixed) + 1)) or [n for n, *_ in columns if 128 <= n <= 255] != list(range(128, 128 + len(some))):
+            raise SystemExit(f"The columns of {name} are not numbered as srum.make.js expects.")
+        end = max(at + size for _, at, size in fixed)
+        if fixed[0][1] != 4 or any(a[1] + a[2] != b[1] for a, b in zip(fixed, fixed[1:])):
+            raise SystemExit(f"The columns of {name} are not where srum.make.js expects them.")
+        days = [tagged.pop(f"Day{n}") for n in range(1, 367)] if "Day1" in tagged else []
+        if days:
+            if days != list(range(days[0], days[0] + 366)):
+                raise SystemExit("The days are not numbered one after another.")
+            tagged["Day1"] = days[0]
+        count, sizes, pages = 0, set(), set()
+        for pgno, key_at, row, end_at, key in tree_rows(data, roots[name]):
+            count += 1
+            sizes.add(end_at - row)
+            pages.add(pgno)
+            if key != struct.pack(">I", count) or data[row] != len(fixed) or struct.unpack_from("<H", data, row + 2)[0] != end + (len(fixed) + 7) // 8:
+                raise SystemExit(f"Row {count} of {name} is not laid out as srum.make.js expects.")
+        if count != most or len(sizes) != 1:
+            raise SystemExit(f"{name} has {count} rows of {sorted(sizes)} bytes, not {most} all alike.")
+        for pgno in pages:
+            data[(pgno + 1) * 4096:(pgno + 1) * 4096 + 8] = bytes(8)
+        layout[name] = {"first": first_leaf(data, roots[name]), "room": most, "size": sizes.pop(), "end": end, "fixed": fixed, "some": some, "tagged": tagged}
+    return bytes(data), layout
+
+
 def write_skeleton(work: str, keep: str | None):
+    def letters(data: bytes) -> list[str]:
+        small = lz4_block(data)
+        text = base64.b64encode(small + bytes(-len(small) % 3)).decode()
+        print(f"  {len(data):,} bytes, {len(small):,} packed, {len(text):,} letters")
+        return [f'      "{text[i:i + 160]}",' for i in range(0, len(text), 160)]
+
     data, first = stripped(skeleton(work))
     if keep:
         Path(keep).write_bytes(data)
-    small = lz4_block(data)
-    text = base64.b64encode(small + bytes(-len(small) % 3)).decode()
-    lines = [f'      "{text[i:i + 160]}",' for i in range(0, len(text), 160)]
     said = lambda d: "{ " + ", ".join(f"{k}: {v}" for k, v in d.items()) + " }"
-    block = "\n".join([MARKS[0], f"    const SKELETON = {{ size: {len(data)}, blob: {BLOB}, room: {said(ROOM)}, first: {said(first)}, packed: ["] + lines + ["    ] };", ""])
+    block = [MARKS[0], f"    const SKELETON = {{ size: {len(data)}, blob: {BLOB}, room: {said(ROOM)}, first: {said(first)}, packed: ["] + letters(data) + ["    ] };"]
+    for const, tables, room in (("UAL", UAL_TABLES, UAL_ROOM), ("IDENTITY", IDENTITY_TABLES, IDENTITY_ROOM)):
+        data, layout = plain_stripped(plain_skeleton(work, tables, room), room)
+        if keep:
+            Path(keep + "." + const.lower()).write_bytes(data)
+        block += [f"    const {const} = {{ size: {len(data)}, tables: {{"]
+        block += [f"      {name}: {json.dumps(table)}," for name, table in layout.items()]
+        block += ["    }, packed: ["] + letters(data) + ["    ] };"]
     js = MAKER.read_text(encoding="utf-8")
-    MAKER.write_text(js[:js.index(MARKS[0])] + block + js[js.index(MARKS[1]):], encoding="utf-8", newline="\n")
-    print(f"The skeleton is {len(data):,} bytes, {len(small):,} packed, {len(text):,} letters in {MAKER.name}.")
+    MAKER.write_text(js[:js.index(MARKS[0])] + "\n".join(block + [""]) + js[js.index(MARKS[1]):], encoding="utf-8", newline="\n")
+    print(f"{MAKER.name} is {MAKER.stat().st_size:,} bytes.")
 
 
 def main():
@@ -755,6 +1008,8 @@ def main():
     parser.add_argument("--read")
     parser.add_argument("--skeleton", action="store_true")
     parser.add_argument("--only-wide", action="store_true")
+    parser.add_argument("--ual", type=int, default=None)
+    parser.add_argument("--identity", action="store_true")
     args = parser.parse_args()
     if sys.platform != "win32":
         raise SystemExit("This needs Windows: it uses esent.dll.")
@@ -771,7 +1026,13 @@ def main():
         if os.path.exists(out):
             os.remove(out)
         usage = json.loads(Path(args.usage).read_text(encoding="utf-8")) if args.usage else None
-        build(out, args.page, args.days, args.wide, usage, work, args.extend or (2 if args.blank else 0), args.format, not args.only_wide)
+        extend = args.extend or (2 if args.blank else 0)
+        if args.ual is not None:
+            build_ual(out, args.page, args.ual, work, extend, args.format)
+        elif args.identity:
+            build_identity(out, args.page, work, extend, args.format)
+        else:
+            build(out, args.page, args.days, args.wide, usage, work, extend, args.format, not args.only_wide)
         if args.blank:
             blank(out)
         if args.rows:

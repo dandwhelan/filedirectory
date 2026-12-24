@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -73,7 +75,7 @@ func TestTargets(t *testing.T) {
 		}
 		return false
 	}
-	plain, secret := Targets(false), Targets(true)
+	plain, secret, settings := Targets(false, false), Targets(true, false), Targets(false, true)
 	for _, p := range []string{
 		`Windows\Prefetch\*.pf`, `$Recycle.Bin\*\$I*`, `Windows\System32\winevt\Logs\*.evtx`, `Windows\System32\Tasks\**`,
 		`Windows\System32\sru\SRUDB.dat`, `Windows\AppCompat\Programs\Amcache.hve`, `Windows\System32\config\SYSTEM`,
@@ -94,6 +96,15 @@ func TestTargets(t *testing.T) {
 			t.Errorf("%s must be collected with -secrets", p)
 		}
 	}
+	// Settings that can hold saved passwords, likewise.
+	for _, it := range toolSettings() {
+		if has(plain, it.Pattern) || has(secret, it.Pattern) {
+			t.Errorf("%s must not be collected without -tool-settings", it.Pattern)
+		}
+		if !has(settings, it.Pattern) || !it.Optional {
+			t.Errorf("%s must be collected with -tool-settings, and be optional", it.Pattern)
+		}
+	}
 	// Nothing may name the Recycle Bin's $R files, which are the deleted content.
 	for _, tg := range secret {
 		for _, it := range tg.Items {
@@ -101,6 +112,114 @@ func TestTargets(t *testing.T) {
 				t.Errorf("pattern %s reaches Recycle Bin contents", it.Pattern)
 			}
 		}
+	}
+}
+
+// TestSiteKnowsWhatIsCollected: the site decides what a file is from its path.
+// These are the patterns of docs/worker.js for the kinds "browser", "tools" and
+// "ual"; if they change there, change them here.
+func TestSiteKnowsWhatIsCollected(t *testing.T) {
+	kinds := []struct {
+		kind string
+		re   *regexp.Regexp
+	}{
+		{"ual", regexp.MustCompile(`(?:^|\\)logfiles\\sum\\[^\\]+\.mdb$`)},
+		{"browser", regexp.MustCompile(`(?:^|\\)(?:(?:user data|opera software)\\[^\\]+\\history|places\.sqlite)$`)},
+		{"tools", regexp.MustCompile(`(?:^|\\)(?:connection_trace\.txt|ad(?:_svc)?\.trace|connections_incoming\.txt|\.?rclone\.conf|setupapi\.dev(?:\.[0-9_]+)?\.log|known_hosts|(?:administrators_)?authorized_keys|recentservers\.xml|sitemanager\.xml|winscp\.ini|[^\\]+\.rdp)$|(?:^|\\)teamviewer[^\\]*\\connections\.txt$|(?:^|\\)drivers\\etc\\hosts$`)},
+	}
+	want := map[string]string{
+		"Browser history": "browser", "User Access Logging": "ual", "Remote tool logs": "tools",
+		"Device log and hosts file": "tools", "SSH known hosts and keys": "tools", "Tool settings": "tools",
+	}
+	seen := 0
+	for _, tg := range Targets(false, true) {
+		kind, isNew := want[tg.Label]
+		if !isNew {
+			continue
+		}
+		seen++
+		for _, it := range tg.Items {
+			// What the path looks like in the zip, the way the site reads it.
+			name := strings.ReplaceAll(it.Pattern, "setupapi.dev.*", "setupapi.dev.20240102_030405")
+			path := `c\` + strings.ToLower(strings.ReplaceAll(name, "*", "made-up"))
+			got := ""
+			for _, k := range kinds {
+				if k.re.MatchString(path) {
+					got = k.kind
+					break
+				}
+			}
+			if got != kind {
+				t.Errorf("%s: the site takes it for %q, want %q", path, got, kind)
+			}
+			if !it.Optional {
+				t.Errorf("%s must be optional", it.Pattern)
+			}
+		}
+	}
+	if seen != len(want) {
+		t.Errorf("checked %d targets, want %d", seen, len(want))
+	}
+}
+
+// TestToolSettings: left out and named by default, taken when asked for.
+func TestToolSettings(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"Users/alice/AppData/Roaming/rclone/rclone.conf":          "MADE-UP TOKEN",
+		"Users/alice/.config/rclone/rclone.conf":                  "MADE-UP TOKEN",
+		"Users/alice/AppData/Roaming/WinSCP.ini":                  "MADE-UP TOKEN",
+		"Users/alice/AppData/Roaming/FileZilla/sitemanager.xml":   "MADE-UP TOKEN",
+		"Users/alice/AppData/Roaming/FileZilla/recentservers.xml": "MADE-UP TOKEN",
+		"Users/alice/Documents/Default.rdp":                       "MADE-UP TOKEN",
+		"Users/bob/Desktop/server one.rdp":                        "MADE-UP TOKEN",
+	}
+	makeTree(t, root, files)
+	makeTree(t, root, map[string]string{"Users/alice/Documents/letter.docx": "x", "Users/alice/Documents/sub/deeper.rdp": "x"})
+	for _, on := range []bool{false, true} {
+		man := NewManifest("H", time.Now(), false)
+		var out bytes.Buffer
+		var screen strings.Builder
+		arch := NewArchive(&out, man, time.Now())
+		c := &Collector{Src: &osSource{root: root}, Arch: arch, Drive: "C",
+			Logf: func(format string, args ...interface{}) { fmt.Fprintf(&screen, format+"\n", args...) }}
+		if on {
+			if err := c.Run([]Target{{Label: "Tool settings", Items: toolSettings()}}); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			c.NoteToolSettings()
+		}
+		if err := arch.Close(time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := readZip(t, out.Bytes())
+		js := string(got["collection.json"])
+		if on {
+			if len(man.Files) != len(files) || len(man.NotCollected) != 0 {
+				t.Errorf("asked for: %d files, %d left out", len(man.Files), len(man.NotCollected))
+			}
+			continue
+		}
+		if len(man.Files) != 0 || len(man.NotCollected) != len(files) || len(man.Errors) != 0 || len(man.Notes) != 1 {
+			t.Errorf("not asked for: files %+v, left out %+v, errors %+v, notes %v", man.Files, man.NotCollected, man.Errors, man.Notes)
+		}
+		for rel := range files {
+			path := `C:\` + strings.ReplaceAll(rel, "/", `\`)
+			if !strings.Contains(js, strings.ReplaceAll(path, `\`, `\\`)) || !strings.Contains(screen.String(), path) {
+				t.Errorf("%s should be named in the manifest and on screen", path)
+			}
+		}
+		if strings.Contains(js+screen.String(), "MADE-UP TOKEN") {
+			t.Error("the contents of a file that was left out must not appear anywhere")
+		}
+	}
+	// A folder that cannot be listed: nothing is known, and that is said once.
+	man := NewManifest("H", time.Now(), false)
+	c := &Collector{Src: &fakeSource{refuse: errors.New("Access is denied.")}, Arch: NewArchive(io.Discard, man, time.Now()), Drive: "C"}
+	c.NoteToolSettings()
+	if len(man.Errors) != 1 || len(man.NotCollected) != 0 {
+		t.Errorf("unreadable: %+v %+v", man.Errors, man.NotCollected)
 	}
 }
 
@@ -168,19 +287,49 @@ func TestCollectFileSet(t *testing.T) {
 		recent + "report.docx.lnk":                                                                    "lnk",
 		recent + "AutomaticDestinations/abc.automaticDestinations-ms":                                 "jump list",
 		"Users/alice/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt": "whoami",
+		"Users/alice/AppData/Local/Google/Chrome/User Data/Default/History":                           "chrome",
+		"Users/alice/AppData/Local/Google/Chrome/User Data/Profile 1/History":                         "chrome, second profile",
+		"Users/alice/AppData/Local/Microsoft/Edge/User Data/Default/History":                          "edge",
+		"Users/alice/AppData/Roaming/Mozilla/Firefox/Profiles/ab12cd34.default-release/places.sqlite": "firefox",
+		"Windows/System32/LogFiles/Sum/Current.mdb":                                                   "ual",
+		"Windows/System32/LogFiles/Sum/{11111111-2222-3333-4444-555555555555}.mdb":                    "ual, a year",
+		"ProgramData/AnyDesk/ad_svc.trace":                                                            "anydesk service",
+		"ProgramData/AnyDesk/connection_trace.txt":                                                    "anydesk connections",
+		"Users/alice/AppData/Roaming/AnyDesk/ad.trace":                                                "anydesk user",
+		"Users/alice/AppData/Roaming/AnyDesk/connection_trace.txt":                                    "anydesk user connections",
+		"Program Files/TeamViewer/Connections_incoming.txt":                                           "teamviewer in",
+		"Program Files (x86)/TeamViewer/Connections_incoming.txt":                                     "teamviewer in, 32-bit",
+		"Users/alice/AppData/Roaming/TeamViewer/Connections.txt":                                      "teamviewer out",
+		"Windows/INF/setupapi.dev.log":                                                                "devices",
+		"Windows/INF/setupapi.dev.20240102_030405.log":                                                "older devices",
+		"Windows/System32/drivers/etc/hosts":                                                          "hosts",
+		"Users/alice/.ssh/known_hosts":                                                                "known",
+		"Users/alice/.ssh/authorized_keys":                                                            "public keys",
+		"ProgramData/ssh/administrators_authorized_keys":                                              "admin public keys",
 		"Users/bob/NTUSER.DAT":                                                                        "bob hive",
 	}
 	leave := map[string]string{
-		"$Recycle.Bin/S-1-5-21-1-2-3-1001/$RAB12CD.docx":  "THE DELETED DOCUMENT ITSELF",
-		"$Recycle.Bin/S-1-5-21-1-2-3-1001/desktop.ini":    "ini",
-		"Windows/Prefetch/Layout.ini":                     "not a .pf",
-		"Windows/Prefetch/trace.pfx":                      "not a .pf either",
-		"Windows/System32/config/SAM":                     "password hashes",
-		"Windows/System32/config/SECURITY":                "secrets",
-		"Windows/System32/config/DEFAULT":                 "not in the set",
-		"Users/alice/Documents/payroll.xlsx":              "a document",
-		"Users/alice/AppData/Roaming/Microsoft/notes.txt": "not in the set",
-		"Users/Public/readme.txt":                         "no hive here, and that is fine",
+		"$Recycle.Bin/S-1-5-21-1-2-3-1001/$RAB12CD.docx":                                               "THE DELETED DOCUMENT ITSELF",
+		"$Recycle.Bin/S-1-5-21-1-2-3-1001/desktop.ini":                                                 "ini",
+		"Windows/Prefetch/Layout.ini":                                                                  "not a .pf",
+		"Windows/Prefetch/trace.pfx":                                                                   "not a .pf either",
+		"Windows/System32/config/SAM":                                                                  "password hashes",
+		"Windows/System32/config/SECURITY":                                                             "secrets",
+		"Windows/System32/config/DEFAULT":                                                              "not in the set",
+		"Users/alice/Documents/payroll.xlsx":                                                           "a document",
+		"Users/alice/AppData/Roaming/Microsoft/notes.txt":                                              "not in the set",
+		"Users/alice/AppData/Local/Google/Chrome/User Data/Local State":                                "a key",
+		"Users/alice/AppData/Local/Google/Chrome/User Data/Default/Login Data":                         "saved passwords",
+		"Users/alice/AppData/Local/Google/Chrome/User Data/Default/Network/Cookies":                    "cookies",
+		"Users/alice/AppData/Local/Google/Chrome/User Data/Default/Cache/History":                      "too deep to be the history",
+		"Users/alice/AppData/Roaming/Mozilla/Firefox/Profiles/ab12cd34.default-release/cookies.sqlite": "cookies",
+		"Users/alice/AppData/Roaming/Mozilla/Firefox/Profiles/ab12cd34.default-release/logins.json":    "saved passwords",
+		"Users/alice/.ssh/id_ed25519":                                                                  "A PRIVATE KEY",
+		"Users/alice/.ssh/work_key":                                                                    "A PRIVATE KEY",
+		"Users/alice/.ssh/config":                                                                      "not in the set",
+		"ProgramData/ssh/ssh_host_ed25519_key":                                                         "A PRIVATE KEY",
+		"Windows/INF/setupapi.setup.log":                                                               "not the device log",
+		"Users/Public/readme.txt":                                                                      "no hive here, and that is fine",
 	}
 	makeTree(t, root, take)
 	makeTree(t, root, leave)
@@ -199,7 +348,7 @@ func TestCollectFileSet(t *testing.T) {
 	var lines []string
 	c := &Collector{Src: &osSource{root: root}, Arch: arch, Drive: "C", MaxEvtx: 1000,
 		Logf: func(format string, args ...interface{}) { lines = append(lines, format) }}
-	targets := Targets(false)
+	targets := Targets(false, false)
 	if err := c.Run(targets); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +408,7 @@ func TestRequiredFilesAreReportedMissing(t *testing.T) {
 	root := t.TempDir()
 	man := NewManifest("H", time.Now(), false)
 	c := &Collector{Src: &osSource{root: root}, Arch: NewArchive(io.Discard, man, time.Now()), Drive: "D"}
-	if err := c.Run(Targets(true)); err != nil {
+	if err := c.Run(Targets(true, true)); err != nil {
 		t.Fatal(err)
 	}
 	if c.Files != 0 {
@@ -340,6 +489,9 @@ func TestFallbackToRawRead(t *testing.T) {
 		`Windows\System32\config\SYSTEM`:   "system hive",
 		`Windows\System32\config\SOFTWARE`: "software hive",
 		`Windows\Prefetch\A.pf`:            "pf",
+
+		`Users\alice\AppData\Local\Google\Chrome\User Data\Default\History`: "history",
+		`Windows\System32\LogFiles\Sum\Current.mdb`:                         "ual",
 	}
 	locked := errors.New("The process cannot access the file because it is being used by another process.")
 	primary := &fakeSource{files: files, refuse: locked, method: methodCopy}
@@ -349,13 +501,15 @@ func TestFallbackToRawRead(t *testing.T) {
 	err := c.Run([]Target{
 		{Label: "hives", Items: hive(`Windows\System32\config\SYSTEM`, false)},
 		{Label: "prefetch", Items: []Item{{Pattern: `Windows\Prefetch\*.pf`}}},
+		{Label: "history", Items: []Item{{Pattern: `Users\*\AppData\Local\Google\Chrome\User Data\*\History`, Optional: true}}},
+		{Label: "ual", Items: []Item{{Pattern: `Windows\System32\LogFiles\Sum\*.mdb`, Optional: true}}},
 		{Label: "not there", Items: []Item{{Pattern: `Windows\System32\sru\SRUDB.dat`}}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(man.Files) != 2 {
-		t.Fatalf("collected %d files, want 2: %+v", len(man.Files), man.Files)
+	if len(man.Files) != 4 {
+		t.Fatalf("collected %d files, want 4: %+v", len(man.Files), man.Files)
 	}
 	for _, f := range man.Files {
 		if f.Method != methodRaw || !strings.Contains(f.Note, "normal open was refused") || !strings.Contains(f.Note, "used by another process") {

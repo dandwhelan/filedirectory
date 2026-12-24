@@ -329,6 +329,8 @@ window.JEB_SAMPLE = (() => {
         // Three weeks of guesses, at first at names every machine has, until one of them is right.
         const from = seconds("2026-02-22 01:10:00"), until = at(15, "02:46:40");
         for (let i = 0; i < 300; i++) x.failed(from + Math.floor((until - from) * i / 299) - (i < 299 ? between(0, 900) : 0), i > 250 ? X : pick(["administrator", "admin", "user", "test", "backup", X]), GUESSER);
+        // The guesses were made at the file sharing port, so the one that worked is counted by User Access Logging too.
+        x.reached(X, GUESSER, at(15, "02:46:52"), 3);
         x.signIn(at(15, "02:47:29"), X, 10, GUESSER); x.session(X, at(15, "02:47:31"), at(15, "06:58:00"), GUESSER);
         x.account(X, { made: "2021-11-03 10:15:00", set: "2021-11-03 10:15:00", last: d(15, "02:47:29"), failed: d(15, "02:46:40"), times: 1 });
         // The IT team uses Remote Desktop too, from inside.
@@ -385,7 +387,7 @@ window.JEB_SAMPLE = (() => {
         // The firewall gives a VPN user an address of its own, so the sign-in looks like one from inside.
         const POOL = "10.212.134.200", down = `C:\\${home(M)}\\Downloads\\`, conf = `C:\\${home(M)}\\.config\\rclone\\rclone.conf`, tool = "C:\\Users\\Public\\svchost.exe";
         x.actor = M; x.shares = true;
-        for (const [day, on, off] of [[10, "01:14:22", "02:20:00"], [11, "00:21:00", "01:40:00"], [11, "22:05:10", "23:59:00"], [12, "00:00:30", "03:35:00"]]) { x.signIn(at(day, on) - 2, M, 10, POOL); x.session(M, at(day, on), at(day, off), POOL); }
+        for (const [day, on, off] of [[10, "01:14:22", "02:20:00"], [11, "00:21:00", "01:40:00"], [11, "22:05:10", "23:59:00"], [12, "00:00:30", "03:35:00"]]) { x.signIn(at(day, on) - 2, M, 10, POOL); x.session(M, at(day, on), at(day, off), POOL); x.reached(M, POOL, at(day, on) + 240, 46); }
         x.user(M).hand.push("adfind.exe", "sharphound.exe", "7z.exe");
         looked(x, M, 10, "01:20");
         x.history(M, ["whoami", "nltest /dclist:example", "dsquery server", `cd ${down.slice(0, -1)}`, ".\\AdFind.exe -h", "cd C:\\Users\\Public", ".\\SharpHound.exe --help", ".\\PsExec64.exe \\\\WS01 cmd", ".\\svchost.exe config",
@@ -669,6 +671,8 @@ window.JEB_SAMPLE = (() => {
         // Wednesday 11 March: ways back in. The star has net ask for the password, so none is written down.
         x.process(at(11, "20:05:09"), J, "C:\\Windows\\System32\\net.exe", "net user support * /add", CMD);
         x.newAccount(X, J, at(11, "20:05:10"));
+        // The new account is tried on the shares from the other machine the same night, and used from there the next day.
+        x.reached(X, "10.0.0.31", at(11, "20:41:00"), 4); x.reached(X, "10.0.0.31", at(12, "21:10:00"), 58);
         x.task("OneDrive Sync Helper", { who: J, command: update, args: "/background", trigger: "logon" });
         x.task("WindowsUpdateCheck", { who: "SYSTEM", command: intel, args: "/check", trigger: "startup", hidden: true });
         x.task("ChromeUpdateTaskUser", { who: J, command: "powershell.exe", args: `-WindowStyle Hidden -File C:\\${roam(J)}\\script.ps1`, trigger: "daily" });
@@ -818,6 +822,15 @@ window.JEB_SAMPLE = (() => {
 
     const system = {}, software = {}, sam = {}, users = new Map(), webs = new Map(), typedIn = new Map(), usage = [], startup = new Map(), devices = [], services = [];
     let wiped = 0;
+    // User Access Logging: the server's own count of which account used its file shares from which address, by the day.
+    // No random numbers here, so adding to it leaves every other record of a story as it was.
+    const reach = new Map();
+    const reached = (user, address, t, n = 6 + t % 17) => {
+      const key = user + "|" + address, day = stampOf(t).slice(0, 10);
+      if (!reach.has(key)) reach.set(key, { user, address, role: "File Server", first: t, last: t, days: {} });
+      const row = reach.get(key);
+      row.first = Math.min(row.first, t); row.last = Math.max(row.last, t); row.days[day] = (row.days[day] || 0) + n;
+    };
     const x = {
       actor: J,       // whose hands the programs of the break-in ran under
       shares: false,  // true when the folders were opened as \\FS01\HR and not as C:\Example Ltd\HR
@@ -827,8 +840,10 @@ window.JEB_SAMPLE = (() => {
       // What an account did by hand: ``hand`` is the programs it started, ``keys`` the rest of its registry.
       user(who) { if (!users.has(who)) users.set(who, { hand: [], keys: {} }); return users.get(who); },
       // ---- signing in
-      signIn: (t, who, type, address = "-", station = "-") => audit(4624, t, { ...windows, TargetUserSid: sid(sidOf(who)), TargetUserName: who, TargetDomainName: domainOf(who), TargetLogonId: hex64(0x9a001), LogonType: type, LogonProcessName: type === 3 ? "Kerberos" : "User32 ",
-        AuthenticationPackageName: "Negotiate", WorkstationName: station, IpAddress: address, IpPort: address === "-" ? "-" : String(between(49200, 64000)), ElevatedToken: who === A || who === X ? "%%1842" : "%%1843" }),
+      // A story says when an account used the shares from another address: reached(who, address, when, how many times).
+      reached: (who, address, t, n) => reached(account(who), address, t, n),
+      signIn: (t, who, type, address = "-", station = "-") => { if (type === 3 && /^\d/.test(address) && !address.startsWith("127.")) reached(account(who), address, t); audit(4624, t, { ...windows, TargetUserSid: sid(sidOf(who)), TargetUserName: who, TargetDomainName: domainOf(who), TargetLogonId: hex64(0x9a001), LogonType: type, LogonProcessName: type === 3 ? "Kerberos" : "User32 ",
+        AuthenticationPackageName: "Negotiate", WorkstationName: station, IpAddress: address, IpPort: address === "-" ? "-" : String(between(49200, 64000)), ElevatedToken: who === A || who === X ? "%%1842" : "%%1843" }); },
       failed: (t, who, address) => audit(4625, t, { ...windows, TargetUserSid: sid("S-1-0-0"), TargetUserName: who, TargetDomainName: "FS01", Status: hex32(0xc000006d), FailureReason: "%%2313", SubStatus: hex32(who === X || who === B || who === "administrator" ? 0xc000006a : 0xc0000064), LogonType: 3,
         LogonProcessName: "NtLmSsp ", AuthenticationPackageName: "NTLM", WorkstationName: "-", IpAddress: address, IpPort: "0" }),
       session(who, from, to, address) {
@@ -1060,6 +1075,20 @@ window.JEB_SAMPLE = (() => {
     if (srum) try {
       put(SYS + "\\sru", "SRUDB.dat", srum.database({ usage: inOrder(usage), connections: [{ t: ends, start: seconds("2026-03-01 07:01:00") }] }));
     } catch (e) { console.warn("The demo's SRUM database could not be written.", e); }
+    // User Access Logging goes back to the start of the year, far longer than the event logs: the staff on every
+    // working day, each from their own machine, and that machine's own account beside them.
+    if (srum && srum.ual) try {
+      for (const [who, address, machine] of [[J, "10.0.0.21", "WS21$"], [S, "10.0.0.22", "WS22$"]]) for (let back = 76; back > 13; back--) {
+        const t = midnight - back * DAY + 31500 + (back * 97) % 1500, week = new Date(t * 1000).getUTCDay();
+        if (week === 0 || week === 6 || stampOf(t) < "2026-01-02") continue;
+        reached(account(who), address, t + 600); reached("EXAMPLE\\" + machine, address, t, 2);
+      }
+      for (const back of [61, 40, 33, 12, 5]) reached(account(A), "10.0.0.15", midnight - back * DAY + 36000 + back * 60, 3);
+      const clients = [...reach.values()].sort((a, b) => a.last - b.last);
+      put(SYS + "\\LogFiles\\Sum", "Current.mdb", srum.ual({ clients, dns: [["10.0.0.15", "ws15"], ["10.0.0.21", "ws21"], ["10.0.0.22", "ws22"], ["10.0.0.31", "ws01"]]
+        .filter(([address]) => clients.some((c) => c.address === address)).map(([address, host]) => ({ address, host: host + ".example.com" })) }));
+      put(SYS + "\\LogFiles\\Sum", "SystemIdentity.mdb", srum.identity({ roles: ["File Server", "Web Server", "Print and Document Services"], system: [{ t: BUILT, host: "FS01", domain: "example.com" }] }));
+    } catch (e) { console.warn("The demo's User Access Logging databases could not be written.", e); }
     return out;
   }
 

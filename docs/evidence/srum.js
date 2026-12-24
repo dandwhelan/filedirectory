@@ -2,6 +2,11 @@
 // ESE database (the engine behind Windows Search and Active Directory, also called JET Blue). This reads
 // the database itself, with nothing from Windows: first the engine's pages, trees and rows, then the SRUM
 // tables in them. See README.md for the shape of a reader and of what it gives back.
+//
+// User Access Logging is the same kind of database, so this reads it too: a Windows Server keeps who
+// reached it, from which address and how often, in C:\Windows\System32\LogFiles\Sum (Current.mdb, a
+// {GUID}.mdb for each earlier year, and SystemIdentity.mdb with the names of its roles). Which of the
+// two a file is, is told from its tables.
 (function (root) {
   "use strict";
   function reader() {
@@ -410,11 +415,209 @@
       return text;
     }
 
+    // What every result says of a database that was copied while in use, and of one that is not whole.
+    function unclosed(db, notes, logs) {
+      if (db.state !== "clean shutdown") notes.push(`The database was not closed properly (its state is "${db.state}"), so the newest records may still be in the log files beside it${logs}, which are not read.`);
+    }
+    function trouble(db, notes) {
+      const l = db.lost;
+      if (l.pages || l.links) notes.push(`${plural(l.pages + l.links, "page")} of the database could not be followed (missing, cut off or linked wrongly), so some records may be missing.`);
+      if (l.rows) notes.push(`${plural(l.rows, "row")} could not be read.`);
+      if (l.longs || l.packed) notes.push(`${plural(l.longs + l.packed, "long value")} could not be read.`);
+    }
+
+    // ---- User Access Logging
+    // The roles a server can have, by the number (GUID) each row gives, as the public tools list them. A
+    // role that is not here may be named in SystemIdentity.mdb, which is a file of its own.
+    const ROLES = {
+      "10a9226f-50ee-49d8-a393-9a501d47ce04": "File Server", "4116a14d-3840-4f42-a67f-f2f9ff46eb4c": "Windows Deployment Services",
+      "48eed6b2-9cdc-4358-b5a5-8dea3b2f3f6a": "DHCP Server", "7cc4b071-292c-4732-97a1-cf9a7301195d": "FAX Server",
+      "7fb09bd3-7fe6-435e-8348-7d8aefb6cea3": "Print and Document Services", "910cbaf9-b612-4782-a21f-f7c75105434a": "BranchCache",
+      "952285d9-edb7-4b6b-9d85-0c09e3da0bbd": "Remote Access", "b4cdd739-089c-417e-878d-855f90081be7": "Active Directory Rights Management Service",
+      "bbd85b29-9dcc-4fd9-865d-3846dcba75c7": "Network Policy and Access Services", "c23f1c6a-30a8-41b6-bbf7-f266563dfcd6": "FTP Server",
+      "c50fcc83-bc8d-4df5-8a3d-89d7f80f074b": "Active Directory Certificate Services", "d6256cf7-98fb-4eb4-aa18-303f1da1f770": "Web Server",
+      "d8dc1c8e-ea13-49ce-9a68-c9dca8db8b33": "Windows Server Update Services", "ad495fc3-0eaa-413d-ba7d-8b13fa7ec598": "Active Directory Domain Services",
+      "bd7f7c0d-7c36-4721-afa8-0ba700e26d9e": "SQL Server Database Engine", "dde30b98-449e-4b93-84a6-ea86af0b19fe": "MSMQ",
+      "1479a8c1-9808-411e-9739-2d3c5923e86a": "Remote Desktop Gateway", "90e64afa-70db-4fef-878b-7eb8c868f091": "Remote Desktop Services",
+      "2414bc1b-1572-4cd9-9ca5-65166d8def3d": "SQL Server Analysis Services", "8cc0ac85-40f7-4886-9dab-021519800418": "Reporting Services",
+      "4ad13311-ec3b-447e-9056-14ede9fa7052": "Active Directory Lightweight Directory Services",
+    };
+    const MOST_ROWS = 200, MOST_ROLES = 60, MOST_NAMES = 500000;
+    const second = (t) => new Date(t * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
+    const times = (n) => plural(n, "time");
+    const hex = (n, width) => n.toString(16).padStart(width, "0");
+    const words = (v) => (typeof v === "string" ? v.replace(/\0/g, "").trim() : "");
+    // A GUID is written with its first three parts turned round.
+    function guid(v) {
+      if (!(v instanceof Uint8Array) || v.length !== 16) return "";
+      let text = hex(u32(v, 0), 8) + "-" + hex(u16(v, 4), 4) + "-" + hex(u16(v, 6), 4) + "-";
+      for (let i = 8; i < 16; i++) text += hex(v[i], 2) + (i === 9 ? "-" : "");
+      return text;
+    }
+    // An address is 4 bytes, or 16 for the longer kind, which is written with its longest run of zeros
+    // left out. The DNS table keeps one as text.
+    function address(v) {
+      if (typeof v === "string") return words(v).toLowerCase();
+      if (!(v instanceof Uint8Array) || !v.length) return "";
+      if (v.length === 4) return v.join(".");
+      if (v.length !== 16) return v.every((c) => !c || (c > 32 && c < 127)) ? String.fromCharCode(...v.filter((c) => c)).toLowerCase() : [...v].map((c) => hex(c, 2)).join("");
+      const parts = [];
+      for (let i = 0; i < 16; i += 2) parts.push((v[i] << 8) | v[i + 1]);
+      if (parts[5] === 0xffff && parts.slice(0, 5).every((part) => !part)) return v.subarray(12).join(".");   // an address of 4 bytes in 16
+      let best = -1, most = 1;
+      for (let i = 0, run = 0; i < 8; i++) {
+        run = parts[i] ? 0 : run + 1;
+        if (run > most) { most = run; best = i - run + 1; }
+      }
+      const text = (list) => list.map((part) => part.toString(16)).join(":");
+      return best < 0 ? text(parts) : text(parts.slice(0, best)) + "::" + text(parts.slice(best + most));
+    }
+    // A time here is a FILETIME, though its column says it holds days as SRUM's do: the engine does not
+    // mind what the eight bytes are. The two cannot be mistaken, so both are read.
+    const eight = new DataView(new ArrayBuffer(8));
+    function when(v) {
+      if (typeof v === "bigint") v = Number(v);
+      if (typeof v !== "number" || !isFinite(v) || v <= 0) return 0;
+      if (v > 20000 && v < 80000) return fromDays(v);
+      if (v < 1) { eight.setFloat64(0, v, true); v = eight.getUint32(4, true) * 4294967296 + eight.getUint32(0, true); }
+      const t = fromFiletime(v);
+      return sane(t) ? t : 0;
+    }
+
+    function accessLog(db, where) {
+      const t = { clients: db.find("CLIENTS"), dns: db.find("DNS"), used: db.find("ROLE_ACCESS"), machines: db.find("VIRTUALMACHINES"),
+        names: db.find("ROLE_IDS"), system: db.find("SYSTEM_IDENTITY"), years: db.find("CHAINED_DATABASES") };
+      const log = t.clients || t.used || t.dns;
+      if (!log && !t.names && !t.system) return null;         // some other ESE database
+      const file = (where && where.name) || (log ? "Current.mdb" : "SystemIdentity.mdb"), notes = [], machine = [], events = [], lists = [];
+      const column = (table, name) => table.columns.findIndex((c) => c.name.toLowerCase() === name.toLowerCase());
+      let records = 0, from = 0, to = 0;
+      const span = (at) => { if (!at) return; if (!from || at < from) from = at; if (at > to) to = at; };
+
+      // The names of the roles: the ones everybody has, and this server's own when the file has them.
+      const named = new Map(Object.entries(ROLES));
+      if (t.names) {
+        const id = column(t.names, "RoleGuid"), name = column(t.names, "RoleName");
+        if (id >= 0 && name >= 0) records += db.scan(t.names, (v) => {
+          const role = guid(v[id]), text = words(v[name]);
+          if (!role) return;
+          if (text) named.set(role, text);
+          if (machine.length < MOST_ROLES) machine.push({ label: "Server role", value: (text || "A role with no name") + " (" + role + ")", from: file + ", ROLE_IDS" });
+        });
+        notes.push("ROLE_IDS gives the name of each role for its number (GUID). Which roles were used, and when, is in ROLE_ACCESS in Current.mdb.");
+      }
+      // A role's number is the same in row after row: its words are worked out once.
+      const met = [];
+      const roleOf = (v) => {
+        if (!(v instanceof Uint8Array) || v.length !== 16) return ["", ""];
+        for (const one of met) if (one[0].every((byte, i) => byte === v[i])) return one[1];
+        const id = guid(v), got = [named.get(id) || "", id];
+        if (met.length < 100) met.push([v.slice(), got]);
+        return got;
+      };
+
+      // The machine as it described itself. A row is added when its name or domain changes, so the newest is now.
+      if (t.system) {
+        const at = ["CreationTime", "SystemDNSHostName", "SystemDomainName", "OSMajor", "OSMinor", "OSBuildNumber"].map((name) => column(t.system, name)), seen = [];
+        records += db.scan(t.system, (v) => seen.push({ made: at[0] >= 0 ? when(v[at[0]]) : 0, host: at[1] >= 0 ? words(v[at[1]]) : "", domain: at[2] >= 0 ? words(v[at[2]]) : "",
+          version: at[3] >= 0 && at[5] >= 0 && typeof v[at[3]] === "number" ? v[at[3]] + "." + (at[4] >= 0 ? v[at[4]] : 0) + " build " + v[at[5]] : "" }));
+        seen.sort((x, y) => y.made - x.made);
+        const now = seen[0], said = file + ", SYSTEM_IDENTITY";
+        if (now && now.host) machine.push({ label: "Computer name", value: now.host, from: said });
+        if (now && now.domain) machine.push({ label: "Domain", value: now.domain, from: said });
+        if (now && now.version) machine.push({ label: "Windows version", value: now.version, from: said });
+        for (const old of seen.slice(1, 9)) if (old.host && old.host !== now.host) machine.push({ label: "Earlier computer name", value: old.host + (old.made ? ", recorded " + second(old.made) : ""), from: said });
+      }
+      if (t.years) {
+        const year = column(t.years, "Year"), name = column(t.years, "FileName"), said = [];
+        if (year >= 0 && name >= 0) records += db.scan(t.years, (v) => { if (words(v[name]) && said.length < 6) said.push(v[year] + " in " + words(v[name])); });
+        if (said.length) notes.push("Each year has a file of its own in the same folder: " + said.join(", ") + ". Add the ones for the years you need.");
+      }
+
+      // Which name an address had, when the server is also a DNS server: the newest one for each address.
+      const hosts = new Map();
+      if (t.dns) {
+        const a = column(t.dns, "Address"), h = column(t.dns, "HostName"), seen = column(t.dns, "LastSeen");
+        if (a >= 0 && h >= 0) records += db.scan(t.dns, (v) => {
+          const key = address(v[a]), name = words(v[h]), at = seen >= 0 ? when(v[seen]) : 0, was = hosts.get(key);
+          if (key && name && (was ? at >= was.at : hosts.size < MOST_NAMES)) hosts.set(key, { name, at });
+        });
+        else records += db.scan(t.dns, () => {});
+      }
+      if (t.used) {
+        const at = ["RoleGuid", "FirstSeen", "LastSeen"].map((name) => column(t.used, name));
+        records += db.scan(t.used, (v) => {
+          const [role, id] = at[0] >= 0 ? roleOf(v[at[0]]) : ["", ""], first = at[1] >= 0 ? when(v[at[1]]) : 0, last = at[2] >= 0 ? when(v[at[2]]) : 0;
+          span(first); span(last);
+          if (id && machine.length < MOST_ROLES) machine.push({ label: "Server role in use", value: (role || id) + (first ? ", first seen " + second(first) : "") + (last ? ", last seen " + second(last) : ""), from: file + ", ROLE_ACCESS" });
+        });
+      }
+      if (t.machines) { const n = db.scan(t.machines, () => {}); records += n; if (n) notes.push(plural(n, "virtual machine") + " in VIRTUALMACHINES, which is not shown here."); }
+
+      // A row is one account from one address using one role, for a year: when it first did, when it last
+      // did, how many times, and how many on each day of the year (Day1 to Day366, in the row only when not 0).
+      // No more than twice the rows that are kept are held at once, however many the table has.
+      const rows = [], which = [];
+      let dropped = 0, all = 0;
+      const newest = () => {
+        rows.sort((x, y) => x.t - y.t);
+        if (rows.length > MOST_EVENTS) { dropped += rows.length - MOST_EVENTS; rows.splice(0, rows.length - MOST_EVENTS); }
+      };
+      if (t.clients) {
+        const c = t.clients, at = ["RoleGuid", "TotalAccesses", "InsertDate", "LastAccess", "Address", "AuthenticatedUserName"].map((name) => column(c, name)), days = [];
+        c.columns.map((col, i) => [Number((/^Day(\d{1,3})$/i.exec(col.name) || [])[1]), i]).filter((d) => d[0] >= 1 && d[0] <= 366).sort((x, y) => x[0] - y[0]).forEach((d) => days.push(d[0], d[1]));
+        if (at[2] < 0 && at[3] < 0) { notes.push("The CLIENTS table does not have the columns expected, so it was not read."); records += db.scan(c, () => {}); }
+        else records += db.scan(c, (v) => {
+          const first = at[2] >= 0 ? when(v[at[2]]) : 0, last = at[3] >= 0 ? when(v[at[3]]) : 0, [role, id] = at[0] >= 0 ? roleOf(v[at[0]]) : ["", ""];
+          if (!first && !last) return;
+          const r = { t: last || first, first, user: at[5] >= 0 ? words(v[at[5]]) : "", host: at[4] >= 0 ? address(v[at[4]]) : "", role, id,
+            total: at[1] >= 0 ? Math.max(0, number(v[at[1]])) : 0, on: 0, most: 0, busiest: 0, which: null };
+          which.length = 0;
+          for (let i = 0; i < days.length; i += 2) {
+            const n = v[days[i + 1]];
+            if (typeof n !== "number" || n <= 0) continue;
+            r.on++;
+            if (which.length < 10) which.push(days[i], n);
+            if (n > r.most) { r.most = n; r.busiest = days[i]; }
+          }
+          if (r.on && r.on <= 5) r.which = which.slice();         // the days themselves, when they are few enough to say
+          span(first); span(last);
+          rows.push(r);
+          all++;
+          if (rows.length >= 2 * MOST_EVENTS) newest();
+        });
+      }
+      newest();
+      const nameOf = (r) => { const h = hosts.get(r.host); return h ? " (" + h.name + ")" : ""; };
+      // Day 70 of the year the row began in is 11 March.
+      const date = (r, n) => new Date(Date.UTC(new Date((r.first || r.t) * 1000).getUTCFullYear(), 0, n)).toISOString().slice(0, 10);
+      for (const r of rows) events.push({ t: r.t, kind: "server-access", what: "Reached this server" + (r.role ? ": " + r.role : ""), who: r.user, path: "", host: r.host,
+        detail: "From " + (r.host || "an address that was not recorded") + nameOf(r) + ", " + times(r.total) + (r.first ? " since " + second(r.first) : ""),
+        from: file + ", CLIENTS", count: r.total, first: r.first, days: r.on, role: r.role, roleId: r.id });
+      if (rows.length) {
+        const shown = rows.slice(-MOST_ROWS).reverse().map((r) => {
+          const text = (r.user || "No account name") + " from " + (r.host || "an address that was not recorded") + nameOf(r) + ": " + times(r.total) + (r.first ? ", first " + second(r.first) : "") + ", last " + second(r.t) + (r.role ? ", " + r.role : r.id ? ", role " + r.id : "");
+          if (!r.on) return text;
+          const each = [];
+          for (let i = 0; r.which && i < r.which.length; i += 2) each.push(date(r, r.which[i]) + " (" + r.which[i + 1] + ")");
+          return { text, note: r.which ? "Days: " + each.join(", ") : "On " + plural(r.on, "day") + ", the busiest " + date(r, r.busiest) + " (" + times(r.most) + ")" };
+        });
+        lists.push({ title: "Accounts and addresses that reached this server", who: "", from: file + ", CLIENTS", t: rows[rows.length - 1].t, rows: shown });
+        if (all > MOST_ROWS) notes.push(`The list has the ${MOST_ROWS} that reached the server last. Left out of it: ${plural(all - MOST_ROWS, "earlier one")}.`);
+      }
+      if (log) notes.unshift("User Access Logging keeps one row for an account, an address and a role of the server in a year. A time here is the first or the last of many: between them there is only a count for each day.",
+        "Windows writes this database about once a day, so the last day before it was copied can be missing.");
+      unclosed(db, notes, "");
+      if (dropped) notes.push(`${plural(dropped, "older event")} left out: only the newest ${MOST_EVENTS.toLocaleString("en-GB")} are kept.`);
+      trouble(db, notes);
+      return { what: log ? "User Access Logging database" : "User Access Logging database (role names)", records, from, to, notes, machine, events, programs: [], lists };
+    }
+
     function read(bytes, where) {
       const db = database(bytes);
       if (!db) return null;
       const ids = db.find("SruDbIdMapTable"), tables = { net: db.find(NETWORK), apps: db.find(APPS), links: db.find(CONNECTED), timeline: db.find(TIMELINE) };
-      if (!ids && !tables.net && !tables.apps && !tables.links) return null;   // some other ESE database
+      if (!ids && !tables.net && !tables.apps && !tables.links) return accessLog(db, where);
       const file = (where && where.name) || "SRUDB.dat", notes = [];
       let records = 0, from = 0, to = 0;
       const span = (t) => { if (!from || t < from) from = t; if (t > to) to = t; };
@@ -529,12 +732,9 @@
       events.sort((x, y) => x.t - y.t);
       if (events.length > MOST_EVENTS) { dropped = events.length - MOST_EVENTS; events.splice(0, dropped); }
       notes.unshift("SRUM writes its records about once an hour and when Windows shuts down. A time here is when that hour ended, not when the program ran.");
-      if (db.state !== "clean shutdown") notes.push(`The database was not closed properly (its state is "${db.state}"), so the newest records may still be in the log files beside it (SRU*.log), which are not read.`);
+      unclosed(db, notes, " (SRU*.log)");
       if (dropped) notes.push(`${plural(dropped, "older event")} left out: only the newest ${MOST_EVENTS.toLocaleString("en-GB")} are kept.`);
-      const l = db.lost;
-      if (l.pages || l.links) notes.push(`${plural(l.pages + l.links, "page")} of the database could not be followed (missing, cut off or linked wrongly), so some records may be missing.`);
-      if (l.rows) notes.push(`${plural(l.rows, "row")} could not be read.`);
-      if (l.longs || l.packed) notes.push(`${plural(l.longs + l.packed, "long value")} could not be read.`);
+      trouble(db, notes);
       return { what: "SRUM database (what each program used, hour by hour)", records, from, to, notes, events, programs: out };
     }
 

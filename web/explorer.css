@@ -138,7 +138,7 @@ i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .finding-said { margin:6px 0 0; font-size:17px; overflow-wrap:anywhere; } .cmd { margin:8px 0 0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--side); font:13px/1.45 ui-monospace,"Cascadia Mono",Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:220px; overflow:auto; }
 .said li { display:grid; grid-template-columns:172px auto auto minmax(0,1fr); gap:0 8px; align-items:baseline; padding:3px 0; } .said li small { grid-column:2 / -1; color:var(--soft); font-size:13.5px; overflow-wrap:anywhere; } .said .about { margin:0; }
 @container list (max-width:640px) { .said li { grid-template-columns:auto auto minmax(0,1fr); } .said li .when { grid-column:1 / -1; } .said li small { grid-column:1 / -1; } }
-.src.mft { border-color:var(--accent); color:var(--accent); } .src.journal { border-color:var(--q4); color:var(--q4); } .src.browser { border-color:var(--q5); color:var(--q5); } .src.tools { border-color:var(--q2); color:var(--q2); }
+.src.mft { border-color:var(--accent); color:var(--accent); } .src.journal { border-color:var(--q4); color:var(--q4); } .src.browser { border-color:var(--q5); color:var(--q5); } .src.tools { border-color:var(--q2); color:var(--q2); } .src.ual { border-color:var(--q2); color:var(--q2); }
 /* One finding, joined up: the story on the left, what to do about it on the right. */
 .finding-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(250px,310px); gap:6px 28px; align-items:start; margin-top:12px; }
 @container list (max-width:1180px) { .finding-body { grid-template-columns:minmax(0,1fr); } }
@@ -192,7 +192,7 @@ i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 @media (max-width:560px) { .mode.numbered button::before { display:none; } .mode.numbered button { padding:5px 9px; font-size:14.5px; } }
 /* Report: the report as a sheet of paper, and what there is to download beside it. */
 .report-layout { grid-template-columns:minmax(0,1fr) 340px; } .report-eyebrow { margin:0 0 8px; font-size:12px; font-weight:650; letter-spacing:.08em; text-transform:uppercase; color:var(--soft); }
-.report-sheet { display:block; margin:0; max-width:none; padding:30px 40px 44px; border:1px solid var(--line); border-radius:14px; background:#fff; color:#16202e; box-shadow:0 10px 30px rgb(16 32 64 / .08); min-height:300px; overflow-wrap:anywhere; }
+.report-sheet { display:block; margin:0; max-width:none; padding:30px 40px 44px; border:1px solid var(--line); border-radius:14px; background:#fff; color:#16202e; box-shadow:0 10px 30px rgb(16 32 64 / .08); min-height:300px; overflow-wrap:break-word; }
 .report-layout .ev-side { position:sticky; top:8px; }
 .takeaway ul { list-style:none; margin:0; padding:0; } .takeaway li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:center; padding:12px 0; border-top:1px solid var(--line); } .takeaway li:last-child { padding-bottom:0; }
 .takeaway li small { margin-left:8px; color:var(--soft); font-size:12.5px; } .takeaway li span { display:block; font-size:13.5px; line-height:1.45; color:var(--soft); margin-top:2px; }
