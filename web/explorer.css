@@ -373,7 +373,7 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 .story-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; margin-top:14px; }
 .story-list button { display:grid; gap:2px; align-content:start; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--side); } .story-list button:hover { border-color:var(--accent); background:var(--hover); }
 .story-list b { font-size:16px; } .story-list small { font-size:13.5px; color:var(--soft); } .story-list span { font-size:14.5px; margin-top:4px; }
-dialog.story { border:1px solid var(--line); border-radius:14px; padding:22px 26px 24px; width:min(700px,92vw); max-height:86vh; background:var(--panel); color:var(--ink); } dialog.story::backdrop { background:rgba(8,13,22,.5); }
+dialog.story { margin:auto; border:1px solid var(--line); border-radius:14px; padding:22px 26px 24px; width:min(700px,92vw); max-height:86vh; background:var(--panel); color:var(--ink); } dialog.story::backdrop { background:rgba(8,13,22,.5); }
 dialog.story h2 { margin:0 0 6px; font-size:24px; } dialog.story p { margin:0; color:var(--soft); } dialog.story ol { list-style:none; margin:14px 0 20px; padding:0; }
 dialog.story li { display:grid; grid-template-columns:150px minmax(0,1fr); gap:2px 16px; padding:9px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; } dialog.story li b { font-variant-numeric:tabular-nums; }
 @media (max-width:560px) { dialog.story li { grid-template-columns:minmax(0,1fr); } }
