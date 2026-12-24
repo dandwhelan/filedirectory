@@ -244,6 +244,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
 
     # 007 is the one-off country pack top-up in pii.seed_builtin_patterns.
 
+    # 008, 010 and 011 are for Investigate, which only Trawl DFIR Kit has. Trawl PII Check makes the same tables,
+    # so a database opens in either.
+
     # 008: Investigate. What the artefact rules found at import, a summary of
     # that import, and the artefacts a reviewer has marked as checked. Checks
     # are kept by listing name, like ticks, so they outlive a fresh import.

@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
-from . import artefacts, confidence, config, contents, pii, regions
+from . import confidence, config, contents, pii, regions
 from .names import DETECTORS, FOLDER_DETECTORS, NOTES, for_regions
 from .readers import FORMATS, PARTIAL, ListingError, clean_path, read_listing
 
@@ -224,22 +224,15 @@ def import_listing(
     folder_status.sort(key=lambda x: len(x[0]), reverse=True)  # the closest folder wins
 
     with _clear_errors():
-        kind, entries = read_listing(source, include_deleted=include_deleted, traces=True)
+        kind, entries = read_listing(source, include_deleted=include_deleted)
     progress(f"Reading {FORMATS[kind]}")
     if kind == "chainsaw":
         progress(f"WARNING: {PARTIAL}")
     by_folder: dict[str, list[tuple]] = defaultdict(list)
     matched_status = 0
-    spotter = artefacts.Spotter()
     with _clear_errors():
         for entry in entries:
             folder, fname, size, modified, status = entry[:5]
-            if fname:
-                # Investigate looks at deleted records too, listed or not.
-                spotter.see(folder, fname, size, modified, entry.created, entry.changed, entry.born,
-                            entry.gone, entry.zero, entry.accessed)
-            if entry.gone and not include_deleted:
-                continue
             rows = by_folder[folder]
             if not fname:
                 continue
@@ -305,16 +298,12 @@ def import_listing(
             stack.extend((c, False) for c in sorted(children[path], key=str.lower, reverse=True))
         conn.executemany("INSERT INTO listing_folders (listing_id, seq, end_seq, parent_seq, name, path) VALUES (?, ?, ?, ?, ?, ?)", folder_rows)
 
-        # High and Medium files last opened on each day, for the strip under the timeline.
-        opened: dict[str, int] = defaultdict(int)
 
         def file_rows() -> Iterator[tuple]:
             for path, rows in by_folder.items():
                 seq = seq_of[path]
                 for fname, size, modified, status, accessed in rows:
                     found = classifier.classify(path, fname)
-                    if found[0] >= 2 and _ISO_DAY.fullmatch(accessed[:10]):
-                        opened[accessed[:10]] += 1
                     yield (listing_id, seq, fname, pii.split_ext(fname)[1], size, modified, accessed, status, *found)
 
         progress("Sorting files by likely data type")
@@ -324,7 +313,6 @@ def import_listing(
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", file_rows())
         _count(conn, listing_id)
         _apply_ticks(conn, listing_id, name)
-        _store_findings(conn, listing_id, kind, spotter, by_folder, opened)
         conn.commit()
     except BaseException:
         conn.rollback()
@@ -1010,118 +998,6 @@ def review_log(conn: sqlite3.Connection, listing_id: int) -> dict:
            WHERE listing_name = ? ORDER BY id DESC""", (name,))]}
 
 
-# ---------------------------------------------------------------------------
-# Investigate: what backend/artefacts.py found at import
-# ---------------------------------------------------------------------------
-
-_FINDING_COLUMNS = ("rule", "folder", "name", "size", "created", "modified", "changed", "born", "accessed", "gone",
-                    "flags", "at", "files", "first")
-
-
-def _finding_key(*parts) -> int:
-    """What a finding is known by when it is marked: a number, so it says nothing of the name.
-    The same sum as ``markOf`` in docs/worker.js, over UTF-16 as JavaScript has it."""
-    a, b, low = 0xDEADBEEF, 0x41C6CE57, 0xFFFFFFFF
-    wide = "|".join(str(p) for p in parts).encode("utf-16-le", "surrogatepass")
-    for i in range(0, len(wide), 2):
-        c = wide[i] | wide[i + 1] << 8
-        a, b = (a ^ c) * 2654435761 & low, (b ^ c) * 1597334677 & low
-    a = ((a ^ a >> 16) * 2246822507 ^ (b ^ b >> 13) * 3266489909) & low
-    b = ((b ^ b >> 16) * 2246822507 ^ (a ^ a >> 13) * 3266489909) & low
-    return 4294967296 * (2097151 & b) + a
-
-
-def _store_findings(conn: sqlite3.Connection, listing_id: int, kind: str, spotter: "artefacts.Spotter",
-                    by_folder: dict[str, list[tuple]], opened: dict[str, int]) -> None:
-    found = spotter.findings()
-    conn.executemany(
-        f"INSERT INTO listing_findings (listing_id, {', '.join(_FINDING_COLUMNS)}) VALUES (?{', ?' * len(_FINDING_COLUMNS)})",
-        ((listing_id, *(f["when" if c == "at" else c] for c in _FINDING_COLUMNS)) for f in found))
-    names = {n: f["names"] for n, f in enumerate(found) if f["names"]}
-    # Files last changed on each day, for the strip under the timeline.
-    days: dict[str, int] = defaultdict(int)
-    for rows in by_folder.values():
-        for row in rows:
-            day = row[2][:10]
-            if _ISO_DAY.fullmatch(day):
-                days[day] += 1
-    conn.execute("INSERT INTO listing_forensics (listing_id, data) VALUES (?, ?)", (listing_id, json.dumps(
-        {"kind": kind, **spotter.summary(), "days": sorted(days.items()), "opened": sorted(opened.items()), "names": names},
-        separators=(",", ":"))))
-
-
-def findings(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
-    """Everything the Investigate view draws. ``ready`` is false for a listing imported before it existed."""
-    listing = get_listing(conn, listing_id)
-    row = conn.execute("SELECT data FROM listing_forensics WHERE listing_id = ?", (listing_id,)).fetchone()
-    if not row:
-        return {"ready": False, "why": "This listing was imported before Investigate was added. Import it again to use it."}
-    about = json.loads(row["data"])
-    kind = about["kind"]
-    rows = conn.execute(
-        f"""SELECT f.id, {', '.join('f.' + c for c in _FINDING_COLUMNS)}, d.seq AS folder_seq
-            FROM listing_findings f LEFT JOIN listing_folders d ON d.listing_id = f.listing_id AND d.path = f.folder
-            WHERE f.listing_id = ? ORDER BY f.id""", (listing_id,)).fetchall()
-    names = about.get("names", {})  # by place in the list; a listing imported before this has none
-    found = [{**{("when" if k == "at" else k): r[k] for k in ("id", *_FINDING_COLUMNS)}, "names": names.get(str(n), []),
-              "folder_seq": -1 if r["folder_seq"] is None else r["folder_seq"],
-              "calm": artefacts.calm(r["rule"], r["folder"], r["files"], r["flags"]),
-              "key": _finding_key(r["rule"], r["folder"], r["name"], r["at"], r["gone"])} for n, r in enumerate(rows)]
-    return {
-        "ready": True, "format": FORMATS[kind], "utc": kind in ("mft", "chainsaw", "body"), "partial": kind == "chainsaw",
-        "examined": about["examined"], "gone": about["gone"], "totals": about["totals"], "days": about["days"],
-        "opened": about["opened"],
-        "catalogue": artefacts.catalogue(), "findings": found,
-        "checked": dict(conn.execute("SELECT rule, checked_at FROM listing_checks WHERE listing_name = ?",
-                                     (listing["name"],)).fetchall()),
-        **_marks(conn, listing["name"]),
-    }
-
-
-def _marks(conn: sqlite3.Connection, name: str) -> dict:
-    """The findings marked by hand: those that are relevant, and those set aside as not relevant."""
-    out: dict = {"relevant": {}, "aside": {}}
-    for r in conn.execute("SELECT finding, set_at, why, relevant FROM listing_asides WHERE listing_name = ?", (name,)):
-        out["relevant" if r["relevant"] else "aside"][str(r["finding"])] = [r["set_at"], r["why"]]
-    return out
-
-
-def set_mark(conn: sqlite3.Connection, listing_id: int, data: dict) -> dict:
-    """Mark one finding "relevant" or "aside" (not relevant), with a note or without, or take its mark off."""
-    name = get_listing(conn, listing_id)["name"]
-    try:
-        key = int(data.get("key"))
-        if not 0 <= key < 2 ** 53:
-            raise ValueError
-    except (TypeError, ValueError, OverflowError):
-        raise ListingError("Unknown finding.") from None
-    if data.get("as") not in ("relevant", "aside"):
-        conn.execute("DELETE FROM listing_asides WHERE listing_name = ? AND finding = ?", (name, key))
-    else:
-        if key not in {_finding_key(*r) for r in conn.execute(
-                "SELECT rule, folder, name, at, gone FROM listing_findings WHERE listing_id = ?", (listing_id,))}:
-            raise ListingError("Unknown finding.")
-        conn.execute("INSERT OR REPLACE INTO listing_asides (listing_name, finding, why, set_at, relevant) VALUES (?, ?, ?, ?, ?)",
-                     (name, key, str(data.get("why") or "").strip()[:300], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                      int(data["as"] == "relevant")))
-    conn.commit()
-    return _marks(conn, name)
-
-
-def set_check(conn: sqlite3.Connection, listing_id: int, data: dict) -> dict:
-    """Mark an artefact as checked, or not, for this listing."""
-    name = get_listing(conn, listing_id)["name"]
-    rule = str(data.get("rule") or "")
-    if rule not in {r["id"] for r in artefacts.RULES}:
-        raise ListingError("Unknown artefact.")
-    if data.get("on"):
-        conn.execute("INSERT OR REPLACE INTO listing_checks (listing_name, rule, checked_at) VALUES (?, ?, ?)",
-                     (name, rule, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
-    else:
-        conn.execute("DELETE FROM listing_checks WHERE listing_name = ? AND rule = ?", (name, rule))
-    conn.commit()
-    return {"checked": dict(conn.execute("SELECT rule, checked_at FROM listing_checks WHERE listing_name = ?",
-                                         (name,)).fetchall())}
 
 
 # ---------------------------------------------------------------------------

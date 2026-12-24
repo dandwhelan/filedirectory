@@ -140,7 +140,7 @@ class ContainerTests(unittest.TestCase):
         self.assertEqual((got["empty"], got["got"]["ticked"], got["put"]), ("on", 1, "off"))
         self.assertEqual((got["other"]["other"], got["other"]["name"], got["untouched"]), (True, "A share", "on"))
         self.assertEqual(got["sure"]["ticked"], 1)
-        # pii: self.assertEqual(got["sure"]["marks"], 2)  # made in Trawl DFIR Kit: counted, and nothing else
+        self.assertEqual(got["sure"]["marks"], 2)  # made in Trawl DFIR Kit: counted, and nothing else
         self.assertTrue(all("refused" in one for one in got["spoiled"][:3]))
         self.assertEqual(got["spoiled"][3]["ticked"], 0)
 

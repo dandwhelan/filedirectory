@@ -65,10 +65,6 @@ function sourceFor(names, copied) {
     log: () => call(url("reviews")),
     index: async () => ({ ...await call("/api/label-index"), note: "These are the search terms as they are set now. After a change, use Re-apply search terms in the More menu to update this listing." }),
     review: (o) => post("review", o),
-    findings: () => call(`/api/listing/${listing.id}/findings`),
-    learn: window.TRAWL_LEARN || {},
-    check: (o) => post("check", o),
-    mark: (o) => post("mark", o),
     // The confidence bar: with a number it is moved there. It is kept for as long as the listing is open.
     bar: async (level) => {
       if (level === undefined) return call(url("confidence"));
@@ -172,10 +168,10 @@ async function showSpace() {
       el("p", { className: "small path" }, now.where),
       el("ol", {}, ...l.map((one) => row("l" + one.id, one.name, `${files(one.files)}, imported ${one.imported_at.slice(0, 10)}`, "/api/listing/" + one.id, `${one.name} is deleted.`)),
         u.count ? row("uploads", "Uploads that were cut off", `${files(u.count)}, ${size(u.bytes)}`, "/api/space/uploads", "The cut-off uploads are deleted.") : "",
-        l.length + (u.count ? 1 : 0) > 1 ? row("all", "Everything above", "Every listing, with its ticks, marks, notes and decisions", "/api/space", "Every listing is deleted.") : "",
+        l.length + (u.count ? 1 : 0) > 1 ? row("all", "Everything above", "Every listing, with its ticks and decisions", "/api/space", "Every listing is deleted.") : "",
         l.length || u.count ? "" : el("li", {}, el("span", {}, "No listings are kept."))),
       el("p", {}, "Deleting a listing also deletes its review log. If you need a record, first choose Download, then Review log. Your search terms are kept."),
-      el("p", {}, ...(x.count ? [`JSON exports take ${size(x.bytes)} more, and are deleted on `, el("a", { href: "/" }, "their own page"), ". "] : []), "The file you imported, a collector's zip and anything you downloaded are ordinary files. Trawl does not touch them."),
+      el("p", {}, ...(x.count ? [`JSON exports take ${size(x.bytes)} more, and are deleted on `, el("a", { href: "/" }, "their own page"), ". "] : []), "The file you imported and anything you downloaded are ordinary files. Trawl does not touch them."),
       el("p", { role: "status" }, said),
       el("div", { className: "review-buttons" }, el("button", { type: "button", disabled: busy, onclick: () => box.close() }, "Close")));
   }
