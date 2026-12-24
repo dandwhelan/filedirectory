@@ -50,6 +50,12 @@ class RememberTest(unittest.TestCase):
         self.assertEqual(trimmed["tool"]["stack"], [{"place": "toolkit", "folder": 0, "tk": {"tool": "prefetch", "mark": 12}}])
         self.assertIsNone(trimmed["none"])
 
+    def test_clearing_takes_everything_and_settings_only_when_asked(self):
+        kept = {"gone": True, "databases": ["trawl"], "session": ["other"]}
+        self.assertEqual(self.out["wiped"]["false"], {**kept, "local": ["jeb-countries", "trawl-look", "trawl-shade", "trawl-tour-offered", "other"]})
+        self.assertEqual(self.out["wiped"]["true"], {**kept, "local": ["other"]})
+        self.assertTrue(self.out["wipedOff"])  # storage is off, so there was nothing
+
     def test_permission_is_only_asked_for_after_a_click(self):
         self.assertEqual(self.out["allowed"], {"open": True, "quiet": False, "askedQuietly": 0, "yes": True, "no": False})
 
@@ -59,6 +65,16 @@ class PageTest(unittest.TestCase):
         page = (DOCS / "index.html").read_text(encoding="utf-8")
         self.assertIn('href="remember.css"', page)
         self.assertLess(page.index('src="remember.js"'), page.index('src="app.js"'))
+
+    def test_every_setting_kept_is_one_that_can_be_cleared(self):
+        known = set(re.findall(r'"([\w-]+)"', re.search(r"SETTINGS = \[(.*?)\]", (DOCS / "remember.js").read_text(encoding="utf-8"))[1]))
+        used = set()
+        for name in ("app.js", "explorer.js", "look.js", "toolkit.js"):
+            script = (DOCS / name).read_text(encoding="utf-8")
+            if "localStorage" in script:
+                used |= set(re.findall(r'"((?:jeb|trawl)-(?:countries|tour-offered|look|shade))"', script))
+                self.assertLessEqual(set(re.findall(r'localStorage\.setItem\("([^"]+)"', script)), known)
+        self.assertEqual(used - {"trawl-look"}, known - {"trawl-look"})
 
     def test_only_pointers_go_into_the_database(self):
         script = (DOCS / "remember.js").read_text(encoding="utf-8")

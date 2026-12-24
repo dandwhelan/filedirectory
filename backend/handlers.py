@@ -24,6 +24,7 @@ from .importer import (
 )
 from . import listings as listings_mod
 from . import pii as pii_mod
+from . import space as space_mod
 from .readers import ListingError
 
 
@@ -113,6 +114,8 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
 
         if parsed.path.startswith("/api/listing"):
             return self._handle_listing_get(parsed.path, params)
+        if parsed.path == "/api/space":
+            return self._handle_space(parsed.path)
         if parsed.path == "/api/overview":
             return self._handle_overview()
         if parsed.path == "/api/exports":
@@ -229,6 +232,9 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
             except ValueError:
                 return self._error_response(HTTPStatus.BAD_REQUEST, "Invalid pattern ID")
             return self._handle_delete_pattern(pattern_id)
+
+        if parsed.path.startswith(("/api/listing/", "/api/space")):
+            return self._handle_space(parsed.path)
 
         if parsed.path.startswith("/api/export/"):
             parts = parsed.path.split("/")
@@ -349,6 +355,7 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
             return self._error_response(HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                                         "Too large to upload. Use import_listing.py instead.")
         fd, tmp = tempfile.mkstemp(prefix="upload-", dir=DATA_DIR)
+        space_mod.uploading.add(Path(tmp).name)
         conn = None
         try:
             with os.fdopen(fd, "wb") as out:
@@ -371,8 +378,30 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
         finally:
             if conn:
                 conn.close()
+            space_mod.uploading.discard(Path(tmp).name)
             os.unlink(tmp)
         return self._json_response(result, status)
+
+    def _handle_space(self, path: str):
+        """What is kept on this computer, and deleting it: one listing, the cut-off uploads, or everything."""
+        parts = path.strip("/").split("/")
+        conn = get_db()
+        try:
+            if parts == ["api", "space"]:
+                return self._json_response((space_mod.used if self.command == "GET" else space_mod.delete_all)(conn))
+            if self.command == "DELETE" and parts == ["api", "space", "uploads"]:
+                return self._json_response(space_mod.delete_uploads(conn))
+            if self.command == "DELETE" and len(parts) == 3 and parts[1] == "listing":
+                return self._json_response(space_mod.delete_listing(conn, int(parts[2])))
+            return self._error_response(HTTPStatus.NOT_FOUND, "Unknown endpoint")
+        except LookupError as exc:
+            return self._error_response(HTTPStatus.NOT_FOUND, str(exc))
+        except ValueError:
+            return self._error_response(HTTPStatus.BAD_REQUEST, "Invalid listing ID")
+        except sqlite3.OperationalError:
+            return self._error_response(HTTPStatus.CONFLICT, "Something is being imported or saved. Nothing was deleted. Try again when it has finished.")
+        finally:
+            conn.close()
 
     # ------------------------------------------------------------------
     # Exports — list

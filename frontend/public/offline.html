@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+sL+/HKuFkWoE4S53J8rkp2m37ZsX/cVp6asfI8L3d0=' 'sha256-iKyefLGzbF7YNjL19+2Ud0KvNnoqbzXyWLxyNJPkfJo=' 'sha256-D9pg6j4M0EfRQ05jdUU1Xu7+WNpagzIGEf25WxmmsSs=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-yRWRarNcR7WVL4exJYaPnKzSGXpxMv21GZttgk+1CB4=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-KORk/Vjw3GKgX9q+3VT/5W1pgiBk9rTGsxF7u37ErBA='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+sL+/HKuFkWoE4S53J8rkp2m37ZsX/cVp6asfI8L3d0=' 'sha256-iKyefLGzbF7YNjL19+2Ud0KvNnoqbzXyWLxyNJPkfJo=' 'sha256-j8WTREjmJqAJUOHmKer2AHvQ0egNHGbJdp/IKp8335I=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-yRWRarNcR7WVL4exJYaPnKzSGXpxMv21GZttgk+1CB4=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-YJDMb7fnvn2izzJmTfFWYyllQ8gUM0Zk3bhuD/Faq6Q='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -385,6 +385,8 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 dialog.story { margin:auto; border:1px solid var(--line); border-radius:14px; padding:22px 26px 24px; width:min(700px,92vw); max-height:86vh; background:var(--panel); color:var(--ink); } dialog.story::backdrop { background:rgba(8,13,22,.5); }
 dialog.story h2 { margin:0 0 6px; font-size:24px; } dialog.story p { margin:0; color:var(--soft); } dialog.story ol { list-style:none; margin:14px 0 20px; padding:0; }
 dialog.story li { display:grid; grid-template-columns:150px minmax(0,1fr); gap:2px 16px; padding:9px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; } dialog.story li b { font-variant-numeric:tabular-nums; }
+dialog.space p + p { margin-top:10px; } dialog.space li { grid-template-columns:minmax(0,1fr) auto; align-items:center; } dialog.space li small { display:block; color:var(--soft); font-size:14px; } dialog.space li .review-buttons { margin:0; } dialog.space .review-buttons button:disabled { opacity:.5; }
+dialog.space .path { white-space:normal; overflow-wrap:anywhere; } dialog.space li::before { display:none; } dialog.space .danger { color:var(--high); } dialog.space .check { display:flex; gap:8px; align-items:center; }
 @media (max-width:560px) { dialog.story li { grid-template-columns:minmax(0,1fr); } }
 .under { display:flex; flex-wrap:wrap; align-items:center; gap:12px 22px; margin-top:18px; } .check { display:flex; gap:9px; align-items:center; font-size:15px; } .check input { width:18px; height:18px; accent-color:var(--accent); }
 .second-button { border:1.5px solid var(--accent); color:var(--accent); font-weight:650; border-radius:10px; padding:9px 17px; } .second-button:hover { background:var(--pick); }
@@ -1755,7 +1757,7 @@ window.Explorer = (() => {
     return [false, true].some((apart) => { const x = words(a, apart), y = words(b, apart); return x.length > 0 && x[0] === y[0] && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w))); });
   }
 
-  function open(root, source, { left = [], right = [], say = () => {}, start = "", report = null, review = null, resume = null, changed = null } = {}) {
+  function open(root, source, { left = [], right = [], say = () => {}, start = "", report = null, review = null, clear = null, resume = null, changed = null } = {}) {
     // ``review`` saves what was done by hand to a file, and puts it back from one: { save, load }, where there is one.
     // ``resume`` is a snapshot from before a refresh, and ``changed`` is told when there is a new one to keep.
     const past = resume && resume.v === 1 && Array.isArray(resume.stack) && resume.stack.length ? resume : null;
@@ -1874,7 +1876,8 @@ window.Explorer = (() => {
     const help = menu("Help", "help", [
       ["Take the tour", () => startTour(), "A click-through of each part of this page"],
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
-      source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null]);
+      source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null,
+      clear ? ["Clear what Trawl keeps", clear, "See what is kept on this computer, and delete it"] : null]);
     const app = el("div", { className: "explorer" },
       el("header", { className: "titlebar" }, ...left, modes, el("span", { className: "gap" }), help, Look.picker(), ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
