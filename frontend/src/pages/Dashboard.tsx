@@ -145,7 +145,7 @@ export function Dashboard() {
             {total} export{total !== 1 ? "s" : ""} in database
           </p>
         </div>
-        <div className="flex items-center gap-2 print:hidden">
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
           <Link
             to="/diff"
             className="inline-flex items-center gap-2 rounded-lg border border-input bg-background px-3 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"

@@ -25,7 +25,7 @@ class StaticPatternsTest(unittest.TestCase):
         def sha(text):
             return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode() + "'"
         scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
-        self.assertEqual(len(scripts), 5)
+        self.assertEqual(len(scripts), 6)  # look.js in the head, then the five at the end
         self.assertEqual(rules["script-src"].split(), [sha(s) for s in scripts])
         self.assertEqual(rules["style-src"], sha(re.search(r"<style>(.*?)</style>", page, re.S).group(1)))
         self.assertEqual((rules["default-src"], rules["connect-src"], rules["worker-src"]), ("'none'", "'none'", "blob:"))

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./shades.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -39,26 +40,27 @@
 }
 
 @layer base {
+  /* The shade comes from look.js and shades.css, the same ones the file browser wears. */
   .dark {
-    --color-background: #0a0a0a;
-    --color-foreground: #fafafa;
-    --color-card: #111111;
-    --color-card-foreground: #fafafa;
-    --color-popover: #111111;
-    --color-popover-foreground: #fafafa;
-    --color-primary: #3b82f6;
-    --color-primary-foreground: #ffffff;
-    --color-secondary: #1e293b;
-    --color-secondary-foreground: #f8fafc;
-    --color-muted: #1e293b;
-    --color-muted-foreground: #94a3b8;
-    --color-accent: #1e293b;
-    --color-accent-foreground: #f8fafc;
+    --color-background: var(--chrome);
+    --color-foreground: var(--ink);
+    --color-card: var(--panel);
+    --color-card-foreground: var(--ink);
+    --color-popover: var(--raise);
+    --color-popover-foreground: var(--ink);
+    --color-primary: var(--accent);
+    --color-primary-foreground: var(--on-accent);
+    --color-secondary: var(--hover);
+    --color-secondary-foreground: var(--ink);
+    --color-muted: var(--hover);
+    --color-muted-foreground: var(--soft);
+    --color-accent: var(--hover);
+    --color-accent-foreground: var(--ink);
     --color-destructive: #dc2626;
     --color-destructive-foreground: #ffffff;
-    --color-border: #1e293b;
-    --color-input: #1e293b;
-    --color-ring: #3b82f6;
+    --color-border: var(--line);
+    --color-input: var(--line);
+    --color-ring: var(--accent);
 
     --color-severity-high: #f87171;
     --color-severity-medium: #fbbf24;
@@ -83,6 +85,52 @@
     @apply bg-background text-foreground antialiased;
     font-family: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
+}
+
+/* The light and dark button and its arrow, dressed like the ones beside them. */
+.look-place .look {
+  height: 2.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--panel);
+}
+.look-place .look-flip,
+.look-place summary {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  cursor: pointer;
+}
+.look-place .look-flip {
+  width: 2.25rem;
+  border-radius: 0.5rem 0 0 0.5rem;
+}
+.look-place .look-more {
+  height: 100%;
+}
+.look-place summary {
+  width: 1.4rem;
+  border-left: 1px solid var(--line);
+  border-radius: 0 0.5rem 0.5rem 0;
+}
+.look-place .look-flip:hover,
+.look-place summary:hover {
+  background: var(--hover);
+}
+.look-place .look-flip span {
+  display: none;
+}
+.look-place .icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.look-place summary .icon {
+  width: 14px;
 }
 
 /* Print layout for dashboard summary and export detail. Tailwind's
