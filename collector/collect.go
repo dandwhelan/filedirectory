@@ -264,15 +264,39 @@ func hive(path string, optional bool) []Item {
 	}
 }
 
+// optional makes items for paths that most machines do not have.
+func optional(patterns ...string) []Item {
+	items := make([]Item, len(patterns))
+	for i, p := range patterns {
+		items[i] = Item{Pattern: p, Optional: true}
+	}
+	return items
+}
+
+// toolSettings are the settings of copying and remote access tools. They say
+// where files could be sent and which machines were reached, but they can also
+// hold saved passwords and tokens, so they are only taken when asked for.
+func toolSettings() []Item {
+	return optional(
+		`Users\*\AppData\Roaming\rclone\rclone.conf`,
+		`Users\*\.config\rclone\rclone.conf`,
+		`Users\*\AppData\Roaming\WinSCP.ini`,
+		`Users\*\AppData\Roaming\FileZilla\sitemanager.xml`,
+		`Users\*\AppData\Roaming\FileZilla\recentservers.xml`,
+		`Users\*\Documents\*.rdp`,
+		`Users\*\Desktop\*.rdp`,
+	)
+}
+
 // Targets is the file set. Collect-Trawl.ps1 collects the same paths.
-func Targets(secrets bool) []Target {
+func Targets(secrets, settings bool) []Target {
 	sys := append(hive(`Windows\System32\config\SYSTEM`, false), hive(`Windows\System32\config\SOFTWARE`, false)...)
 	if secrets {
 		sys = append(sys, hive(`Windows\System32\config\SAM`, false)...)
 		sys = append(sys, hive(`Windows\System32\config\SECURITY`, false)...)
 	}
 	user := append(hive(`Users\*\NTUSER.DAT`, true), hive(`Users\*\AppData\Local\Microsoft\Windows\UsrClass.dat`, true)...)
-	return []Target{
+	targets := []Target{
 		{Label: "Prefetch", Items: []Item{{Pattern: `Windows\Prefetch\*.pf`}}},
 		// Only the small $I records (original path, size, deletion time).
 		// The $R files are the deleted content itself and are never taken.
@@ -285,7 +309,39 @@ func Targets(secrets bool) []Target {
 		{Label: "User registry hives", Items: user},
 		{Label: "Recent items and jump lists", Items: []Item{{Pattern: `Users\*\AppData\Roaming\Microsoft\Windows\Recent\**`, Optional: true}}},
 		{Label: "PowerShell history", Items: []Item{{Pattern: `Users\*\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt`, Optional: true}}},
+		// The history file only. Cookies, saved passwords and the cache are in
+		// other files of the same folder and are never taken.
+		{Label: "Browser history", Items: optional(
+			`Users\*\AppData\Local\Google\Chrome\User Data\*\History`,
+			`Users\*\AppData\Local\Microsoft\Edge\User Data\*\History`,
+			`Users\*\AppData\Roaming\Mozilla\Firefox\Profiles\*\places.sqlite`,
+		)},
+		{Label: "User Access Logging", Items: optional(`Windows\System32\LogFiles\Sum\*.mdb`)}, // Windows Server only
+		{Label: "Remote tool logs", Items: optional(
+			`ProgramData\AnyDesk\ad_svc.trace`,
+			`ProgramData\AnyDesk\connection_trace.txt`,
+			`Users\*\AppData\Roaming\AnyDesk\ad.trace`,
+			`Users\*\AppData\Roaming\AnyDesk\connection_trace.txt`,
+			`Program Files\TeamViewer\Connections_incoming.txt`,
+			`Program Files (x86)\TeamViewer\Connections_incoming.txt`,
+			`Users\*\AppData\Roaming\TeamViewer\Connections.txt`,
+		)},
+		{Label: "Device log and hosts file", Items: optional(
+			`Windows\INF\setupapi.dev.log`,
+			`Windows\INF\setupapi.dev.*.log`,
+			`Windows\System32\drivers\etc\hosts`,
+		)},
+		// Named one by one: a private key in the same folder must never match.
+		{Label: "SSH known hosts and keys", Items: optional(
+			`Users\*\.ssh\known_hosts`,
+			`Users\*\.ssh\authorized_keys`,
+			`ProgramData\ssh\administrators_authorized_keys`,
+		)},
 	}
+	if settings {
+		targets = append(targets, Target{Label: "Tool settings", Items: toolSettings()})
+	}
+	return targets
 }
 
 // wildMatch matches name against a pattern in which "*" stands for any run of
@@ -356,6 +412,7 @@ type Collector struct {
 	Bytes int64 // their total size
 	dirs  int   // folders walked for the current target
 	tried map[string]bool
+	told  map[string]bool // folders already reported as not listable
 }
 
 func (c *Collector) logf(format string, args ...interface{}) {
@@ -403,7 +460,64 @@ func (c *Collector) listError(rel string, err error, optional bool) {
 		}
 		return
 	}
-	c.Arch.Man.AddError("list", c.Drive+`:\`+rel, shortError(err))
+	// Several patterns can lead through the same folder: say it once.
+	if key := strings.ToLower(rel); !c.told[key] {
+		if c.told == nil {
+			c.told = map[string]bool{}
+		}
+		c.told[key] = true
+		c.Arch.Man.AddError("list", c.Drive+`:\`+rel, shortError(err))
+	}
+}
+
+// Present returns the files that match, without opening any of them. A folder
+// that cannot be listed goes into the manifest, because then nothing is known.
+func (c *Collector) Present(items []Item) []string {
+	var found []string
+	for _, it := range items {
+		segs := splitPath(it.Pattern)
+		last := segs[len(segs)-1]
+		c.expand("", segs, true, func(rel string) error {
+			if strings.Contains(last, "*") || c.exists(rel, last) {
+				found = append(found, rel)
+			}
+			return nil
+		})
+	}
+	return found
+}
+
+// exists reports whether the folder of rel lists a file of that name.
+func (c *Collector) exists(rel, name string) bool {
+	dir := strings.TrimSuffix(rel[:len(rel)-len(name)], `\`)
+	ents, err := c.Src.ReadDir(dir)
+	if err != nil {
+		c.listError(dir, err, true)
+		return false
+	}
+	for _, e := range ents {
+		if !e.IsDir && !e.Link && strings.EqualFold(e.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// NoteToolSettings records which tool settings are on the machine when they
+// were not asked for: the paths only, so the investigator can go back for them.
+func (c *Collector) NoteToolSettings() {
+	found := c.Present(toolSettings())
+	if len(found) == 0 {
+		return
+	}
+	man := c.Arch.Man
+	c.logf("%-28s %d found and NOT collected; they can hold saved passwords. Use -tool-settings to take them:", "Tool settings:", len(found))
+	for _, rel := range found {
+		path := c.Drive + `:\` + rel
+		man.NotCollected = append(man.NotCollected, NotCollected{Source: path, Reason: "tool settings, which can hold saved passwords or tokens; use -tool-settings to collect"})
+		c.logf("  %s", path)
+	}
+	man.Notes = append(man.Notes, fmt.Sprintf("%d tool settings files are on this machine and were NOT collected, because they can hold saved passwords or tokens. notCollected lists them. Use -tool-settings to collect them.", len(found)))
 }
 
 // expand walks a pattern one path part at a time and calls emit for every

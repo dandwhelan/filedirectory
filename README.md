@@ -22,6 +22,8 @@ Every screenshot on this page uses made-up data.
 - **Charts** — donut chart for file type distribution, horizontal bar chart for PII categories by weighted score
 - **Whole-drive listings** — import an `$MFT`, CSV, `dir` output or path list with millions of files at `/review.html`; filter the results by sensitivity, type of data, year and file type
 - **Investigate** — the same listing read for signs of an intrusion: tools that ran, remote access, saved passwords and more, on a time line with a checklist; see [Investigate](#investigate)
+- **Evidence and Report** — the browser-only version also reads a KAPE, CyLR or Velociraptor collection inside the tab (change journal, Prefetch, registry, event logs, SRUM, shortcuts, browser history, remote tool logs and more), joins what every record says about a file into one story, and saves a case report; see [Evidence](#evidence-reading-a-collection)
+- **Collector** — a PowerShell script and a small Go program that gather those records from a Windows machine into one zip; see [`collector/`](collector/README.md)
 - **Expanded PII detection** — keyword-based patterns across 12 categories (legal, government ID, personal identifiers, contact info, tax/payroll, financial, health, employment, education, credentials, IT security) with density-weighted scoring. Patterns live in SQLite and are editable.
 - **Startup skip** — `data/*.json` files are hashed on startup; unchanged files are skipped (no reimport), keeping boot fast even with a large `data/` directory
 - **SQLite database** — all imported exports stored with full tree and PII signals; enables fast listing, searching, and querying across imports
@@ -218,9 +220,13 @@ units, SSH keys and programs in `/dev/shm`.
 Findings are drawn on a time line with one row for each question, or as one
 cluster for each question. The time line zooms from years down to a single
 minute: scroll over it, double-click, or use **+** and **−**, and drag to move
-along it. Dragging along the days underneath picks a stretch too. Up close, the
-findings in view are also listed in the order they happened. Each finding gives its times, what it shows, what it cannot show and
-what to do next. The checklist has one line for each kind of file found: tick it
+along it. Dragging along the days underneath picks a stretch too. **Month**,
+**Day**, **Hour** and **Minute** jump straight to that much time around the
+middle of the view, and the trail above the lanes (All dates, March 2026,
+Sat 14 Mar, 01:35 to 02:35) says where you are: click a step to go back out to
+it. Up close, the findings in view are also listed in the order they happened.
+Each finding gives its times, what it shows, what it cannot show and what to do
+next. The checklist has one line for each kind of file found: tick it
 once it has been looked at. The server keeps the ticks with the listing's name.
 The browser-only version keeps them until the tab is closed.
 
@@ -243,9 +249,12 @@ click **See a made-up break-in**. It offers seven: a pasted command (ClickFix),
 an ASPX web shell on an IIS web site, Remote Desktop open to the internet, a
 stolen VPN password, TeamViewer with a weak password, a fake invoice that
 installs ScreenConnect, and a two-week one with everything in it. Each loads
-5,000 made-up business files and the files that break-in left, with a made-up
-change journal, Prefetch files and Recycle Bin records beside them, and opens
-on the time line. **The story** at the top says what happened, to check against
+5,000 made-up business files and the files that break-in left, with made-up
+evidence of every kind Trawl reads beside them (a change journal, Prefetch,
+Recycle Bin records, registry hives, event logs, SRUM, server access logs,
+shortcuts, tasks, PowerShell and browser history, remote tool logs), all
+telling the same story,
+and opens on the time line. **The story** at the top says what happened, to check against
 what was found.
 
 Investigate reads names, sizes and times only. A name is not proof, because
@@ -266,6 +275,7 @@ inside the tab, beside the file list:
 | Recycle Bin records | `$I` files in `C:\$Recycle.Bin` | What was deleted, when, how big it was and where it had been |
 | Registry hives | `SYSTEM`, `SOFTWARE`, `SAM`, `Amcache.hve`, and `NTUSER.DAT` and `UsrClass.dat` in each profile | Services, USB drives, programs set to start by themselves, which account ran what (UserAssist, BAM, ShimCache, Amcache), Remote Desktop use, folders opened (shellbags), file dialog history, typed addresses, the time zone, and saved PuTTY and WinSCP connections |
 | SRUM | `C:\Windows\System32\sru\SRUDB.dat` | How much data each program sent and received, hour by hour, and under which account |
+| User Access Logging | `C:\Windows\System32\LogFiles\Sum\*.mdb`, on Windows Server only | Each account and address that used the server's roles, such as file sharing, with the first day, the last day and a count, kept for up to two years |
 | Event logs | `C:\Windows\System32\winevt\Logs\*.evtx` | Sign-ins and failed sign-ins, new accounts, services and tasks, PowerShell scripts, Remote Desktop, Defender finding or being turned off, BITS downloads, and logs being cleared |
 | Shortcuts and jump lists | `Recent` in each profile | Files, folders and drives that were opened, including ones on USB drives and network shares |
 | Scheduled tasks | `C:\Windows\System32\Tasks` | What is set to run by itself, its command, and who set it up |
@@ -276,6 +286,8 @@ inside the tab, beside the file list:
 Trawl never reads the `SECURITY` hive or password hashes, and never shows a
 password or key from a settings file such as `rclone.conf`: it says one is
 there.
+
+![The Evidence page: one question for each kind of record, and what was read](screenshots/evidence.jpg)
 
 The four steps run across the top: **Evidence**, **Triage**, **Investigate**
 and **Report**. Evidence asks one question for each kind of record ("How much
@@ -289,7 +301,9 @@ No collection yet? [`collector/`](collector/README.md) has a PowerShell script
 and a small Go program that copy these records from a Windows machine into one
 zip. Both need to run as an administrator. Read that page first: it says what
 they leave behind, and that the raw-volume copy has not been run on a live
-machine yet.
+machine yet. Settings files that can hold a saved password or token
+(`rclone.conf`, WinSCP and FileZilla settings, saved `.rdp` files) are left
+behind unless asked for, and listed by path so you know to go back for them.
 
 What they say lands on the Investigate time line:
 
@@ -303,12 +317,15 @@ What they say lands on the Investigate time line:
   everything in view in the order it happened, not just the findings: each
   file created, renamed or deleted, each program run. It can be filtered by
   name and by where it came from.
-- A finding is one joined-up story: figures at the top (ran 9 times, sent
-  14 GB, seen in 3 kinds of evidence), then **What happened, in order**, with
+- A finding is one joined-up story: figures at the top (ran 14 times, sent
+  7.1 GB, seen in 9 kinds of evidence), then **What happened, in order**, with
   each step tagged by the record that says so. Beside it, **What to do next**
   lists the questions an investigator asks (how often did it run, which
-  account, how much did it send, where did it come from) as answered, or as
-  open with the file to add to answer it.
+  account, how much did it send, where was it set up to send to, who connected
+  with it, where did it come from) as answered, with the record that answered
+  it, or as open with the file to go and get.
+
+  ![One finding: figures, what happened in order, and the questions answered or open](screenshots/finding.jpg)
 - **Report** shows the case report as it will be saved, beside four
   downloads: the report (one HTML page to keep or print: in short, what was
   read, the stronger findings in the order they happened, and every finding
@@ -316,6 +333,8 @@ What they say lands on the Investigate time line:
   next), the time line as a CSV in the columns Timesketch reads (`datetime`,
   `timestamp_desc`, `message`), the findings with the checklist, and the
   offline copy.
+
+  ![The Report page: the case report as it will be saved, beside the downloads](screenshots/report.jpg)
 
 A small **?** sits beside the name of each kind of record: Prefetch, the change
 journal, the Recycle Bin, event logs and the rest. It opens a short card: what
@@ -343,6 +362,7 @@ library behind it. How far each has been checked:
 | Registry | Windows' own offline registry library, on hives it wrote and on real hives (key and value counts) | A real `SYSTEM`, `SOFTWARE`, `SAM` or `Amcache.hve`; network folders in shellbags |
 | Event logs | `Get-WinEvent`, on two real exported logs and on made-up ones: the same events | Logs from a break-in |
 | SRUM | Windows' own database engine: every row the same, on databases it built | A real `SRUDB.dat`; its log files are not read |
+| User Access Logging | Windows' own database engine: every row the same, on databases it built with the tables the public write-ups describe | A database from a real server, so the real column types and layout are unconfirmed |
 | Shortcuts, jump lists, tasks | Made-up files in the real formats | Files from a live machine |
 | Browser history | Python's `sqlite3`: the same rows | A real profile; a history with unsaved changes in its `-wal` file |
 | Remote tool logs | Made-up logs in each tool's format | A real log from any of the tools |

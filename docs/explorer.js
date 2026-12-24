@@ -698,7 +698,7 @@ window.Explorer = (() => {
     // it cannot say, where it lives and how to look at it yourself. One beside each kind, not one on every row,
     // and nothing a person needs is only in the card.
     const LEARN = source.learn || {};
-    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools" };
+    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual" };
     const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
       [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"]];
@@ -806,7 +806,7 @@ window.Explorer = (() => {
       const { cells } = await source.cells({ folder: 0 });
       if (mine !== turn) return;
 
-      const has = data.evidence || {}, also = [has.journal && "the change journal", has.prefetch && "Prefetch", has.bin && "the Recycle Bin", has.registry && "the registry", has.logs && "event logs", has.srum && "SRUM", has.links && "shortcuts", has.history && "PowerShell history"].filter(Boolean);
+      const has = data.evidence || {}, also = [has.journal && "the change journal", has.prefetch && "Prefetch", has.bin && "the Recycle Bin", has.registry && "the registry", has.logs && "event logs", has.srum && "SRUM", has.ual && "User Access Logging", has.links && "shortcuts", has.history && "PowerShell history", has.browser && "browser history", has.tools && "tool logs"].filter(Boolean);
       // What a mark is called when it is not a file: what happened, and to whom.
       const label = (it) => it.f.name || (it.f.event ? it.f.event.what + (it.f.event.who ? ", " + it.f.event.who : "") : "");
       const seenIn = (f) => (f.event ? f.event.by : f.source === "record" ? "Not in the file list" : f.source === "journal" ? "Only in the change journal" : f.source === "bin" ? "Recycle Bin record" : f.gone ? "Deleted record" : "");
@@ -820,7 +820,7 @@ window.Explorer = (() => {
       const near = el("section", { className: "inv-near", ariaLabel: "Findings in view, in time order", hidden: true });
       let inView = null, nearTimer = 0;
       // Up close: the findings in view and, from a collection, everything else its evidence saw, in the order it happened.
-      const kinds = [["findings", "Findings"], ...(source.events ? [["journal", "Change journal"], ["prefetch", "Prefetch"], ["bin", "Recycle Bin"], ["registry", "Registry"], ["logs", "Event logs"], ["srum", "SRUM"], ["links", "Shortcuts and tasks"], ["browser", "Browser history"], ["tools", "Tool logs"]].filter(([k]) => has[k]) : [])];
+      const kinds = [["findings", "Findings"], ...(source.events ? [["journal", "Change journal"], ["prefetch", "Prefetch"], ["bin", "Recycle Bin"], ["registry", "Registry"], ["logs", "Event logs"], ["srum", "SRUM"], ["ual", "Server access"], ["links", "Shortcuts and tasks"], ["browser", "Browser history"], ["tools", "Tool logs"]].filter(([k]) => has[k]) : [])];
       inv.hide = inv.hide || new Set();
       inv.q = inv.q || "";
       const close = () => inv.view === "time" && !!inView && inView[1] - inView[0] <= 3 * 864e5;
@@ -833,7 +833,7 @@ window.Explorer = (() => {
       }));
       const filter = el("input", { type: "search", placeholder: "Filter by name", ariaLabel: "Filter the list by name", value: inv.q, oninput: () => { clearTimeout(typing); typing = setTimeout(() => { inv.q = filter.value.trim(); paintNear(); }, 200); } });
       near.replaceChildren(el("div", { className: "near-top" }, nearTitle, explain("timeline"), ...(kinds.length > 1 ? [chips, filter] : [])), nearRows);
-      const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", logs: "Event log", srum: "SRUM", links: "Shortcut or task", browser: "Browser", tools: "Tool log" };
+      const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", logs: "Event log", srum: "SRUM", links: "Shortcut or task", browser: "Browser", tools: "Tool log", ual: "Server access" };
       const openedButton = el("button", { type: "button", className: "link", hidden: true }, "List the files last opened in this period");
       const crumbs = el("nav", { className: "inv-crumbs", ariaLabel: "Where on the time line" });
       main.replaceChildren(top,
@@ -1191,6 +1191,7 @@ window.Explorer = (() => {
       ["bin", "What was sent to the Recycle Bin", "Recycle Bin records", "the $I files in C:\\$Recycle.Bin", "What was deleted, when, how big it was and where it had been."],
       ["registry", "Settings, devices and things set to start", "Registry hives", "C:\\Windows\\System32\\config, and NTUSER.DAT and UsrClass.dat in each profile", "USB drives, programs set to start by themselves, which account ran what, Remote Desktop use and the folders someone browsed."],
       ["srum", "How much data each program sent", "SRUM", "C:\\Windows\\System32\\sru\\SRUDB.dat", "How much data each program sent and received, hour by hour, for the last month or two."],
+      ["ual", "Who reached this server, and from where", "User Access Logging", "C:\\Windows\\System32\\LogFiles\\Sum, on Windows Server only", "Each account and address that used the server's roles, with the first day, the last day and a count, kept for up to two years."],
       ["logs", "Sign-ins, services and cleared logs", "Event logs", "C:\\Windows\\System32\\winevt\\Logs", "Who signed in and from where, new services, tasks and accounts, PowerShell scripts, and logs being cleared."],
       ["links", "Files and drives that were opened", "Shortcuts and jump lists", "Recent, in each profile", "Which files, folders and drives were opened, including ones on USB drives and network shares."],
       ["tasks", "What is set to run by itself", "Scheduled tasks", "C:\\Windows\\System32\\Tasks", "What is set to run by itself, the command it runs and who set it up."],

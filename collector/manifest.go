@@ -38,6 +38,16 @@ type Manifest struct {
 	Notes      []string               `json:"notes"`
 	Files      []FileEntry            `json:"files"`
 	Errors     []ErrorEntry           `json:"errors"`
+
+	// NotCollected is what was seen and deliberately left where it is.
+	NotCollected []NotCollected `json:"notCollected"`
+}
+
+// NotCollected is one file that was left out on purpose. Its path is all that
+// is recorded: it was not opened.
+type NotCollected struct {
+	Source string `json:"source"`
+	Reason string `json:"reason"`
 }
 
 // FileEntry describes one file in the collection.
@@ -71,6 +81,8 @@ func NewManifest(host string, start time.Time, elevated bool) *Manifest {
 		Notes:      []string{},
 		Files:      []FileEntry{},
 		Errors:     []ErrorEntry{},
+
+		NotCollected: []NotCollected{},
 	}
 }
 

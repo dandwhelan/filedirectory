@@ -33,7 +33,7 @@ function Get-Sha256Text([byte[]]$Bytes) {
     try { return ([System.BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
 }
 # Runs the file collection on the made-up tree into a new staging folder.
-function Start-TestCollection([string]$Name, [bool]$Secrets) {
+function Start-TestCollection([string]$Name, [bool]$Secrets, [bool]$ToolSettings = $false) {
     Reset-Collection
     $script:Stage = [System.IO.Path]::Combine($script:Base, $Name)
     $script:LiveDir = [System.IO.Path]::Combine($script:Stage, 'Live')
@@ -43,6 +43,7 @@ function Start-TestCollection([string]$Name, [bool]$Secrets) {
     $script:IsLiveRoot = $false
     $script:Elevated = $false          # so the fallbacks are never run by a test
     $script:IncludeSecrets = $Secrets
+    $script:IncludeToolSettings = $ToolSettings
     Invoke-FileCollection
 }
 
@@ -80,7 +81,36 @@ $wanted = @(
     ('Users\alice\AppData\Roaming\Microsoft\Windows\Recent\' + $accent),
     'Users\alice\AppData\Roaming\Microsoft\Windows\Recent\AutomaticDestinations\5f7b5f1e01b83767.automaticDestinations-ms',
     ('Users\alice\AppData\Roaming\Microsoft\Windows\Recent\' + $long + 'deep.lnk'),
-    'Users\alice\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'
+    'Users\alice\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt',
+    'Users\alice\AppData\Local\Google\Chrome\User Data\Default\History',
+    'Users\alice\AppData\Local\Google\Chrome\User Data\Profile 1\History',
+    'Users\alice\AppData\Local\Microsoft\Edge\User Data\Default\History',
+    'Users\alice\AppData\Roaming\Mozilla\Firefox\Profiles\ab12cd34.default-release\places.sqlite',
+    'Windows\System32\LogFiles\Sum\Current.mdb',
+    'Windows\System32\LogFiles\Sum\{11111111-2222-3333-4444-555555555555}.mdb',
+    'ProgramData\AnyDesk\ad_svc.trace',
+    'ProgramData\AnyDesk\connection_trace.txt',
+    'Users\alice\AppData\Roaming\AnyDesk\ad.trace',
+    'Users\alice\AppData\Roaming\AnyDesk\connection_trace.txt',
+    'Program Files\TeamViewer\Connections_incoming.txt',
+    'Program Files (x86)\TeamViewer\Connections_incoming.txt',
+    'Users\alice\AppData\Roaming\TeamViewer\Connections.txt',
+    'Windows\INF\setupapi.dev.log',
+    'Windows\INF\setupapi.dev.20240102_030405.log',
+    'Windows\System32\drivers\etc\hosts',
+    'Users\alice\.ssh\known_hosts',
+    'Users\alice\.ssh\authorized_keys',
+    'ProgramData\ssh\administrators_authorized_keys'
+)
+# Only with -IncludeToolSettings: these can hold saved passwords.
+$settings = @(
+    'Users\alice\AppData\Roaming\rclone\rclone.conf',
+    'Users\alice\.config\rclone\rclone.conf',
+    'Users\alice\AppData\Roaming\WinSCP.ini',
+    'Users\alice\AppData\Roaming\FileZilla\sitemanager.xml',
+    'Users\alice\AppData\Roaming\FileZilla\recentservers.xml',
+    'Users\alice\Documents\Default.rdp',
+    'Users\alice\Desktop\server one.rdp'
 )
 $secret = @('Windows\System32\config\SAM', 'Windows\System32\config\SECURITY')
 $never = @(
@@ -89,10 +119,23 @@ $never = @(
     ('$Recycle.Bin\' + $sid + '\desktop.ini'),
     'Windows\System32\config\DEFAULT',
     'Users\alice\Documents\secret plan, v2.docx',          # a document, and a comma for the CSV
-    'ProgramData\app\settings.ini'
+    'ProgramData\app\settings.ini',
+    'Users\alice\AppData\Local\Google\Chrome\User Data\Local State',
+    'Users\alice\AppData\Local\Google\Chrome\User Data\Default\Login Data',
+    'Users\alice\AppData\Local\Google\Chrome\User Data\Default\Network\Cookies',
+    'Users\alice\AppData\Local\Google\Chrome\User Data\Default\Cache\History',
+    'Users\alice\AppData\Roaming\Mozilla\Firefox\Profiles\ab12cd34.default-release\cookies.sqlite',
+    'Users\alice\AppData\Roaming\Mozilla\Firefox\Profiles\ab12cd34.default-release\logins.json',
+    'Users\alice\.ssh\id_ed25519',
+    'Users\alice\.ssh\id_rsa',
+    'Users\alice\.ssh\work_key',
+    'Users\alice\.ssh\config',
+    'ProgramData\ssh\ssh_host_ed25519_key',
+    'Windows\INF\setupapi.setup.log',
+    'Users\alice\Documents\folder\deeper.rdp'
 )
 $n = 0
-foreach ($rel in ($wanted + $secret + $never)) { $n++; New-TestFile $rel ('made-up file {0}: {1}' -f $n, $rel) }
+foreach ($rel in ($wanted + $secret + $settings + $never)) { $n++; New-TestFile $rel ('made-up file {0}: {1}' -f $n, $rel) }
 [void][System.IO.Directory]::CreateDirectory($script:Tree + 'Users\bob')    # a profile with no hive: not an error
 [void][System.IO.Directory]::CreateDirectory($script:Tree + 'Empty')
 # A junction, as "C:\Users\All Users" is on a real system. Nothing may be listed or copied through it.
@@ -103,7 +146,8 @@ catch { Write-Host ('note: no junction could be made here, so that check is skip
 $stamp = New-Object System.DateTime(2021, 3, 4, 5, 6, 7, [System.DateTimeKind]::Utc)
 $stamp = $stamp.AddTicks(1234567)
 [System.IO.File]::SetLastWriteTimeUtc($script:Tree + 'Windows\Prefetch\CMD.EXE-0BD30981.pf', $stamp)
-$all = $wanted + $secret + $never
+$all = $wanted + $secret + $settings + $never
+[System.IO.File]::SetAttributes($script:Tree + 'Users\alice\Documents\Default.rdp', [System.IO.FileAttributes]::Hidden)    # as Windows makes it
 
 # --- small helpers ------------------------------------------------------------
 Check 'csv: plain text is left alone' ((ConvertTo-CsvField 'abc') -ceq 'abc')
@@ -155,7 +199,7 @@ if ($haveJunction) {
     $list2 = [System.IO.Path]::Combine($script:Base, 'files2.csv')
     function Get-ReparseKind($Dir) { return 'other' }
     $r2 = Write-FileListing $script:Tree $list2
-    Check 'listing: a cloud folder is entered' ($r2.Files -eq $all.Count + 1 -and $r2.Cloud -eq 0 -and $r2.FolderPaths.Count -eq 0)
+    Check 'listing: a cloud folder is entered' ($r2.Files -eq $all.Count + @($all | Where-Object { $_ -like 'ProgramData\*' }).Count -and $r2.Cloud -eq 0 -and $r2.FolderPaths.Count -eq 0)
     $r2 = Write-FileListing $script:Tree $list2 $true
     Check 'listing: -NoCloud leaves it out and counts it' ($r2.Files -eq $all.Count -and $r2.Cloud -eq 1 -and $r2.FolderPaths[0].Path -ceq $junction)
     function Get-ReparseKind($Dir) { return 'unknown' }
@@ -195,6 +239,10 @@ Check ('copy: nothing else was collected (extra {0}: {1})' -f $extra.Count, ($ex
 Check 'copy: SAM and SECURITY are left out by default' (-not $got.ContainsKey('C/Windows/System32/config/SAM') -and -not $got.ContainsKey('C/Windows/System32/config/SECURITY'))
 Check 'copy: $R contents are never collected' (@($got.Keys | Where-Object { ($_ -split '/')[-1] -like '$R*' }).Count -eq 0)
 Check ('copy: no errors ({0})' -f $script:Errors.Count) ($script:Errors.Count -eq 0)
+$named = @($script:NotCollected | ForEach-Object { $_.Source } | Sort-Object)
+$expectNamed = @($settings | ForEach-Object { $script:Tree + $_ } | Sort-Object)
+Check ('settings: left out, and each one is named ({0})' -f $named.Count) (($named -join '|') -ceq ($expectNamed -join '|'))
+Check 'settings: a note says how to get them' (@($script:Notes | Where-Object { $_ -like '*-IncludeToolSettings*' }).Count -eq 1)
 $bad = 0
 foreach ($rel in $wanted) {
     $f = $got['C/' + $rel.Replace('\', '/')]
@@ -232,7 +280,9 @@ if ($null -ne $m) {
     Check 'manifest: start and end' (([datetime]$m.startedUtc).ToUniversalTime() -eq (New-Object System.DateTime(2026, 1, 2, 3, 4, 5, [System.DateTimeKind]::Utc)) -and $null -ne $m.endedUtc)
     Check 'manifest: elevated is a boolean' ($m.elevated -is [bool] -and $m.elevated -eq $false)
     Check 'manifest: parameters' ($m.parameters.out -ceq 'C:\out "x"' -and $m.parameters.noListing -eq $true -and $m.parameters.includeSecrets -eq $false)
-    Check 'manifest: notes' (@($m.notes).Count -eq 1 -and @($m.notes)[0] -ceq 'a note')
+    Check 'manifest: notes' (@($m.notes).Count -eq 2 -and @($m.notes)[1] -ceq 'a note')
+    Check 'manifest: what was left out on purpose' (@($m.notCollected).Count -eq $settings.Count -and @($m.notCollected | Where-Object { $_.source -cnotlike ($script:Tree + '*') -or $_.reason -notlike '*-IncludeToolSettings*' }).Count -eq 0)
+    Check 'manifest: no contents of what was left out' (-not $text.Contains('made-up file'))
     Check 'manifest: what the listing left out' ($m.listing.files -eq $all.Count -and $m.listing.foldersSkipped -eq [int]$haveJunction -and $m.listing.foldersSkippedBy.link -eq [int]$haveJunction -and $m.listing.filesFailed -eq 0 -and @($m.listing.filesFailedFirst).Count -eq 0)
     if ($haveJunction) { Check 'manifest: the skipped folder is named' (@($m.listing.foldersSkippedFirst)[0].path -ceq $junction) }
     Check 'manifest: every file is listed' (@($m.files).Count -eq $wanted.Count + 1)
@@ -312,6 +362,13 @@ foreach ($f in $script:Files) { $got[$f.Path] = $f }
 Check 'secrets: SAM and SECURITY are collected when asked for' ($got.ContainsKey('C/Windows/System32/config/SAM') -and $got.ContainsKey('C/Windows/System32/config/SECURITY'))
 Check 'secrets: nothing else changes' ($script:Files.Count -eq $wanted.Count + 2 -and $script:Errors.Count -eq 0)
 
+# --- copying, with tool settings ------------------------------------------------
+Start-TestCollection 'stage2b' $false $true
+$got = @{}
+foreach ($f in $script:Files) { $got[$f.Path] = $f }
+Check 'settings: every one is collected when asked for, the hidden one too' (@($settings | Where-Object { -not $got.ContainsKey('C/' + $_.Replace('\', '/')) }).Count -eq 0)
+Check 'settings: nothing else changes' ($script:Files.Count -eq $wanted.Count + $settings.Count -and $script:Errors.Count -eq 0 -and $script:NotCollected.Count -eq 0)
+
 # --- a file that cannot be opened, and one that is in use ---------------------
 $lockA = New-Object System.IO.FileStream(($script:Tree + 'Windows\System32\sru\SRUDB.dat'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
 $lockB = New-Object System.IO.FileStream(($script:Tree + 'Windows\System32\winevt\Logs\Security.evtx'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::ReadWrite)
@@ -336,8 +393,19 @@ $script:Stage = [System.IO.Path]::Combine($script:Base, 'stage3b')
 $lockA = New-Object System.IO.FileStream(($script:Tree + 'Windows\System32\config\SYSTEM'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
 $script:Elevated = $true
 try { Save-Hive -Rel 'Windows\System32\config\SOFTWARE'; $quietNotes = $script:Notes.Count; Save-Hive -Rel 'Windows\System32\config\SYSTEM'; Save-Hive -Rel 'Windows\System32\config\SYSTEM' }
-finally { $script:Elevated = $false; $lockA.Dispose(); ${function:Copy-LockedFile} = $realLocked }
-Check 'hives: the note about shadow copies is there once, and only when one was used' ($quietNotes -eq 0 -and $script:Notes.Count -eq 1 -and $script:Notes[0] -like '*own shadow copy*')
+finally { $script:Elevated = $false; $lockA.Dispose() }
+$hiveNotes = @($script:Notes)
+# The browser's history and the server's access log, while something has them open.
+Reset-Collection
+$script:Stage = [System.IO.Path]::Combine($script:Base, 'stage3c')
+$lockA = New-Object System.IO.FileStream(($script:Tree + 'Users\alice\AppData\Local\Google\Chrome\User Data\Default\History'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+$lockB = New-Object System.IO.FileStream(($script:Tree + 'Windows\System32\LogFiles\Sum\Current.mdb'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+$script:Elevated = $true
+try { Save-Patterns -Locked -Patterns @('Users\*\AppData\Local\Google\Chrome\User Data\*\History', 'Windows\System32\LogFiles\Sum\*.mdb') }
+finally { $script:Elevated = $false; $lockA.Dispose(); $lockB.Dispose(); ${function:Copy-LockedFile} = $realLocked }
+$byMethod = @($script:Files | Where-Object { $_.Method -ceq 'esentutl-vss' } | ForEach-Object { $_.Path } | Sort-Object)
+Check 'locked: open history and access logs go through the shadow copy' ($script:Files.Count -eq 4 -and ($byMethod -join '|') -ceq 'C/Users/alice/AppData/Local/Google/Chrome/User Data/Default/History|C/Windows/System32/LogFiles/Sum/Current.mdb')
+Check 'hives: the note about shadow copies is there once, and only when one was used' ($quietNotes -eq 0 -and $hiveNotes.Count -eq 1 -and $hiveNotes[0] -like '*own shadow copy*')
 
 # --- things that are missing ---------------------------------------------------
 [System.IO.Directory]::Delete($script:Tree + 'Windows\Prefetch', $true)

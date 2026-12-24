@@ -296,6 +296,19 @@ Frontend (`frontend/src/`):
   inside it, in `OWN_TIME`. A reader marks an event `local: true` when its
   time is local time; `orderMore` moves it by the time zone the registry gave
   (`E.more.zone`) and says so. Readers never show a password or key.
+- User Access Logging (`LogFiles\Sum\*.mdb`, Windows Server) is its own kind,
+  `ual`, read by the `srum` reader because it is the same database format. It
+  gives `server-access` events with the address in `host` and the first time
+  in `first` (kept as `began`); the rules are `ev-server-outside`, one finding
+  for each internet address, and `ev-server-access`, one finding for everything
+  inside (`many`: it says how many and names the newest to appear), with
+  machine accounts and loopback left out. The reader was checked against
+  databases Windows' engine built from the public write-ups, never a real one.
+  The demo writes them from each story's network sign-ins (`reached` in
+  `docs/sample.js`), with no random numbers, so the other records stay as
+  they were.
+- Sizes are written in thousands (`sizeText` in the worker, `size` in
+  `web/visuals.js`, the readers), so one amount reads the same everywhere.
 - A file a Windows API wrote (a hive, an ESE database, an event log) can hold
   the name of the machine or account it was made on. Check its bytes, as ASCII
   and as UTF-16, before it goes in `tests/data/`.
@@ -324,8 +337,8 @@ Frontend (`frontend/src/`):
   with a line for every folder, and a journal, Prefetch files and `$I` files
   written in the real formats. Every second deleted tool is left out of the
   listing, so only the journal has it. With the makers loaded it also writes
-  each story's hives, event logs, SRUM, shortcuts, tasks, PowerShell and
-  browser history and tool logs, so the same story is told by every record;
+  each story's hives, event logs, SRUM, server access logs, shortcuts, tasks,
+  PowerShell and browser history and tool logs, so the same story is told by every record;
   without them it leaves those out. Keep what it writes harmless: no shortcut
   or task that would run a shell with arguments, because antivirus removes
   them from a tester's disk.
@@ -420,6 +433,5 @@ tens of GB. Key facts for planning:
 - Local auth (password gate + session cookie) for shared LAN use.
 - "Explain this score" — per-import breakdown of score contributions.
 - Web server logs (IIS, Apache, nginx) read into the Investigate time line.
-- Evidence still to read: User Access Logging (`LogFiles\Sum\*.mdb`, the same
-  database format as SRUM), `.tar.gz` and `.7z` collections, and the server
+- Evidence still to read: `.tar.gz` and `.7z` collections, and the server
   version reading evidence at all.

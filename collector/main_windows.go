@@ -44,6 +44,7 @@ func run() int {
 	outDir := flag.String("out", ".", "folder to write the collection zip into")
 	driveFlag := flag.String("drive", "C", "letter of the NTFS drive to collect from")
 	secrets := flag.Bool("secrets", false, "also collect the SAM and SECURITY hives (they hold password hashes)")
+	settings := flag.Bool("tool-settings", false, "also collect the settings of rclone, WinSCP and FileZilla, and saved Remote Desktop files (they can hold saved passwords or tokens)")
 	live := flag.Bool("live", true, "also collect live data (processes, connections ...) by running the built-in PowerShell script")
 	maxEvtxMB := flag.Int64("max-evtx-mb", 0, "skip any single event log larger than this many MB (0 = no limit)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
@@ -99,7 +100,7 @@ func run() int {
 
 	man := NewManifest(host, start, elevated)
 	man.Parameters = map[string]interface{}{
-		"out": absOut, "drive": drive, "secrets": *secrets, "live": *live, "maxEvtxMb": *maxEvtxMB,
+		"out": absOut, "drive": drive, "secrets": *secrets, "toolSettings": *settings, "live": *live, "maxEvtxMb": *maxEvtxMB,
 	}
 	man.Notes = append(man.Notes,
 		"Not collected as files: documents, Recycle Bin $R contents, memory.",
@@ -109,7 +110,7 @@ func run() int {
 	}
 	arch := NewArchive(zf, man, start)
 
-	err = collect(arch, absOut, drive, *secrets, *live, *maxEvtxMB<<20)
+	err = collect(arch, absOut, drive, *secrets, *settings, *live, *maxEvtxMB<<20)
 	if err == nil {
 		err = arch.Close(time.Now())
 	}
@@ -158,7 +159,7 @@ func hostName() string {
 
 // collect runs every step. It returns an error only when the output itself
 // cannot be written; everything else is noted in the manifest.
-func collect(arch *Archive, outDir, drive string, secrets, live bool, maxEvtx int64) error {
+func collect(arch *Archive, outDir, drive string, secrets, settings, live bool, maxEvtx int64) error {
 	man := arch.Man
 	var src Source = &osSource{root: drive + `:\`}
 
@@ -241,8 +242,11 @@ func collect(arch *Archive, outDir, drive string, secrets, live bool, maxEvtx in
 
 	// Step 4: the file set.
 	c := &Collector{Src: src, Arch: arch, Drive: drive, MaxEvtx: maxEvtx, Logf: logf}
-	if err := c.Run(Targets(secrets)); err != nil {
+	if err := c.Run(Targets(secrets, settings)); err != nil {
 		return err
+	}
+	if !settings {
+		c.NoteToolSettings()
 	}
 
 	// Step 5: live data.

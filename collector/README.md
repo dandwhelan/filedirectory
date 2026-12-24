@@ -39,6 +39,8 @@ Script parameters:
 - `-Drive C`: the drive to list and copy from.
 - `-NoZip`: leave the collection as a folder.
 - `-IncludeSecrets`: also save the SAM and SECURITY hives.
+- `-IncludeToolSettings`: also copy tool settings that can hold saved passwords.
+  See "Tool settings" below.
 - `-LiveOnly`: only the live data. No listing, no file copies.
 - `-NoListing`: skip `Live\files.csv`, the slow part.
 - `-NoCloud`: leave cloud folders (OneDrive and the like) out of
@@ -49,6 +51,8 @@ Program flags:
 - `-out <folder>`: where to write. Default: the current folder.
 - `-drive C`: the NTFS drive to collect from.
 - `-secrets`: also collect the SAM and SECURITY hives.
+- `-tool-settings`: also collect tool settings that can hold saved passwords. See
+  "Tool settings" below.
 - `-live=false`: do not run the script for live data.
 - `-max-evtx-mb N`: skip any one event log larger than N MB. 0 means no limit.
 - `-version`: print the version.
@@ -67,7 +71,7 @@ zip is written, so allow about twice the size of the collection in free space.
 To build the program (Go 1.21 or later, no downloads):
 
 ```
-go build -o trawl-collect.exe .
+go build -trimpath -o trawl-collect.exe .
 ```
 
 ## What is collected
@@ -116,6 +120,42 @@ Files, kept at their original paths under `C\`:
   (`ConsoleHost_history.txt`)
 - with each registry hive, its `.LOG1` and `.LOG2` files when they can be read
 
+And these where they exist. Most machines have only a few of them, and one that
+is not there is not reported:
+
+- browser history: `History` from each Chrome and Edge profile, and
+  `places.sqlite` from each Firefox profile. No cookies, saved passwords or cache
+- User Access Logging: `Windows\System32\LogFiles\Sum\*.mdb` (Windows Server only)
+- AnyDesk: `ad_svc.trace` and `connection_trace.txt` from `ProgramData\AnyDesk`,
+  `ad.trace` and `connection_trace.txt` from each user
+- TeamViewer: `Connections_incoming.txt` from `Program Files` and
+  `Program Files (x86)`, `Connections.txt` from each user
+- `Windows\INF\setupapi.dev.log` and the older `setupapi.dev.*.log`
+- `Windows\System32\drivers\etc\hosts`
+- SSH: each user's `.ssh\known_hosts` and `.ssh\authorized_keys`, and
+  `ProgramData\ssh\administrators_authorized_keys`. Nothing else in those
+  folders, so never a private key file
+
+### Tool settings
+
+Only with `-IncludeToolSettings` (script) or `-tool-settings` (program):
+
+- `rclone.conf` from each user's `AppData\Roaming\rclone` and `.config\rclone`
+- `WinSCP.ini` from each user's `AppData\Roaming`
+- FileZilla's `sitemanager.xml` and `recentservers.xml` from each user
+- `*.rdp` directly in each user's Documents and Desktop folders, hidden ones too
+
+They show where files could have been sent and which machines were reached. They
+are off by default because they can hold saved passwords or tokens that still
+work, for systems you may have no authority over. Take them when you need them
+and are allowed to have them.
+
+When you do not ask for them, the tools still look for them. Each one that is
+there is named on the screen and under `notCollected` in `collection.json`: its
+path only, and it is not opened. Without administrator rights other users'
+folders cannot be looked in; those are listed under `errors`. Documents and
+Desktop folders that were moved, to OneDrive for example, are not looked in.
+
 Only the program collects:
 
 - `C\$MFT`: the whole master file table
@@ -137,7 +177,8 @@ Only the program collects:
 `collection.json` lists the tool and version, the host, start and end in UTC,
 whether the run was elevated, the parameters, every file (path in the zip,
 original path, size, SHA-256, modified time, how it was read) and everything
-that failed. A modified time that is not known is left out.
+that failed. A modified time that is not known is left out. `notCollected` lists
+files that were seen and left out on purpose.
 How a file was read is one of `copy`, `raw-ntfs`, `esentutl-vss`, `reg-save`
 or `generated`. A hive saved with `reg save` is a clean rewrite by the
 registry, not the bytes on disk, and has no log files with it.
@@ -148,15 +189,18 @@ File times inside the zip are UTC. The zip format cannot hold a date before
 
 ## What is not collected
 
-- No documents as files: nothing from Documents, Desktop or Downloads, no
-  mail, no browser data.
+- No documents as files: nothing from Documents, Desktop or Downloads (except
+  `*.rdp` files when you ask for tool settings) and no mail.
+- From browsers, only the history file. No cookies, saved passwords or cache.
+- No SSH private keys as files.
 - Nothing from the Recycle Bin as files except the `$I` records. The deleted
   files themselves (`$R`) are never copied.
 - **But `$MFT` holds the contents of very small files.** NTFS keeps a file of up
   to roughly 700 bytes inside its `$MFT` record. So `C\$MFT`, which only the
   program collects, contains the full contents of small documents, scripts, keys
   and `$R` files, including some that were deleted. It is left as it was read,
-  because blanking it would change the evidence.
+  because blanking it would change the evidence. A small `rclone.conf`, `.rdp`
+  file or SSH private key can be in there too, whatever switches you use.
 - No memory.
 - SAM and SECURITY are left out unless you ask (`-IncludeSecrets`,
   `-secrets`). They hold password hashes. The hives that are collected can hold
@@ -178,7 +222,7 @@ File times inside the zip are UTC. The zip format cannot hold a date before
   security product meant to block. Ask whoever runs the product before you use
   the program.
 - **The zip is sensitive.** It holds user names, command lines, network
-  details, file names and registry hives. Handle it as evidence: keep it
+  details, file names, web history and registry hives. Handle it as evidence: keep it
   encrypted, record who has had it, and never commit one to a repository.
 - **A live system keeps changing.** The raw read is not a snapshot. A record
   that is caught half-written when a file is looked up is read up to three
@@ -186,6 +230,10 @@ File times inside the zip are UTC. The zip format cannot hold a date before
   The copy of `$MFT` is left as it was read: half-written records are counted in
   `collection.json`, and records the disk could not give are zeros and counted
   too. Record the SHA-256 of the zip yourself once it is written.
+- **Databases that were open.** The browser history files and the User Access
+  Logging files are databases, copied as they are on the disk. The newest entries
+  can still be in a companion file, such as Firefox's `places.sqlite-wal`, which
+  is not collected. So the last few minutes, or more, can be missing.
 - **Side effects.** Running either tool can add Prefetch and event log entries
   for the tool and the Windows programs it starts, write PowerShell's own cache
   files in your profile, and update last-access times where Windows keeps them.
@@ -240,9 +288,14 @@ Tested:
   (`tests\Test-Collect.ps1`), in Windows PowerShell 5.1 and PowerShell 7. That
   includes a zip that fails part way. A junction stands in for a cloud folder,
   and a made-up function for `esentutl`.
+- In both tools, with made-up files: the browser, User Access Logging, remote tool,
+  device log and SSH paths, that cookies, saved passwords and private keys beside
+  them are left alone, and tool settings with and without the switch. The
+  collected paths are checked against a copy of the site's own patterns.
 - One run of each tool **without** administrator rights on one Windows 11
   machine: the script with `-LiveOnly` (in both PowerShells), the program with
-  `-live=false`.
+  `-live=false`. That was before the browser, User Access Logging, remote tool,
+  device log, SSH and tool settings files were added.
 - The program builds for amd64, arm64 and 386.
 
 Not tested:
@@ -254,6 +307,9 @@ Not tested:
   listing of a real cloud folder.
 - The program running the built-in script for real (`-live=true`) since the script
   has been held open, and an output folder on a network share.
+- User Access Logging files from a real Windows Server, and real AnyDesk,
+  TeamViewer, rclone, WinSCP or FileZilla files.
+- Browser history while a real browser has it open.
 - Any Windows other than that one Windows 11 machine: no Windows 10, no
   Server, no other language. The arm64 and 386 builds have not been run.
 - Drives with 4K sectors, BitLocker, very large `$MFT`s, zips over 4 GB.

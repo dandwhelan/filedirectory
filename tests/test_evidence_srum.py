@@ -1,18 +1,24 @@
-"""SRUM (SRUDB.dat): docs/evidence/srum.js and the databases docs/evidence/srum.make.js writes.
+"""SRUM (SRUDB.dat) and User Access Logging (Current.mdb, SystemIdentity.mdb): docs/evidence/srum.js and
+the databases docs/evidence/srum.make.js writes. Both are ESE databases, so one reader reads both.
 
 Everything in the databases is made up (tools/evidence/make_srum.py has the machine: an rclone.exe that
-sends 14.2 GB over two evenings in March 2026, a browser, a backup and Windows' own services).
+sends 14.2 GB over two evenings in March 2026, a browser, a backup and Windows' own services; and a file
+server, FS01, that a service account reaches from an outside address on three evenings).
 The reader and the maker are checked against Windows itself, through its database engine, esent.dll:
 
 - databases the engine wrote are read, and every row of every table must be what the engine itself reads
-  back (tests/data/srum/windows-written.zip holds two it wrote and what it read, so this runs anywhere);
+  back (tests/data/srum/windows-written.zip holds four it wrote and what it read, so this runs anywhere);
 - on Windows, the engine writes them afresh at 4, 8, 16 and 32 KB to a page: 12,000 rows each, a tree three
   levels deep, long values and packed values in this Windows' way and in the first Windows 10's, and
   "esentutl /g" must find nothing wrong with any of them; and one of 200,300 rows, for the most events kept;
 - on Windows, the engine opens every database the maker writes and must read the rows that were asked
   for, and "esentutl /g" must find nothing wrong with it.
 
-Not checked: a SRUDB.dat from a real machine (none is kept here, and a running Windows keeps its own locked).
+Not checked: a SRUDB.dat from a real machine (none is kept here, and a running Windows keeps its own locked),
+and a real database of User Access Logging (only a Windows Server has one). The tables and columns of the
+made-up ones are as public write-ups give them; the engine that wrote them is Windows' own, but the choices a
+real server makes (which columns are tagged, whether a table has an index, the size of a page) are not known
+here. The reader does not depend on them: it reads the catalog.
 
 `python tests/test_evidence_srum.py --write-fixtures` writes the zip again (Windows only). It stops if a
 database holds the name of the machine or the account that made it.
@@ -21,6 +27,7 @@ from __future__ import annotations
 
 import getpass
 import hashlib
+import ipaddress
 import json
 import os
 import shutil
@@ -30,8 +37,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import reduce
 from operator import xor
 from pathlib import Path
@@ -43,7 +51,10 @@ SYSTEM32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
 WINDOWS = sys.platform == "win32" and (SYSTEM32 / "esent.dll").exists() and (SYSTEM32 / "esentutl.exe").exists()
 # What --write-fixtures builds. SRUDB.dat is three days of the story and a few rows of every type, the way
 # this Windows writes a file; older.dat is only the rows of every type, the way the first Windows 10 did.
-KEPT = {"SRUDB.dat": ["--days", "3", "--wide", "12"], "older.dat": ["--only-wide", "--wide", "16", "--format", "8020"]}
+# Current.mdb is who reached the made-up server (the break-in and 60 of the staff) and SystemIdentity.mdb
+# the names of its roles: the two databases of User Access Logging.
+KEPT = {"SRUDB.dat": ["--days", "3", "--wide", "12"], "older.dat": ["--only-wide", "--wide", "16", "--format", "8020"],
+        "Current.mdb": ["--ual", "60"], "SystemIdentity.mdb": ["--identity"]}
 
 NETWORK = "{973F5D5C-1D90-4944-BE8E-24B94231A174}"
 APPS = "{D10CA2FE-6FCF-4F6D-848E-B2E99266FA89}"
@@ -57,6 +68,19 @@ RCLONE = DISK + "Users\\Public\\rclone.exe"
 CHROME = DISK + "Program Files\\Google\\Chrome\\Application\\chrome.exe"
 RCLONE_SENT = 14_216_834_901
 HOURLY = "about once an hour"
+NOT_LOST = dict(pages=0, links=0, rows=0, longs=0, packed=0)
+
+# User Access Logging: its tables, three of the roles Windows has (as the public write-ups list them) and a
+# made-up role that no list has.
+CLIENTS, DNS, ROLE_ACCESS, MACHINES = "CLIENTS", "DNS", "ROLE_ACCESS", "VIRTUALMACHINES"
+ROLE_IDS, IDENTITY, CHAINED = "ROLE_IDS", "SYSTEM_IDENTITY", "CHAINED_DATABASES"
+FILE_SERVER, WEB_SERVER, PRINTING = "10a9226f-50ee-49d8-a393-9a501d47ce04", "d6256cf7-98fb-4eb4-aa18-303f1da1f770", "7fb09bd3-7fe6-435e-8348-7d8aefb6cea3"
+LEDGER = "0c5f9d8e-7a6b-4c3d-9e2f-1a0b9c8d7e6f"
+ROLE_NAMES = {FILE_SERVER: "File Server", WEB_SERVER: "Web Server", PRINTING: "Print and Document Services"}
+ROLE_GUIDS = {name.lower(): guid for guid, name in ROLE_NAMES.items()}
+SERVICE, OUTSIDE = "EXAMPLE\\svc-backup", "203.0.113.7"
+LIST = "Accounts and addresses that reached this server"
+LOG, LOG_NAMES = "User Access Logging database", "User Access Logging database (role names)"
 
 
 def at(text: str) -> int:
@@ -169,6 +193,212 @@ def full() -> dict:
                 connections=[dict(t=at("2026-03-10 00:00:00") + i * 3600, start=at("2026-03-09 23:00:00"), wifi=bool(i % 2), profile=i) for i in range(400)])
 
 
+# ---- User Access Logging
+def stamp(t: int) -> float:
+    """A time as these tables hold it, a FILETIME, the way a DateTime column shows it: the same eight bytes as a float."""
+    return struct.unpack("<d", struct.pack("<q", (t + 11644473600) * 10_000_000))[0]
+
+
+def moment(value: float) -> int:
+    return struct.unpack("<q", struct.pack("<d", value))[0] // 10_000_000 - 11644473600
+
+
+def said(t: int) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def seconds(t) -> int:
+    return t if isinstance(t, int) else at(t)
+
+
+def day_of(when) -> int:
+    """Which day of its year: "71", "2026-03-12" or a time."""
+    if isinstance(when, str) and when.isdigit():
+        return int(when)
+    if isinstance(when, str) and len(when) == 10:
+        when += " 00:00:00"
+    return datetime.fromtimestamp(seconds(when), timezone.utc).timetuple().tm_yday
+
+
+def named(tables: dict, name: str) -> list[dict]:
+    return [dict(zip([c[0] for c in tables[name]["columns"]], row)) for row in tables[name]["rows"]]
+
+
+def times(n: int) -> str:
+    return f"{n:,} time{'' if n == 1 else 's'}"
+
+
+def access(staff: int = 40) -> dict:
+    """What the maker is asked for: who reached a made-up file server, the same every time."""
+    clients = [
+        dict(user=SERVICE, address=OUTSIDE, role="File Server", total=412, first="2026-03-11 22:41:07", last="2026-03-13 23:58:12",
+             days={"2026-03-11": 37, "2026-03-12": 190, "2026-03-13": 185}),
+        dict(user="EXAMPLE\\administrator", address=OUTSIDE, role="file server", first=at("2026-03-12 20:02:11"), last=at("2026-03-12 20:40:00"), days={"71": 9}),   # no total: the days' sum
+        dict(address=OUTSIDE, role=FILE_SERVER, total=3, first="2026-03-11 22:40:51", last="2026-03-11 22:40:58"),   # no name, and no days: all on the one day
+        dict(user="", address="198.51.100.23", role="Web Server", last="2026-02-02 03:14:15"),                  # a name of no letters, and once
+        dict(user="EXAMPLE\\FS01$", address="::1", total=1728, first="2026-01-02 07:00:30", last="2026-03-14 23:50:02"),   # no days: one on the first, the rest on the last
+        dict(user="EXAMPLE\\m.okafor", address="2001:db8:20:30::15", role="File Server", first="2026-01-05 08:31:00", last="2026-03-13 17:02:44",
+             days={str(d): d * 3 for d in range(5, 73)}),
+        dict(user="EXAMPLE\\m.okafor", address="FE80::1C2D:3E4F:5A6B:7C8D", role="{" + PRINTING.upper() + "}", total=3, first="2026-01-09 09:15:00", last="2026-02-27 16:20:09",
+             days={"9": 2, "58": 1}),
+        dict(user="EXAMPLE\\p.novak", address="10.20.30.41", role=LEDGER, client="WS041", total=140_000, first="2026-01-12 10:00:00", last="2026-03-12 15:45:30",
+             days={"2026-01-12": 65_535, "2026-03-12": 74_465}),                                                # a day holds 65,535 at most
+    ]
+    for i in range(staff):
+        first = at("2026-01-05 08:00:00") + i * 3607
+        last = first + (i + 1) * 86_400 + 17
+        one = dict(user=f"EXAMPLE\\staff{i:03d}", address=f"10.20.31.{i + 10}", role=("File Server", "Print and Document Services", "Web Server")[i % 3], first=first, last=last)
+        clients.append(dict(one, total=20 + i) if i % 2 else dict(one, days={str(day_of(first)): 2 + i, str(day_of(last)): 5}))
+    dns = [dict(address="10.20.30.41", host="ws041.example.test", last="2026-03-12 09:00:00"),
+           dict(address="2001:db8:20:30::15", host="ws-okafor.example.test", last="2026-03-13 17:00:00"),
+           dict(address="FE80::1C2D:3E4F:5A6B:7C8D", host="laptop-okafor.example.test"),      # no time: the last time that address reached the server
+           dict(address="10.20.31.10", host="old-name.example.test", last="2026-01-01 00:00:00"),
+           dict(address="10.20.31.10", host="ws010.example.test", last="2026-03-01 00:00:00"),  # the newer name is the one shown
+           dict(address="10.20.30.250", last=at("2026-03-01 00:00:00"))]                        # an address with no name
+    return dict(clients=clients, dns=dns)
+
+
+# The rows of access() and identity() that the made-up server of tools/evidence/make_srum.py also has, so
+# that the kept databases hold them as Windows wrote them: (the table's words, what only that row holds).
+def wide(text: str) -> bytes:
+    return text.encode("utf-16-le")
+
+
+def filetime(text: str) -> bytes:
+    return struct.pack("<q", (at(text) + 11644473600) * 10_000_000)
+
+
+SAME_IN_CURRENT = [("svc-backup", [wide(SERVICE), filetime("2026-03-13 23:58:12")]), ("the administrator", [wide("EXAMPLE\\administrator"), filetime("2026-03-12 20:40:00")]),
+                   ("no name", [filetime("2026-03-11 22:40:51"), filetime("2026-03-11 22:40:58")]), ("a name of no letters", [filetime("2026-02-02 03:14:15"), bytes([198, 51, 100, 23])]),
+                   ("the longer kind of address", [ipaddress.ip_address("fe80::1c2d:3e4f:5a6b:7c8d").packed, filetime("2026-02-27 16:20:09")]),
+                   ("a name in DNS", [wide("2001:db8:20:30::15"), wide("ws-okafor.example.test")]), ("no name in DNS", [wide("10.20.30.250"), filetime("2026-03-01 00:00:00")])]
+SAME_IN_IDENTITY = [("File Server", [uuid.UUID(FILE_SERVER).bytes_le, wide("File Server")]), ("a role no list has", [uuid.UUID(LEDGER).bytes_le, wide("Example Ledger Service")]),
+                    ("the server", [filetime("2024-06-03 09:30:12"), wide("NEWSERVER")]), ("a year", [struct.pack("<i", 2025), wide("{7D3E9A10-4C2B-4F8A-B6D5-0E1F2A3B4C5D}.mdb")])]
+
+
+def records(data: bytes, size: int = 4096) -> set[bytes]:
+    """Every row on every page of rows of a database with 4 KB pages, without its key, as the bytes it is.
+    The test's own reading of a page: a tag at the end of a page says where each row is and whether it is deleted."""
+    found = set()
+    for start in range(2 * size, len(data) - size + 1, size):
+        flags, count = struct.unpack_from("<I", data, start + 36)[0], struct.unpack_from("<H", data, start + 34)[0] & 0xFFF
+        if not flags & 2 or flags & 0xA0:               # not a page of rows, or one of a map of free space or of long values
+            continue
+        for i in range(1, count):
+            length, where = struct.unpack_from("<HH", data, start + size - 4 * (i + 1))
+            if where & 0x4000:                          # deleted
+                continue
+            p, end = start + 40 + (where & 0x1FFF), start + 40 + (where & 0x1FFF) + (length & 0x1FFF)
+            p += 2 if where & 0x8000 else 0             # how much of its key it shares with the page
+            p += 2 + struct.unpack_from("<H", data, p)[0]
+            if p <= end <= start + size:
+                found.add(bytes(data[p:end]))
+    return found
+
+
+def access_full() -> dict:
+    """As much as the maker has room for: every row of CLIENTS as long as a row may be."""
+    clients = []
+    for i in range(400):
+        long = i % 2
+        clients.append(dict(user=f"EXAMPLE\\u{i:03d}", address=f"2001:db8::{i + 1:x}" if long else f"10.{i // 250}.{i % 250}.7", role=WEB_SERVER if i % 5 == 0 else "File Server",
+                            first=at("2026-01-01 00:00:00") + i, last=at("2026-05-28 12:00:00") + i * 60, days={str(d): (i * 7 + d) % 65_535 + 1 for d in range(1, 147 if long else 149)}))
+    dns = [dict(address=f"fd00:{i:04x}:" + "0123:" * 5 + "abcde", host=f"h{i:03d}." + "x" * 109 + ".example.test", last=at("2026-05-01 00:00:00") + i) for i in range(120)]
+    roles = [dict(role=f"{i + 1:08x}-0000-4000-8000-000000000000", first=at("2026-01-01 00:00:00") + i, last=at("2026-05-28 00:00:00") + i) for i in range(24)]
+    return dict(clients=clients, dns=dns, roles=roles)
+
+
+def access_rows(asked: dict) -> dict[str, list[dict]]:
+    """The rows a database should hold for what the maker was asked. Worked out here, not by the maker."""
+    role = lambda r: uuid.UUID(ROLE_GUIDS.get(str(r).lower(), str(r))).bytes_le.hex()
+    clients, seen, newest = [], {}, {}
+    for c in asked.get("clients", []):
+        first, last = seconds(c.get("first", c.get("last"))), seconds(c.get("last", c.get("first")))
+        if "days" in c:
+            counts = {day_of(d): min(n, 65_535) for d, n in c["days"].items()}
+        else:
+            total = c.get("total", 1)
+            counts = {day_of(first): 1, day_of(last): total - 1} if day_of(first) != day_of(last) and total > 1 else {day_of(last): total}
+        guid = role(c.get("role", "File Server"))
+        clients.append(dict(RoleGuid=guid, TenantId="00" * 16, TotalAccesses=c.get("total", sum(counts.values())), InsertDate=stamp(first), LastAccess=stamp(last),
+                            Address=ipaddress.ip_address(c["address"]).packed.hex(), AuthenticatedUserName=c.get("user"), ClientName=c.get("client"),
+                            **{f"Day{d}": n for d, n in counts.items()}))
+        a, z = seen.get(guid, (first, last))
+        seen[guid] = (min(a, first), max(z, last))
+        newest[c["address"].lower()] = max(last, newest.get(c["address"].lower(), 0))
+    dns = [dict(LastSeen=stamp(seconds(d["last"]) if "last" in d else newest[d["address"].lower()]), Address=d["address"], HostName=d.get("host")) for d in asked.get("dns", [])]
+    if "roles" in asked:
+        roles = [dict(RoleGuid=role(r["role"]), FirstSeen=stamp(seconds(r["first"])), LastSeen=stamp(seconds(r.get("last", r["first"])))) for r in asked["roles"]]
+    else:
+        roles = [dict(RoleGuid=guid, FirstSeen=stamp(a), LastSeen=stamp(z)) for guid, (a, z) in seen.items()]
+    return {CLIENTS: clients, DNS: dns, ROLE_ACCESS: roles, MACHINES: []}
+
+
+def identity() -> dict:
+    return dict(roles=["File Server", "web server", dict(role=LEDGER, name="Example Ledger Service", product="Example Ledger 4")],
+                system=[dict(t="2024-06-03 09:30:12", host="NEWSERVER", domain="example.test", processors=2, cores=8, logical=16, memory=2**36, uuid="11111111-2222-3333-4444-555555555555",
+                             serial="EX-0001", osSerial="00000-00000-00000-AA000", country="44", booted="2024-06-03 09:28:00"),      # as tools/evidence/make_srum.py has it
+                        dict(t=at("2026-02-01 06:15:40"), host="FS01", domain="example.test", build=26_100, major=10, minor=0, processors=2, cores=8, logical=16, memory=2**36,
+                             manufacturer="Example Computers Ltd", product="Example Server 200", uuid="11111111-2222-3333-4444-555555555555", serial="EX-0001",
+                             osSerial="00000-00000-00000-AA000", country="44", zone=-60, booted="2026-01-31 23:59:58")],
+                years=[dict(year=2025, file="{7D3E9A10-4C2B-4F8A-B6D5-0E1F2A3B4C5D}.mdb"), dict(year=2026, file="{A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5E}.mdb")])
+
+
+def identity_full() -> dict:
+    """As much as the maker has room for, with every name as long as a name may be."""
+    long = lambda letter, n=64: letter * n
+    return dict(roles=[dict(role=f"{i + 1:08x}-1111-4111-8111-111111111111", name=long("n"), product=long("p")) for i in range(40)],
+                system=[dict(t=at("2026-01-01 00:00:00") + i, host=long("h"), domain=long("d"), manufacturer=long("m"), product=long("s"), uuid=long("u"), serial=long("r"),
+                             osSerial=long("o"), country=long("c"), memory=2**52, build=4_294_967_295) for i in range(4)],
+                years=[dict(year=2019 + i, file=long("f", 50)) for i in range(8)])
+
+
+def identity_rows(asked: dict) -> dict[str, list[dict]]:
+    roles, system = [], []
+    for r in asked.get("roles", []):
+        r = dict(role=r) if isinstance(r, str) else r
+        guid = ROLE_GUIDS.get(r["role"].lower(), r["role"])
+        roles.append(dict(RoleGuid=uuid.UUID(guid).bytes_le.hex(), ProductName=r.get("product", "Windows Server 2022 Standard"), RoleName=r.get("name") or ROLE_NAMES[guid]))
+    for m in asked.get("system", []):
+        booted = datetime.fromtimestamp(seconds(m.get("booted", m["t"])), timezone.utc).strftime("%Y%m%d%H%M%S") + ".500000+000"
+        system.append(dict(CreationTime=stamp(seconds(m["t"])), PhysicalProcessorCount=m.get("processors", 1), CoresPerPhysicalProcessor=m.get("cores", 4),
+                           LogicalProcessorsPerPhysicalProcessor=m.get("logical", 8), MaximumMemory=str(m.get("memory", 2**34)), OSMajor=m.get("major", 10), OSMinor=m.get("minor", 0),
+                           OSBuildNumber=m.get("build", 20_348), OSPlatformId=2, ServicePackMajor=0, ServicePackMinor=0, OSSuiteMask=272, OSProductType=3,
+                           OSCurrentTimeZone=m.get("zone", 0), OSDaylightInEffect=False, SystemManufacturer=m.get("manufacturer", "Example Computers"),
+                           SystemProductName=m.get("product", "Example Server 100"), SystemSMBIOSUUID=m.get("uuid"), SystemSerialNumber=m.get("serial"),
+                           SystemDNSHostName=m.get("host"), SystemDomainName=m.get("domain"), OSSerialNumber=m.get("osSerial"), OSCountryCode=m.get("country"), OSLastBootUpTime=booted))
+    return {ROLE_IDS: roles, IDENTITY: system, CHAINED: [dict(Year=y["year"], FileName=y["file"]) for y in asked.get("years", [])]}
+
+
+def reached(tables: dict, name: str) -> tuple[list[dict], list[tuple]]:
+    """From the rows of a database of User Access Logging, as Windows or the reader read them: the events the
+    page should be given, and the rows of its list with the time of each. Worked out here, not by the reader:
+    the address by Python's own ipaddress, the role's number by its uuid."""
+    hosts = {}
+    for r in named(tables, DNS):
+        if r["HostName"] and moment(r["LastSeen"]) >= hosts.get(r["Address"].lower(), (0, ""))[0]:
+            hosts[r["Address"].lower()] = (moment(r["LastSeen"]), r["HostName"])
+    events, rows = [], []
+    for r in named(tables, CLIENTS):
+        address, guid = str(ipaddress.ip_address(bytes.fromhex(r["Address"]))), str(uuid.UUID(bytes_le=bytes.fromhex(r["RoleGuid"])))
+        role, first, last, total, who = ROLE_NAMES.get(guid, ""), moment(r["InsertDate"]), moment(r["LastAccess"]), r["TotalAccesses"], r["AuthenticatedUserName"] or ""
+        days = {int(k[3:]): v for k, v in r.items() if k.startswith("Day") and v}
+        host = address + (f" ({hosts[address][1]})" if address in hosts else "")
+        events.append({"t": last, "kind": "server-access", "what": "Reached this server" + (": " + role if role else ""), "who": who, "path": "", "host": address,
+                       "detail": f"From {host}, {times(total)} since {said(first)}", "from": f"{name}, CLIENTS", "count": total, "first": first, "days": len(days), "role": role, "roleId": guid})
+        year = datetime.fromtimestamp(first, timezone.utc).year
+        date = lambda n: (datetime(year, 1, 1) + timedelta(days=n - 1)).strftime("%Y-%m-%d")
+        text = f"{who or 'No account name'} from {host}: {times(total)}, first {said(first)}, last {said(last)}, {role or 'role ' + guid}"
+        if not days:
+            rows.append((last, text))
+        elif len(days) <= 5:
+            rows.append((last, {"text": text, "note": "Days: " + ", ".join(f"{date(n)} ({days[n]})" for n in sorted(days))}))
+        else:
+            most = max(sorted(days), key=lambda n: days[n])           # the first of the busiest
+            rows.append((last, {"text": text, "note": f"On {len(days)} days, the busiest {date(most)} ({times(days[most])})"}))
+    return events, rows
+
+
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class SrumTests(unittest.TestCase):
     maxDiff = 2000
@@ -208,13 +438,56 @@ class SrumTests(unittest.TestCase):
                     self.fail(f"{what}: row {n} of {name} differs in {column}")
         self.assertEqual(set(windows["tables"]), set(ours["tables"]), what)
 
-    def make(self, asked: dict, name: str) -> Path:
+    def make(self, asked: dict, name: str, kind: str = "database") -> Path:
+        """What the maker writes: SRUM's database, or one of User Access Logging's ("ual", "identity")."""
         (self.work / (name + ".json")).write_text(json.dumps(asked), encoding="utf-8")
-        out = self.work / (name + ".dat")
-        said = node("make", self.work / (name + ".json"), out)
-        self.assertEqual(said["said"], "")
-        self.assertEqual(said["size"], out.stat().st_size)
+        out = self.work / (name + (".dat" if kind == "database" else ".mdb"))
+        told = node("make", self.work / (name + ".json"), out, kind)
+        self.assertEqual(told["said"], "")
+        self.assertEqual(told["size"], out.stat().st_size)
         return out
+
+    def holds(self, wanted: dict, tables: dict, what: str):
+        """Each table has the rows wanted, in order; a column that is not named is empty."""
+        for name, rows in wanted.items():
+            got = named(tables, name)
+            self.assertEqual(len(got), len(rows), f"{what}: how many rows {name} has")
+            for n, (w, g) in enumerate(zip(rows, got)):
+                self.assertEqual({k: v for k, v in g.items() if v is not None}, {k: v for k, v in w.items() if v is not None}, f"{what}: row {n} of {name}")
+        self.assertEqual(set(tables), set(wanted), what)
+
+    def logged(self, got: dict, rows: dict, name: str):
+        """What the page is given for Current.mdb, held against the rows Windows read from it."""
+        tables = rows["tables"]
+        events, listed = reached(tables, name)
+        self.assertEqual((got["what"], got["programs"]), (LOG, []))
+        self.assertEqual(got["records"], sum(len(t["rows"]) for t in tables.values()))
+        key = lambda e: (e["t"], e["who"], e["host"], e["roleId"])
+        self.assertEqual(sorted(got["events"], key=key), sorted(events, key=key))       # one for each row of CLIENTS, whole
+        self.assertEqual([e["t"] for e in got["events"]], sorted(e["t"] for e in events))
+        used = [(str(uuid.UUID(bytes_le=bytes.fromhex(r["RoleGuid"]))), moment(r["FirstSeen"]), moment(r["LastSeen"])) for r in named(tables, ROLE_ACCESS)]
+        self.assertEqual(got["machine"], [{"label": "Server role in use", "value": f"{ROLE_NAMES.get(g, g)}, first seen {said(a)}, last seen {said(z)}", "from": f"{name}, ROLE_ACCESS"} for g, a, z in used])
+        all_times = [e[k] for e in events for k in ("t", "first")] + [t for _, a, z in used for t in (a, z)]
+        self.assertEqual((got["from"], got["to"]), (min(all_times), max(all_times)))
+        self.assertIn("first or the last of many", got["notes"][0])
+        self.assertIn("about once a day", got["notes"][1])
+        self.assertEqual(len(got["notes"]), 2 + (len(listed) > 200), got["notes"])
+        # The list: the 200 that reached the server last, newest first, each row whole.
+        (one,) = got["lists"]
+        self.assertEqual({k: v for k, v in one.items() if k != "rows"}, {"title": LIST, "who": "", "from": f"{name}, CLIENTS", "t": max(e["t"] for e in events)})
+        text = lambda r: r["text"] if isinstance(r, dict) else r
+        when, whole = {text(r): t for t, r in listed}, {text(r): r for _, r in listed}
+        self.assertEqual(len(when), len(listed))
+        self.assertEqual(len(one["rows"]), min(200, len(listed)))
+        self.assertEqual(len({text(r) for r in one["rows"]}), len(one["rows"]))
+        for r in one["rows"]:
+            self.assertEqual(r, whole[text(r)])
+            self.assertTrue(len(text(r)) <= 500 and (isinstance(r, str) or len(r["note"]) <= 120))     # the page keeps no more of a row
+        shown = [when[text(r)] for r in one["rows"]]
+        self.assertEqual(shown, sorted(shown, reverse=True))
+        if len(listed) > 200:
+            self.assertGreaterEqual(shown[-1], sorted((t for t, _ in listed), reverse=True)[199])
+            self.assertEqual(got["notes"][2], f"The list has the 200 that reached the server last. Left out of it: {len(listed) - 200:,} earlier ones.")
 
     def as_asked(self, asked: dict, tables: dict, what: str):
         """The rows of a database the maker wrote are the rows it was asked for. `tables` may be what
@@ -459,11 +732,212 @@ class SrumTests(unittest.TestCase):
             got = node("make", self.work / "no.json", self.work / "no.dat")
             self.assertEqual((got["said"], got["size"]), (said, 0))
             self.assertFalse((self.work / "no.dat").exists())
-        self.assertEqual(got["room"], dict(names=160, usage=4000, apps=2000, connections=400))
+        self.assertEqual(got["room"], dict(names=160, usage=4000, apps=2000, connections=400, ual=dict(clients=400, dns=120, roles=24), identity=dict(roles=40, system=4, years=8)))
 
     def test_the_maker_can_leave_it_open(self):
         got = node("read", self.make(dict(spec(), dirty=True), "made-open"))
         self.assertIn("dirty shutdown", got["notes"][-1])
+
+    # ---- User Access Logging, on databases Windows wrote: these run anywhere
+    def test_an_access_log_as_the_page_gets_it(self):
+        got = node("read", self.work / "Current.mdb")
+        self.logged(got, self.kept["Current.mdb"], "Current.mdb")
+        events = got["events"]
+        self.assertEqual((len(events), {e["kind"] for e in events}), (68, {"server-access"}))
+        # The break-in: one outside address, first with no name, then an administrator, then the service account.
+        outside = [e for e in events if e["host"] == OUTSIDE]
+        self.assertEqual([e["who"] for e in outside], ["", "EXAMPLE\\administrator", SERVICE])
+        self.assertEqual(outside[-1], {"t": at("2026-03-13 23:58:12"), "kind": "server-access", "what": "Reached this server: File Server", "who": SERVICE, "path": "",
+                                       "host": OUTSIDE, "detail": "From 203.0.113.7, 412 times since 2026-03-11 22:41:07 UTC", "from": "Current.mdb, CLIENTS",
+                                       "count": 412, "first": at("2026-03-11 22:41:07"), "days": 3, "role": "File Server", "roleId": FILE_SERVER})
+        rows = got["lists"][0]["rows"]
+        self.assertIn({"text": "EXAMPLE\\svc-backup from 203.0.113.7: 412 times, first 2026-03-11 22:41:07 UTC, last 2026-03-13 23:58:12 UTC, File Server",
+                       "note": "Days: 2026-03-11 (37), 2026-03-12 (190), 2026-03-13 (185)"}, rows)
+        self.assertIn({"text": "No account name from 203.0.113.7: 3 times, first 2026-03-11 22:40:51 UTC, last 2026-03-11 22:40:58 UTC, File Server", "note": "Days: 2026-03-11 (3)"}, rows)
+        # A role no list has is given by its number, and is left out of the event's words.
+        novak = next(e for e in events if e["who"] == "EXAMPLE\\p.novak")
+        self.assertEqual((novak["what"], novak["role"], novak["roleId"]), ("Reached this server", "", LEDGER))
+        self.assertTrue(next(r for r in rows if r["text"].startswith("EXAMPLE\\p.novak "))["text"].endswith(", role " + LEDGER))
+        # Addresses of the longer kind are written the short way, and one the DNS table knows has its name.
+        self.assertEqual({e["host"] for e in events if ":" in e["host"]}, {"::1", "2001:db8:20:30::15", "fe80::1c2d:3e4f:5a6b:7c8d"})
+        self.assertTrue(next(e for e in events if e["host"] == "2001:db8:20:30::15")["detail"].startswith("From 2001:db8:20:30::15 (ws-okafor.example.test), "))
+        self.assertEqual(sum(1 for e in events if e["who"] == ""), 2)            # a name that is not there, and one of no letters
+        self.assertEqual(sum(1 for e in events if e["role"] == "Web Server"), sum(1 for r in named(self.kept["Current.mdb"]["tables"], CLIENTS) if r["RoleGuid"] == uuid.UUID(WEB_SERVER).bytes_le.hex()))
+
+    def test_an_access_log_keeps_its_name(self):
+        year = "{A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5E}.mdb"
+        got = node("read", self.work / "Current.mdb", year)
+        self.assertEqual({e["from"] for e in got["events"]}, {year + ", CLIENTS"})
+        self.assertEqual((got["lists"][0]["from"], {f["from"] for f in got["machine"]}), (year + ", CLIENTS", {year + ", ROLE_ACCESS"}))
+
+    def test_the_names_of_roles_as_the_page_gets_them(self):
+        got = node("read", self.work / "SystemIdentity.mdb")
+        tables = self.kept["SystemIdentity.mdb"]["tables"]
+        self.assertEqual((got["what"], got["events"], got["lists"], got["programs"], got["from"], got["to"]), (LOG_NAMES, [], [], [], 0, 0))
+        self.assertEqual(got["records"], sum(len(t["rows"]) for t in tables.values()))
+        roles = [f for f in got["machine"] if f["label"] == "Server role"]
+        self.assertEqual(roles, [{"label": "Server role", "value": f"{r['RoleName']} ({uuid.UUID(bytes_le=bytes.fromhex(r['RoleGuid']))})", "from": "SystemIdentity.mdb, ROLE_IDS"}
+                                 for r in named(tables, ROLE_IDS)])
+        self.assertEqual(len(roles), 15)
+        self.assertIn(f"File Server ({FILE_SERVER})", [f["value"] for f in roles])
+        self.assertIn(f"Example Ledger Service ({LEDGER})", [f["value"] for f in roles])          # a role no list has gets its name here
+        rest = [(f["label"], f["value"], f["from"]) for f in got["machine"] if f["label"] != "Server role"]
+        self.assertEqual(rest, [("Computer name", "FS01", "SystemIdentity.mdb, SYSTEM_IDENTITY"), ("Domain", "example.test", "SystemIdentity.mdb, SYSTEM_IDENTITY"),
+                                ("Windows version", "10.0 build 20348", "SystemIdentity.mdb, SYSTEM_IDENTITY"),
+                                ("Earlier computer name", "NEWSERVER, recorded 2024-06-03 09:30:12 UTC", "SystemIdentity.mdb, SYSTEM_IDENTITY")])
+        self.assertEqual(len(got["notes"]), 2)
+        self.assertIn("ROLE_ACCESS", got["notes"][0])
+        for year in named(tables, CHAINED):
+            self.assertIn(f"{year['Year']} in {year['FileName']}", got["notes"][1])
+
+    def test_only_the_newest_accesses_become_events(self):
+        whole, few = node("read", self.work / "Current.mdb"), node("few", self.work / "Current.mdb", 20)
+        self.assertEqual(few["events"], whole["events"][-20:])
+        self.assertEqual((few["machine"], few["records"]), (whole["machine"], whole["records"]))
+        self.assertIn(f"{len(whole['events']) - 20} older events left out: only the newest 20 are kept.", few["notes"])
+        # The reader holds no more than twice what it keeps, so with 400 rows it has thrown rows away many
+        # times over by the end: what is left must still be the newest, in the same order.
+        out = self.make(access_full(), "log-few", "ual")
+        whole = node("read", out)
+        for most in (1, 7, 199, 200, 399):
+            few = node("few", out, most)
+            self.assertEqual(few["events"], whole["events"][-most:], most)
+            self.assertIn(f"{400 - most} older event{'' if most == 399 else 's'} left out: only the newest {most} are kept.", few["notes"])
+            self.assertIn("The list has the 200 that reached the server last. Left out of it: 200 earlier ones.", few["notes"])
+
+    # ---- User Access Logging, the maker: these run anywhere
+    def test_the_reader_reads_the_access_log_the_maker_was_asked_for(self):
+        asked = access()
+        out = self.make(asked, "log-made", "ual")
+        ours = node("rows", out)
+        self.assertEqual((ours["lost"], ours["page"], ours["state"]), (NOT_LOST, 4096, "clean shutdown"))
+        self.holds(access_rows(asked), ours["tables"], "log-made, by the reader")
+        data = out.read_bytes()                 # the maker starts from a database Windows wrote: it names nobody either
+        self.assertEqual(names_of_this_machine(data), [])
+        self.assertEqual(data[216:232] + data[36:52], bytes(32))
+        got = node("read", out)
+        self.logged(got, ours, "log-made.mdb")
+        events = {(e["who"], e["host"]): e for e in got["events"]}
+        self.assertEqual(len(events), len(asked["clients"]))
+        self.assertEqual(events[SERVICE, OUTSIDE], {"t": at("2026-03-13 23:58:12"), "kind": "server-access", "what": "Reached this server: File Server", "who": SERVICE, "path": "",
+                                                   "host": OUTSIDE, "detail": "From 203.0.113.7, 412 times since 2026-03-11 22:41:07 UTC", "from": "log-made.mdb, CLIENTS",
+                                                   "count": 412, "first": at("2026-03-11 22:41:07"), "days": 3, "role": "File Server", "roleId": FILE_SERVER})
+        self.assertEqual(events["", OUTSIDE]["detail"], "From 203.0.113.7, 3 times since 2026-03-11 22:40:51 UTC")
+        self.assertEqual(events["", "198.51.100.23"]["detail"], "From 198.51.100.23, 1 time since 2026-02-02 03:14:15 UTC")
+        self.assertEqual((events["EXAMPLE\\FS01$", "::1"]["count"], events["EXAMPLE\\FS01$", "::1"]["days"]), (1728, 2))
+        self.assertEqual(events["EXAMPLE\\m.okafor", "fe80::1c2d:3e4f:5a6b:7c8d"]["what"], "Reached this server: Print and Document Services")
+        self.assertTrue(events["EXAMPLE\\m.okafor", "2001:db8:20:30::15"]["detail"].startswith("From 2001:db8:20:30::15 (ws-okafor.example.test), 7,854 times since "))
+        self.assertTrue(events["EXAMPLE\\m.okafor", "fe80::1c2d:3e4f:5a6b:7c8d"]["detail"].startswith("From fe80::1c2d:3e4f:5a6b:7c8d (laptop-okafor.example.test), 3 times since "))
+        self.assertTrue(events["EXAMPLE\\staff000", "10.20.31.10"]["detail"].startswith("From 10.20.31.10 (ws010.example.test), "))
+        self.assertTrue(events["EXAMPLE\\staff001", "10.20.31.11"]["detail"].startswith("From 10.20.31.11, 21 times since "))
+        self.assertEqual((events["EXAMPLE\\p.novak", "10.20.30.41"]["what"], events["EXAMPLE\\p.novak", "10.20.30.41"]["count"]), ("Reached this server", 140_000))
+
+    def test_the_maker_writes_a_row_as_windows_does(self):
+        """Byte for byte. The kept databases hold some of the rows that access() and identity() ask for, written by
+        Windows: a name, no name and a name of no letters, both kinds of address, a DNS row with and without a name."""
+        for kept, kind, asked, same in (("Current.mdb", "ual", access(), SAME_IN_CURRENT), ("SystemIdentity.mdb", "identity", identity(), SAME_IN_IDENTITY)):
+            windows, ours = records((self.work / kept).read_bytes()), records(self.make(asked, "same-" + kind, kind).read_bytes())
+            for what, marks in same:
+                theirs = [r for r in windows if all(mark in r for mark in marks)]
+                self.assertEqual(len(theirs), 1, what)
+                self.assertIn(theirs[0], ours, f"{kept}: {what}, {theirs[0].hex()}")
+
+    def test_the_maker_and_the_reader_know_the_same_roles(self):
+        """Each has the list of roles Windows has, typed out twice. With no roles asked for, the maker names them all."""
+        (self.work / "roles.json").write_text("{}", encoding="utf-8")
+        told = node("make", self.work / "roles.json", self.work / "roles.mdb", "identity")
+        names = told["roles"]
+        self.assertEqual((len(names), len(set(names)), names[0]), (21, 21, "File Server"))
+        asked = dict(clients=[dict(user=f"EXAMPLE\\u{i}", address=f"10.0.0.{i + 1}", role=name, first=at("2026-03-01 00:00:00") + i) for i, name in enumerate(names)])
+        events = node("read", self.make(asked, "log-roles", "ual"))["events"]
+        self.assertEqual([e["what"] for e in events], ["Reached this server: " + name for name in names])
+        self.assertEqual(len({e["roleId"] for e in events}), 21)
+        for guid, name in ROLE_NAMES.items():
+            self.assertEqual(events[names.index(name)]["roleId"], guid)
+        facts = node("read", self.work / "roles.mdb")["machine"]
+        self.assertEqual(facts, [{"label": "Server role", "value": f"{name} ({e['roleId']})", "from": "roles.mdb, ROLE_IDS"} for name, e in zip(names, events)])
+
+    def test_the_reader_reads_the_role_names_the_maker_was_asked_for(self):
+        asked = identity()
+        out = self.make(asked, "names-made", "identity")
+        ours = node("rows", out)
+        self.assertEqual((ours["lost"], ours["page"], ours["state"]), (NOT_LOST, 4096, "clean shutdown"))
+        self.holds(identity_rows(asked), ours["tables"], "names-made, by the reader")
+        self.assertEqual(names_of_this_machine(out.read_bytes()), [])
+        got = node("read", out)
+        self.assertEqual((got["what"], got["records"], got["events"], got["lists"]), (LOG_NAMES, 7, [], []))
+        self.assertEqual([(f["label"], f["value"]) for f in got["machine"]],
+                         [("Server role", f"File Server ({FILE_SERVER})"), ("Server role", f"Web Server ({WEB_SERVER})"), ("Server role", f"Example Ledger Service ({LEDGER})"),
+                          ("Computer name", "FS01"), ("Domain", "example.test"), ("Windows version", "10.0 build 26100"), ("Earlier computer name", "NEWSERVER, recorded 2024-06-03 09:30:12 UTC")])
+        self.assertIn("2025 in {7D3E9A10-4C2B-4F8A-B6D5-0E1F2A3B4C5D}.mdb, 2026 in {A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5E}.mdb", got["notes"][1])
+
+    def test_full_and_empty_access_logs(self):
+        asked = access_full()
+        out = self.make(asked, "log-full", "ual")
+        ours = node("rows", out)
+        self.assertEqual({name: len(t["rows"]) for name, t in ours["tables"].items()}, {CLIENTS: 400, DNS: 120, ROLE_ACCESS: 24, MACHINES: 0})
+        self.holds(access_rows(asked), ours["tables"], "log-full, by the reader")
+        got = node("read", out)
+        self.logged(got, ours, "log-full.mdb")
+        self.assertEqual((len(got["events"]), len(got["lists"][0]["rows"]), len(got["machine"])), (400, 200, 24))
+        self.assertEqual(got["notes"][2], "The list has the 200 that reached the server last. Left out of it: 200 earlier ones.")
+        self.assertEqual([e["who"] for e in got["events"]], [f"EXAMPLE\\u{i:03d}" for i in range(400)])
+        self.assertEqual(got["lists"][0]["rows"][0]["text"][:22], "EXAMPLE\\u399 from 2001")
+
+        asked = identity_full()
+        ours = node("rows", self.make(asked, "names-full", "identity"))
+        self.assertEqual({name: len(t["rows"]) for name, t in ours["tables"].items()}, {ROLE_IDS: 40, IDENTITY: 4, CHAINED: 8})
+        self.holds(identity_rows(asked), ours["tables"], "names-full, by the reader")
+
+        out = self.make({}, "log-none", "ual")
+        self.assertEqual({len(t["rows"]) for t in node("rows", out)["tables"].values()}, {0})
+        got = node("read", out)
+        self.assertEqual((got["what"], got["records"], got["events"], got["lists"], got["machine"], got["from"], got["to"]), (LOG, 0, [], [], [], 0, 0))
+        out = self.make(dict(roles=[]), "names-none", "identity")
+        self.assertEqual({len(t["rows"]) for t in node("rows", out)["tables"].values()}, {0})
+        got = node("read", out)
+        self.assertEqual((got["what"], got["records"], got["events"], got["machine"]), (LOG_NAMES, 0, [], []))
+
+    def test_every_page_of_an_access_log_adds_up(self):
+        for name, kind, asked in (("sum-log", "ual", access()), ("sum-log-full", "ual", access_full()), ("sum-log-none", "ual", {}), ("sum-log-open", "ual", dict(access(), dirty=True)),
+                                  ("sum-names", "identity", identity()), ("sum-names-full", "identity", identity_full()), ("sum-names-none", "identity", dict(roles=[]))):
+            self.assertEqual(wrong_pages(self.make(asked, name, kind).read_bytes()), [], name)
+        got = node("read", self.work / "sum-log-open.mdb")
+        self.assertIn("dirty shutdown", got["notes"][2])
+        self.assertEqual(len(got["events"]), len(access()["clients"]))
+
+    def test_the_maker_says_when_an_access_log_cannot_be_written(self):
+        one = dict(user="EXAMPLE\\u000", address="10.0.0.1", first=at("2026-03-12 21:00:00"))
+        who = "EXAMPLE\\u000 from 10.0.0.1"
+        for kind, asked, sentence in (
+                ("ual", dict(clients=[one] * 401), "There is room for 400 rows of clients; 401 were given."),
+                ("ual", dict(dns=[dict(address="10.0.0.1", host="a.example.test", last=1)] * 121), "There is room for 120 rows of DNS names; 121 were given."),
+                ("ual", dict(roles=[dict(role="File Server", first=1)] * 25), "There is room for 24 roles in use; 25 were given."),
+                ("ual", dict(clients=[dict(one, address="300.1.1.1")]), '"300.1.1.1" is not an address.'),
+                ("ual", dict(clients=[dict(one, address="fe80::1::2")]), '"fe80::1::2" is not an address.'),
+                ("ual", dict(clients=[dict(one, address="1:2:3:4:5:6:7")]), '"1:2:3:4:5:6:7" is not an address.'),
+                ("ual", dict(clients=[dict(one, address="ws041.example.test")]), '"ws041.example.test" is not an address.'),
+                ("ual", dict(clients=[dict(one, role="Nonsense")]), '"Nonsense" is not a role this knows by name, and not a GUID.'),
+                ("ual", dict(clients=[dict(user="EXAMPLE\\u000", address="10.0.0.1")]), f"A time is missing: when {who} first reached the server."),
+                ("ual", dict(clients=[dict(one, last="soon")]), f'"soon" is not a time: when {who} last did.'),
+                ("ual", dict(clients=[dict(one, days={"400": 1})]), f"400 is not a day of the year: a day of {who}."),
+                ("ual", dict(clients=[dict(one, days={str(d): 1 for d in range(1, 150)})]), f"The row of {who}, with 149 days, is 6 bytes too long for its row."),
+                ("ual", dict(dns=[dict(address="10.0.0.1", host="a.example.test")]), "A time is missing: when 10.0.0.1 was last seen with its name."),
+                ("ual", dict(dns=[dict(address="1" * 41, host="a.example.test", last=1)]), f'"{"1" * 41}" is not an address the DNS table can hold: 1 to 40 letters fit.'),
+                ("ual", dict(dns=[dict(address="10.0.0.1", host="h" * 128, last=1)]), "The name of 10.0.0.1 is too long for the DNS table: 127 letters fit."),
+                ("ual", dict(roles=[dict(role="File Server")]), "A time is missing: when a role was first used."),
+                ("identity", dict(roles=[dict(role=LEDGER)]), f"The role {LEDGER} needs a name."),
+                ("identity", dict(roles=["File Server"] * 41), "There is room for 40 roles with names; 41 were given."),
+                ("identity", dict(roles=[dict(role=LEDGER, name="n" * 65)]), "A role's name is too long: 64 letters fit."),
+                ("identity", dict(system=[dict(t=1, host="FS01")] * 5), "There is room for 4 rows about the server; 5 were given."),
+                ("identity", dict(system=[dict(t=1, host="h" * 65)]), "The server's name is too long: 64 letters fit."),
+                ("identity", dict(system=[dict(host="FS01")]), "A time is missing: when the server started."),
+                ("identity", dict(years=[dict(year=2025, file="f" * 51)]), "A year's file name is too long: 50 letters fit."),
+                ("identity", dict(years=[dict(year=2025, file="f.mdb")] * 9), "There is room for 8 years; 9 were given.")):
+            (self.work / "no.json").write_text(json.dumps(asked), encoding="utf-8")
+            got = node("make", self.work / "no.json", self.work / "no.mdb", kind)
+            self.assertEqual((got["said"], got["size"]), (sentence, 0))
+            self.assertFalse((self.work / "no.mdb").exists())
 
     # ---- against Windows itself
     @unittest.skipUnless(WINDOWS, "Needs Windows: esent.dll and esentutl.exe")
@@ -548,6 +1022,55 @@ class SrumTests(unittest.TestCase):
         self.assertEqual((got["events"][0]["sent"], got["events"][-1]["sent"]), (2_000_300, 2_200_299))
         self.assertEqual(got["notes"][1], "300 older events left out: only the newest 200,000 are kept.")
         self.assertEqual(sum(p["sent"] for p in got["programs"]), sum(r["sent"] for r in rows))      # the programs still count every row
+
+    @unittest.skipUnless(WINDOWS, "Needs Windows: esent.dll and esentutl.exe")
+    def test_access_logs_windows_writes_afresh(self):
+        """At each size of page: 1,508 accounts and addresses, each with a count for many days, so a tree of
+        two levels and rows of many sizes. Every row must be as Windows reads it back."""
+        for page, form in ((4096, 0), (8192, 0), (32768, 0), (16384, 8020)):
+            with self.subTest(page=page, format=form):
+                out = self.work / f"fresh{page}.mdb"
+                engine(out, "--ual", 1500, "--page", page, "--format", form, "--rows", self.work / "fresh.json")
+                windows = json.loads((self.work / "fresh.json").read_text(encoding="utf-8"))
+                ours = node("rows", out)
+                self.same_rows(windows, ours, f"access log, {page} to a page")
+                self.assertEqual((len(windows["tables"][CLIENTS]["rows"]), len(windows["tables"][CLIENTS]["columns"])), (1508, 374))
+                self.assertGreaterEqual(ours["levels"][CLIENTS], 2)
+                self.assertEqual(ours["revision"], 20 if form else 300)
+                told = esentutl("-mh", out)
+                self.assertIn("State: Clean Shutdown", told)
+                self.assertIn(f"cbDbPage: {page}", told)
+                self.assertIn("Integrity check successful", esentutl("-g", out))
+                if page == 4096:
+                    whole = node("read", out)
+                    self.logged(whole, windows, out.name)
+                    self.assertEqual(node("few", out, 300)["events"], whole["events"][-300:])
+                out.unlink()
+        out = self.work / "fresh-names.mdb"
+        engine(out, "--identity", "--page", 32768, "--rows", self.work / "fresh.json")
+        windows = json.loads((self.work / "fresh.json").read_text(encoding="utf-8"))
+        self.same_rows(windows, node("rows", out), "role names, 32768 to a page")
+        self.assertEqual(len(windows["tables"][ROLE_IDS]["rows"]), 15)
+        self.assertIn("Integrity check successful", esentutl("-g", out))
+
+    @unittest.skipUnless(WINDOWS, "Needs Windows: esent.dll and esentutl.exe")
+    def test_windows_opens_the_access_logs_the_maker_writes(self):
+        for name, kind, asked, wanted in (("w-log", "ual", access(), access_rows), ("w-log-full", "ual", access_full(), access_rows), ("w-log-none", "ual", {}, access_rows),
+                                          ("w-names", "identity", identity(), identity_rows), ("w-names-full", "identity", identity_full(), identity_rows),
+                                          ("w-names-none", "identity", dict(roles=[]), identity_rows)):
+            with self.subTest(name=name):
+                out = self.make(asked, name, kind)
+                before = hashlib.sha256(out.read_bytes()).hexdigest()
+                windows = engine_rows(out)
+                self.holds(wanted(asked), windows["tables"], f"{name}, by Windows")
+                self.same_rows(windows, node("rows", out), name)
+                self.assertIn("Integrity check successful", esentutl("-g", out))
+                told = esentutl("-mh", out)
+                self.assertIn("State: Clean Shutdown", told)
+                self.assertNotIn("mismatch", told.lower())
+                self.assertEqual(hashlib.sha256(out.read_bytes()).hexdigest(), before)      # Windows only read it
+        for name, kind, asked in (("w-log-open", "ual", dict(access(), dirty=True)), ("w-names-open", "identity", dict(identity(), dirty=True))):
+            self.assertIn("State: Dirty Shutdown", esentutl("-mh", self.make(asked, name, kind)))
 
 
 def write_fixtures():

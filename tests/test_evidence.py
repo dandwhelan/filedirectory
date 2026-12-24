@@ -94,10 +94,10 @@ class EvidenceTests(unittest.TestCase):
         evidence = got["evidence"]
         self.assertTrue(got["summary"]["evidence"])
         self.assertEqual(evidence["index"], "MFTECmd $MFT CSV")
-        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True, "registry": True, "logs": True, "srum": True, "links": True, "history": True, "browser": True, "tools": True})
+        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True, "registry": True, "logs": True, "srum": True, "links": True, "history": True, "browser": True, "tools": True, "ual": True})
         # Every other kind of evidence in the story is read by its own reader, and what they say becomes findings.
         self.assertEqual(evidence["failed"], [])
-        for kind in ("registry", "srum", "logs", "links", "tasks", "history", "browser", "tools"):
+        for kind in ("registry", "srum", "ual", "logs", "links", "tasks", "history", "browser", "tools"):
             self.assertGreater(evidence["kinds"][kind]["files"], 0, kind)
             self.assertEqual(evidence["kinds"][kind]["read"], evidence["kinds"][kind]["files"], kind)
         fired = {f["rule"] for f in got["findings"]}
@@ -105,8 +105,14 @@ class EvidenceTests(unittest.TestCase):
                      "ev-download-tool", "ev-usb", "ev-startup-link", "ev-typed"):
             self.assertIn(rule, fired)
         sent = next(f["event"] for f in got["findings"] if f["rule"] == "ev-sent-most")
-        self.assertTrue(sent["what"].startswith("Sent 6.6 GB"), sent["what"])  # the whole of it, not the last hour
+        self.assertTrue(sent["what"].startswith("Sent 7.1 GB"), sent["what"])  # the whole of it, not the last hour
         self.assertEqual(sent["who"], "j.example")  # an account's number is given its name
+        # The server's own count of who used its shares is one finding, which names the newest account to appear.
+        reached = [f["event"] for f in got["findings"] if f["rule"] == "ev-server-access"]
+        self.assertEqual(len(reached), 1)
+        self.assertEqual(reached[0]["what"], "4 accounts and addresses reached this server")
+        self.assertTrue(reached[0]["detail"].startswith("The newest to appear: FS01\\support. From 10.0.0.31"), reached[0]["detail"])
+        self.assertNotIn("$", reached[0]["who"])  # a machine's own account is left out
         self.assertGreater(evidence["journal"]["kept"], 1000)
         self.assertLess(evidence["journal"]["kept"], evidence["journal"]["seen"])  # only the closing record of each change
         self.assertEqual(evidence["kinds"]["prefetch"]["read"], evidence["kinds"]["prefetch"]["files"])
@@ -137,7 +143,7 @@ class EvidenceTests(unittest.TestCase):
         times = [row["t"] for row in got["events"]["rows"]]
         self.assertEqual(times, sorted(times))
         self.assertEqual(got["events"]["total"], len(times))
-        self.assertEqual({row["source"] for row in got["events"]["rows"]}, {"journal", "prefetch", "bin", "registry", "logs", "srum", "links", "browser", "tools"})
+        self.assertEqual({row["source"] for row in got["events"]["rows"]}, {"journal", "prefetch", "bin", "registry", "logs", "srum", "ual", "links", "browser", "tools"})
         renamed = [row for row in got["events"]["rows"] if row["what"] == "Renamed"]
         self.assertEqual(len(renamed), 1)
         self.assertEqual(renamed[0]["other"], renamed[0]["name"] + ".tmp")
@@ -168,6 +174,10 @@ class EvidenceTests(unittest.TestCase):
                     z.write(path, named(path))
             zipped = self.run_worker("files", f"{packed}=collection.zip")
         # A file's own path is as the collection names it, so that is the one thing that differs.
+        # An account that reached the shares from an internet address is a finding of its own.
+        outside = [f["event"] for f in loose["findings"] if f["rule"] == "ev-server-outside"]
+        self.assertEqual([(e["who"], e["src"]) for e in outside], [("FS01\\support", "ual")])
+        self.assertIn("203.0.113.50", outside[0]["detail"])
         for got in (zipped, loose):
             for f in got["evidence"]["more"]["files"]:
                 del f["path"]
@@ -220,7 +230,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(evidence["journal"], {"seen": 6, "kept": 4, "dropped": 0, "first": made_at, "last": gone_at, "paths": False})
         self.assertEqual(evidence["bin"], {"records": 2})
         self.assertEqual({k: v["files"] for k, v in evidence["kinds"].items()},
-                         {"index": 0, "journal": 1, "prefetch": 0, "bin": 3, "registry": 2, "srum": 1, "logs": 1, "links": 0, "tasks": 0, "history": 0, "browser": 0, "tools": 0, "other": 0})
+                         {"index": 0, "journal": 1, "prefetch": 0, "bin": 3, "registry": 2, "srum": 1, "ual": 0, "logs": 1, "links": 0, "tasks": 0, "history": 0, "browser": 0, "tools": 0, "other": 0})
         rows = [(row["t"], row["source"], row["what"], row["name"], row["other"], row["known"]) for row in got["events"]["rows"]]
         self.assertEqual(rows, [
             (made_at, "journal", "Created", "rclone.exe", "", False),
@@ -257,6 +267,11 @@ class EvidenceTests(unittest.TestCase):
         srum = {"what": "SRUM database", "records": 50,
                 "events": [{"t": day + 3600 * h, "kind": "network-use", "what": "Sent 3 GB", "path": "\\Device\\HarddiskVolume3\\Users\\Public\\rclone.exe", "who": "S-1-5-21-1-2-3-1001", "sent": 3 * 1024 ** 3, "received": 1000, "from": "SRUDB.dat"} for h in (20, 21)]
                 + [{"t": day + 3600, "kind": "network-use", "what": "Sent 2 MB", "path": "C:\\Program Files\\Browser\\browser.exe", "sent": 2 * 1024 ** 2, "from": "SRUDB.dat"}]}
+        ual = {"what": "User Access Logging database", "records": 2,
+               "events": [{"t": day + 500, "kind": "server-access", "what": "Reached this server: File Server", "who": "EXAMPLE\\s.sample", "host": "203.0.113.9",
+                           "detail": "From 203.0.113.9, 41 times since 2026-03-01 09:00:00 UTC", "from": "Current.mdb, CLIENTS"},
+                          {"t": day + 600, "kind": "server-access", "what": "Reached this server: File Server", "who": "EXAMPLE\\j.example", "host": "10.0.0.12",
+                           "detail": "From 10.0.0.12, 900 times since 2025-06-01 09:00:00 UTC", "from": "Current.mdb, CLIENTS"}]}
         typed = {"what": "PowerShell history", "records": 3, "lists": [{"title": "PowerShell commands typed", "from": "ConsoleHost_history.txt",
                  "rows": [{"text": "rclone copy D:\\Finance remote:x", "note": "A known copying tool"}, "dir", "whoami"]}]}
         with tempfile.TemporaryDirectory() as tmp:
@@ -268,7 +283,7 @@ class EvidenceTests(unittest.TestCase):
             before = self.run_worker(*args)
             for i, (path, result) in enumerate({"C/Windows/System32/config/SYSTEM": hive, "C/Windows/System32/winevt/Logs/Security.evtx": log,
                                                "C/Windows/System32/winevt/Logs/Other.evtx": log, "C/Windows/System32/config/SECURITY": hive,
-                                               "C/Windows/System32/sru/SRUDB.dat": srum, "C/Users/s.sample/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt": typed}.items()):
+                                               "C/Windows/System32/sru/SRUDB.dat": srum, "C/Windows/System32/LogFiles/Sum/Current.mdb": ual, "C/Users/s.sample/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt": typed}.items()):
                 (Path(tmp) / f"r{i}.json").write_text(json.dumps(result), encoding="utf-8")
                 args.append(f"{Path(tmp) / f'r{i}.json'}={path}")
             got = self.run_worker(*args, readers="evidence_stub.js")
@@ -279,10 +294,10 @@ class EvidenceTests(unittest.TestCase):
         # Only the logs Trawl looks in are read, and the SECURITY hive never is.
         self.assertEqual({k: (v["files"], v["read"]) for k, v in evidence["kinds"].items() if k in ("registry", "logs", "srum", "history")},
                          {"registry": (1, 1), "logs": (2, 1), "srum": (1, 1), "history": (1, 1)})
-        self.assertEqual([f["what"] for f in evidence["more"]["files"]], ["SYSTEM registry hive", "Security event log", "SRUM database", "PowerShell history"])
+        self.assertEqual([f["what"] for f in evidence["more"]["files"]], ["SYSTEM registry hive", "Security event log", "SRUM database", "User Access Logging database", "PowerShell history"])
         self.assertEqual(evidence["more"]["machine"], [{"label": "Computer name", "value": "FS01", "from": "SYSTEM, ControlSet001"}])
         self.assertEqual(evidence["more"]["lists"][0]["who"], "s.sample")
-        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True, "registry": True, "logs": True, "srum": True, "links": False, "history": True, "browser": False, "tools": False})
+        self.assertEqual(got["has"], {"journal": True, "prefetch": True, "bin": True, "paths": True, "registry": True, "logs": True, "srum": True, "links": False, "history": True, "browser": False, "tools": False, "ual": True})
 
         # What happened, as findings: the same thing many times is one finding.
         self.assertEqual([(f["event"]["who"], f["event"]["n"]) for f in by_rule["ev-rdp-outside"]], [("administrator", 1)])
@@ -290,6 +305,9 @@ class EvidenceTests(unittest.TestCase):
         failed = by_rule["ev-logon-failed"]
         self.assertEqual((len(failed), failed[0]["event"]["n"], failed[0]["first"], failed[0]["when"]), (1, 25, "2026-03-13 00:16:40", "2026-03-13 00:17:04"))
         self.assertEqual(len(by_rule["ev-log-cleared"]), 1)
+        # Windows Server's own count of who reached it: from an internet address it comes first.
+        self.assertEqual([(f["event"]["who"], f["event"]["src"]) for f in by_rule["ev-server-outside"]], [("EXAMPLE\\s.sample", "ual")])
+        self.assertEqual([f["event"]["who"] for f in by_rule["ev-server-access"]], ["EXAMPLE\\j.example"])
         self.assertEqual([f["event"]["detail"] for f in by_rule["ev-usb"]], ["SanDisk Ultra, serial 4C53"])
         # Starting by itself from Program Files is ordinary; from a shared folder it is a finding.
         self.assertEqual([(f["folder"], f["name"]) for f in by_rule["ev-autostart"]], [("Users\\Public", "upd.exe")])

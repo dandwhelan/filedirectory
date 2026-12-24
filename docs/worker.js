@@ -1253,6 +1253,7 @@ window.JEB_WORKER = function jebWorker() {
     ["links", /\.(?:lnk|automaticdestinations-ms|customdestinations-ms)$/],
     ["tasks", /(?:^|\\)windows\\system32\\tasks\\[^.]+$/],
     ["history", /(?:^|\\)consolehost_history\.txt$/],
+    ["ual", /(?:^|\\)logfiles\\sum\\[^\\]+\.mdb$|^(?:current|systemidentity)\.mdb$|^\{[0-9a-f-]{36}\}\.mdb$/],
     ["browser", /(?:^|\\)(?:(?:user data|opera software)\\[^\\]+\\history|places\.sqlite)$|^history$/],
     ["tools", /(?:^|\\)(?:connection_trace\.txt|ad(?:_svc)?\.trace|connections_incoming\.txt|\.?rclone\.conf|setupapi\.dev(?:\.[0-9_]+)?\.log|known_hosts|(?:administrators_)?authorized_keys|recentservers\.xml|sitemanager\.xml|winscp\.ini|[^\\]+\.rdp)$|(?:^|\\)teamviewer[^\\]*\\connections\.txt$|^connections\.txt$|(?:^|\\)drivers\\etc\\hosts$|^hosts$/],
   ];
@@ -1520,10 +1521,10 @@ window.JEB_WORKER = function jebWorker() {
   // the worker as self.TRAWL_READ. A reader gives back plain facts, events and programs. What those mean for
   // Investigate is decided here, in one place, so every reader is held to the same rules.
   const READERS = self.TRAWL_READ || {};
-  const READER_OF = { registry: "registry", srum: "srum", logs: "evtx", links: "links", tasks: "links", history: "links", browser: "browser", tools: "text" };
-  const READ_ORDER = ["registry", "logs", "srum", "links", "tasks", "history", "browser", "tools"];
-  const SAID_BY = { registry: "Registry", srum: "SRUM", logs: "Event log", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", browser: "Browser history", tools: "Tool logs and settings" };
-  const READING = { registry: "the registry", srum: "SRUM", logs: "the event logs", links: "shortcuts and jump lists", tasks: "scheduled tasks", history: "PowerShell history", browser: "browser history", tools: "tool logs and settings" };
+  const READER_OF = { registry: "registry", srum: "srum", ual: "srum", logs: "evtx", links: "links", tasks: "links", history: "links", browser: "browser", tools: "text" };
+  const READ_ORDER = ["registry", "logs", "srum", "ual", "links", "tasks", "history", "browser", "tools"];
+  const SAID_BY = { registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", browser: "Browser history", tools: "Tool logs and settings" };
+  const READING = { registry: "the registry", srum: "SRUM", ual: "User Access Logging", logs: "the event logs", links: "shortcuts and jump lists", tasks: "scheduled tasks", history: "PowerShell history", browser: "browser history", tools: "tool logs and settings" };
   const MOST_WHOLE = 768 * 1024 ** 2, MOST_EVENTS = 600000, SAID_A_FINDING = 40, MOST_SMALL = { links: 6000, tasks: 3000, history: 200, browser: 60, tools: 2000 };
   // The logs with something Trawl looks for. The rest are counted and left alone.
   const LOGS_READ = /^(?:security|system|windows powershell|microsoft-windows-(?:powershell|terminalservices-(?:localsessionmanager|remoteconnectionmanager|rdpclient)|windows defender|taskscheduler|bits-client|sysmon)(?:%4|%254|-)operational)\.evtx$/;
@@ -1575,7 +1576,7 @@ window.JEB_WORKER = function jebWorker() {
       if (!e || !(e.t > 0) || e.t > 4102444800) continue;
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "",
-        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120) });
+        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), began: e.first > 0 ? Math.floor(e.first) : 0 });
     }
     for (const g of got.programs || []) {
       const p = g && tidy(g.path, g.who && !/^S-1-/i.test(g.who) ? g.who : s.user);
@@ -1641,6 +1642,7 @@ window.JEB_WORKER = function jebWorker() {
   const PRIVATE = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0$|::1$|fe80:|f[cd][0-9a-f]{2}:)/i;
   const addressOf = (text) => { const m = /\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}|[0-9a-f:]*::[0-9a-f:]+/i.exec(text || ""); return m ? m[0] : ""; };
   const outside = (e) => { const a = addressOf(e.detail); return !!a && !PRIVATE.test(a); };
+  const outsideHost = (e) => { const a = addressOf(e.host); return !!a && !PRIVATE.test(a); };
   const ODD_PLACE = /^(?:users\\|programdata\\|windows\\temp(?:\\|$)|windows\\tasks(?:\\|$)|temp(?:\\|$)|perflogs(?:\\|$)|\$recycle\.bin\\|\\\\)/i;
   const SCRIPTED = /\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl|msiexec)(?:\.exe)?\b/i;
   const odd = (e) => (e.name && ODD_PLACE.test(e.folder + "\\")) || SCRIPTED.test(e.command || e.name);
@@ -1656,7 +1658,8 @@ window.JEB_WORKER = function jebWorker() {
   const SHARE_SITES = /(?:^|\.)(?:mega\.nz|mega\.io|transfer\.sh|gofile\.io|file\.io|anonfiles\.com|wetransfer\.com|we\.tl|pastebin\.com|paste\.ee|temp\.sh|catbox\.moe|pixeldrain\.com|sendspace\.com|mediafire\.com|dropmefiles\.com|filebin\.net|ngrok\.io|ngrok-free\.app|trycloudflare\.com)$/i;
   const rdpIn = (e) => e.kind === "rdp-in" || (e.kind === "logon" && /remote desktop/i.test(e.what + " " + e.detail));
   const GB = 1024 ** 3;
-  const sizeText = (v) => { const units = ["bytes", "KB", "MB", "GB", "TB"]; let i = 0, x = v || 0; while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; } return (i ? x.toFixed(1) : String(x)) + " " + units[i]; };
+  // Sizes in thousands, as the page and the readers write them, so the same amount reads the same everywhere.
+  const sizeText = (v) => { const units = ["bytes", "KB", "MB", "GB", "TB"]; let i = 0, x = v || 0; while (x >= 1000 && i < units.length - 1) { x /= 1000; i++; } return (i ? x.toFixed(1) : String(x)) + " " + units[i]; };
   const signedIn = (e) => !/disconnect|signed out|logged off|ended|over\b/i.test(e.what), LOOPBACK = /^(?:127\.|::1$)/, BUILT_IN = /^(?:Guest|DefaultAccount|WDAGUtilityAccount)$/i;
   const EV_RULES = [
     { id: "ev-log-cleared", question: "traces", weight: 3, needs: "logs", learn: "log-cleared", title: "An event log was cleared",
@@ -1679,6 +1682,17 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That the person was who the account says. An intruder already inside moves between machines this way.",
       next: "Ask whether this account is expected to use Remote Desktop here, and from that machine. Then look at the machine it came from.",
       pick: (e) => rdpIn(e) && !outside(e) && !LOOPBACK.test(addressOf(e.detail)) && (e.who + " from " + (addressOf(e.detail) || "an address not given")), lead: signedIn },
+    { id: "ev-server-outside", question: "remote", weight: 3, needs: "ual", learn: "ual", title: "An account reached this server from an internet address",
+      shows: "Windows Server counted an account using one of its roles, such as file sharing, from a public internet address.",
+      cannot: "What was done, or that it was the account's owner. Behind a VPN or a gateway the address is that device, not the person.",
+      next: "Look the address up, and look for the same account and address among the sign-ins in the Security log. Start at the first day it appears.",
+      pick: (e) => e.kind === "server-access" && outsideHost(e) && ("from " + addressOf(e.host)), names: true },
+    // One finding for all of them: a busy server has thousands of accounts and addresses, and the list is on the Evidence page.
+    { id: "ev-server-access", question: "remote", weight: 1, needs: "ual", learn: "ual", title: "Accounts reached this server over the network",
+      shows: "Windows Server counted each account using one of its roles from each address, with the first day, the last day and how many times.",
+      cannot: "What was opened or changed. It is one count for each account and address, written about once a day.",
+      next: "Read the list on the Evidence page for accounts and addresses that do not belong, and for one that first appears on a day of the break-in.",
+      pick: (e) => e.kind === "server-access" && !outsideHost(e) && !e.who.endsWith("$") && !LOOPBACK.test(e.host) && "inside", names: true, many: "accounts and addresses reached this server" },
     { id: "ev-logon-failed", question: "remote", weight: 2, needs: "logs", learn: "logon", title: "Many failed sign-ins",
       shows: "Twenty or more sign-ins failed from the same place. That is what guessing passwords looks like.",
       cannot: "Whether any guess worked. A service with an old password fails over and over too.",
@@ -1864,17 +1878,21 @@ window.JEB_WORKER = function jebWorker() {
         // The event a finding is named after: the newest one the rule leads with, such as the sign-in and not the sign-out.
         if (r.lead && r.lead(e)) g.head = e;
         if (r.names && e.who && g.who.size < 200) g.who.add(e.who);
+        // In a count of many, the one that began last: the newest account or address to appear.
+        if (r.many && (!g.fresh || e.began > g.fresh.began)) g.fresh = e;
+        if (r.many && e.began && e.began < g.first) g.first = e.began;
       }
       const kept = [...groups.values()].filter((g) => !r.keep || r.keep(g)).sort((a, b) => b.last - a.last);
       if (!kept.length) continue;
       totals[r.id] = kept.length;
       for (const g of kept.slice(0, R.artefacts.cap)) {
         const e = g.head || g.e, names = [...g.who].sort();
-        const what = r.total ? `Sent ${sizeText(g.sent)}, received ${sizeText(g.received)}, over ${g.n.toLocaleString("en-GB")} ${g.n === 1 ? "hour" : "hours"}` : e.what;
+        const many = r.many && g.n > 1 && g.fresh;
+        const what = r.total ? `Sent ${sizeText(g.sent)}, received ${sizeText(g.received)}, over ${g.n.toLocaleString("en-GB")} ${g.n === 1 ? "hour" : "hours"}` : many ? `${g.n.toLocaleString("en-GB")} ${r.many}` : e.what;
         const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
         found.push({ id: startId + found.length, rule: r.id, folder: e.folder, name: e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 ? stampOf(g.first) : "", source: "event",
-          event: { by: SAID_BY[e.src], src: e.src, what, who, detail: e.detail, from: e.from, command: e.command.slice(0, 1200), n: g.n, sent: g.sent, received: g.received } });
+          event: { by: SAID_BY[e.src], src: e.src, what, who, detail: many ? `The newest to appear: ${g.fresh.who || "no account name"}. ${g.fresh.detail}` : e.detail, from: e.from, command: e.command.slice(0, 1200), n: g.n, sent: g.sent, received: g.received } });
       }
     }
     if (have.has("history")) {
@@ -2107,7 +2125,7 @@ window.JEB_WORKER = function jebWorker() {
     if (!E) return { ready: false };
     const kind = (k) => E.kinds.get(k) || { files: 0, read: 0, bytes: 0 }, j = E.journal;
     return { ready: true, index: FORMATS[E.index] || "", files: [...E.kinds.values()].reduce((n, k) => n + k.files, 0), failed: E.failed,
-      kinds: Object.fromEntries(["index", "journal", "prefetch", "bin", "registry", "srum", "logs", "links", "tasks", "history", "browser", "tools", "other"].map((k) => [k, kind(k)])),
+      kinds: Object.fromEntries(["index", "journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history", "browser", "tools", "other"].map((k) => [k, kind(k)])),
       readers: Object.fromEntries(Object.entries(READER_OF).map(([k, id]) => [k, !!READERS[id]])),
       more: { files: E.more.files.map((f) => ({ ...f, from: stampOf(f.from), to: stampOf(f.to) })), machine: E.more.machine, dropped: E.more.dropped,
         lists: E.more.lists.map((l) => ({ ...l, t: stampOf(l.t) })), events: E.more.events.length, programs: E.more.programs.length },
@@ -2711,7 +2729,7 @@ window.JEB_WORKER = function jebWorker() {
       // What was read besides the file list, and the journal's changes on each day.
       const read = (kind) => E.more.files.some((f) => f.kind === kind);
       const has = E ? { journal: !!E.journal, prefetch: E.prefetch.length > 0, bin: E.bin.length > 0, paths: L.dirs.f.length > 6 || L.dirs.lost.size > 0,
-        registry: read("registry"), logs: read("logs"), srum: read("srum"), links: read("links") || read("tasks"), history: read("history"), browser: read("browser"), tools: read("tools") } : null;
+        registry: read("registry"), logs: read("logs"), srum: read("srum"), links: read("links") || read("tasks"), history: read("history"), browser: read("browser"), tools: read("tools"), ual: read("ual") } : null;
       const changes = E && E.journal ? [...E.journal.days].sort((a, b) => a[0] - b[0]).map(([day, n]) => [stampOf(day * 86400).slice(0, 10), n]) : [];
       L.found = { findings: found, days: sorted(days), opened: sorted(opened), evidence: has, changes,
         totals: { ...Object.fromEntries([...L.spotTotals].sort((a, b) => a[0] - b[0]).map(([i, n]) => [A.rules[i].id, n])), ...extra.totals },
@@ -2842,7 +2860,7 @@ window.JEB_WORKER = function jebWorker() {
     if (!got.ready) throw new ListingError(got.why);
     const esc = (v) => String(v === undefined || v === null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const n = (v) => Number(v || 0).toLocaleString("en-GB"), many = (count, word) => `${n(count)} ${word}${count === 1 ? "" : "s"}`;
-    const bytes = (v) => { const units = ["bytes", "KB", "MB", "GB", "TB"]; let i = 0, x = v || 0; while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; } return (i ? x.toFixed(1) : String(x)) + " " + units[i]; };
+    const bytes = sizeText;
     const rules = new Map(got.catalogue.rules.map((r) => [r.id, r])), strength = ["", "Collect", "Worth a look", "Look at first"], zone = got.utc || E ? " UTC" : "";
     const ev = E ? evidence() : null, out = [], put = (...parts) => out.push(parts.join(""));
     const path = (f) => (f.folder ? f.folder + "\\" : "") + f.name;
@@ -2854,7 +2872,7 @@ window.JEB_WORKER = function jebWorker() {
       "body{font:16px/1.55 'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;color:#16202e;background:#fff;max-width:940px;margin:40px auto;padding:0 24px}",
       "h1,h2,h3{font-family:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;letter-spacing:-.01em;line-height:1.25}h1{font-size:30px;margin:0}h2{font-size:22px;margin:48px 0 6px;padding-top:18px;border-top:2px solid #16202e}",
       "h3{font-size:17px;margin:22px 0 4px}.sub{color:#506076;margin:2px 0 0}table{border-collapse:collapse;width:100%;margin:10px 0}th,td{text-align:left;vertical-align:top;padding:8px 14px 8px 0;border-bottom:1px solid #e3e9f2}",
-      "th{font-size:13px;color:#506076;font-weight:600}code,.p{font-family:'Cascadia Mono',Consolas,ui-monospace,monospace;font-size:13.5px;overflow-wrap:anywhere}",
+      "th{font-size:13px;color:#506076;font-weight:600}.facts td:first-child{width:22%;min-width:8.5em;overflow-wrap:normal}.facts td:nth-child(2){width:30%;overflow-wrap:anywhere}code,.p{font-family:'Cascadia Mono',Consolas,ui-monospace,monospace;font-size:13.5px;overflow-wrap:anywhere}",
       "a{color:#1d4ed8;text-underline-offset:2px}.tag{display:inline-block;border:1px solid #8a97aa;border-radius:20px;padding:1px 9px;font-size:12.5px;line-height:1.5;margin-left:8px;white-space:nowrap;vertical-align:1px;font-weight:400;letter-spacing:0}",
       ".w3{border-color:#b4231f;color:#b4231f}.w2{border-color:#a35600;color:#a35600}",
       // The time line: a heading for each day, a rail down the side, and a dot for each finding.
@@ -2887,7 +2905,7 @@ window.JEB_WORKER = function jebWorker() {
     const ticked = Object.keys(got.checked || {}).filter((id) => got.checked[id]).length, kindsFound = new Set(got.findings.map((f) => f.rule)).size;
     put("<p class=\"sub\">", n(ticked), " of ", many(kindsFound, "kind"), " of finding ", ticked === 1 ? "is" : "are", " ticked as checked. A name or a record is a lead, not proof: each finding below says what it cannot show.</p>\n");
 
-    put("<h2>What was read</h2>\n<table><tr><th>Record</th><th>What Trawl read</th></tr>\n");
+    put("<h2>What was read</h2>\n<table class=\"facts\"><tr><th>Record</th><th>What Trawl read</th></tr>\n");
     put("<tr><td>File list</td><td>", esc(FORMATS[L.format] || ""), ". ", many(got.examined, "file"), " looked at", got.gone ? ", " + n(got.gone) + " of them deleted records" : "", ".</td></tr>\n");
     if (ev) {
       if (ev.journal) put("<tr><td>Change journal</td><td>", many(ev.journal.kept, "change"), ", from ", esc(ev.journal.first), " to ", esc(ev.journal.last), ".</td></tr>\n");
@@ -2899,7 +2917,7 @@ window.JEB_WORKER = function jebWorker() {
     }
     put("</table>\n");
     if (ev && ev.more.machine.length) {
-      put("<h2>This machine</h2>\n<table><tr><th>What</th><th>Value</th><th>Read in</th></tr>\n");
+      put("<h2>This machine</h2>\n<table class=\"facts\"><tr><th>What</th><th>Value</th><th>Read in</th></tr>\n");
       for (const m of ev.more.machine.slice(0, 80)) put("<tr><td>", esc(m.label), "</td><td>", esc(m.value), "</td><td><small class=\"p\">", esc(m.from), "</small></td></tr>\n");
       put("</table>\n");
     }

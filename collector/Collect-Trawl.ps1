@@ -35,6 +35,12 @@
     Also save the SAM and SECURITY registry hives. They hold password hashes,
     so they are left out unless this is given.
 
+.PARAMETER IncludeToolSettings
+    Also copy the settings of rclone, WinSCP and FileZilla, and saved Remote
+    Desktop files (*.rdp in each user's Documents and Desktop). They can hold
+    saved passwords or tokens, so they are left out unless this is given.
+    Without it, the ones that are there are named in collection.json.
+
 .PARAMETER LiveOnly
     Only the live data: no file listing and no file copies. Quick.
 
@@ -55,6 +61,7 @@ param(
     [string]$Drive = 'C',
     [switch]$NoZip,
     [switch]$IncludeSecrets,
+    [switch]$IncludeToolSettings,
     [switch]$LiveOnly,
     [switch]$NoListing,
     [switch]$NoCloud
@@ -74,6 +81,8 @@ $script:CsvSpecial = [char[]]@(',', '"', "`r", "`n")
 $script:Files = New-Object System.Collections.ArrayList     # every file in the collection
 $script:Errors = New-Object System.Collections.ArrayList    # everything that failed
 $script:Notes = New-Object System.Collections.ArrayList
+$script:NotCollected = New-Object System.Collections.ArrayList   # seen, and left out on purpose
+$script:ListFailed = @{}    # folders already reported as not listable
 $script:Listing = $null     # what the file listing left out
 $script:HiveNote = $false   # the note about hives and their logs was added
 $script:Stage = ''          # folder the collection is built in
@@ -101,6 +110,8 @@ function Reset-Collection {
     $script:Files.Clear()
     $script:Errors.Clear()
     $script:Notes.Clear()
+    $script:NotCollected.Clear()
+    $script:ListFailed = @{}
     $script:Listing = $null
     $script:HiveNote = $false
     $script:ProcNames = @{}
@@ -1247,6 +1258,51 @@ function Save-Matching {
     }
 }
 
+# Paths under the root that match a pattern, where "*" stands for any
+# characters inside one name. Links are not followed and a folder that is not
+# there is normal. A last part without "*" is only checked for with -MustExist.
+# Nothing is opened. A folder that cannot be listed is reported once.
+function Find-Paths {
+    param([string]$Pattern, [switch]$MustExist)
+    $parts = $Pattern.Split('\')
+    $found = @('')
+    for ($i = 0; $i -lt $parts.Count; $i++) {
+        $part = $parts[$i]
+        $last = $i -eq $parts.Count - 1
+        $next = New-Object System.Collections.ArrayList
+        foreach ($base in $found) {
+            $prefix = $base
+            if ($base -ne '') { $prefix = $base + '\' }
+            if (-not $part.Contains('*') -and -not ($last -and $MustExist)) { [void]$next.Add($prefix + $part); continue }
+            $dir = $script:Root + $base
+            try { $items = (New-Object System.IO.DirectoryInfo((Get-LongPath (Get-ReadPath $dir)))).GetFileSystemInfos() }
+            catch {
+                if (-not (Test-NotFound $_) -and -not $script:ListFailed.ContainsKey($dir)) {
+                    $script:ListFailed[$dir] = $true
+                    Add-CollectionError 'list' $dir (Get-ErrText $_)
+                }
+                continue
+            }
+            foreach ($it in $items) {
+                if ($it.Name -notlike $part) { continue }
+                $attr = [int]$it.Attributes
+                $isDir = ($attr -band 16) -ne 0
+                if ($last) { if (-not $isDir) { [void]$next.Add($prefix + $it.Name) } }
+                elseif ($isDir -and ($attr -band 1024) -eq 0) { [void]$next.Add($prefix + $it.Name) }
+            }
+        }
+        $found = $next.ToArray()
+    }
+    return $found
+}
+
+# Collects every file that matches the patterns. None of them has to be there.
+function Save-Patterns([string[]]$Patterns, [switch]$Locked) {
+    foreach ($p in $Patterns) {
+        foreach ($rel in @(Find-Paths $p)) { [void](Save-File -Rel $rel -Optional -Locked:$Locked) }
+    }
+}
+
 # Every file below a folder. Reparse-point folders are not followed.
 function Save-Tree {
     param([string]$RelDir, [switch]$Optional)
@@ -1336,6 +1392,58 @@ function Invoke-FileCollection {
         }
     }
 
+    # The history file only. Cookies, saved passwords and the cache are in other
+    # files of the same folder and are never taken.
+    Invoke-Step 'Browser history' {
+        Save-Patterns -Locked -Patterns @(
+            'Users\*\AppData\Local\Google\Chrome\User Data\*\History',
+            'Users\*\AppData\Local\Microsoft\Edge\User Data\*\History',
+            'Users\*\AppData\Roaming\Mozilla\Firefox\Profiles\*\places.sqlite'
+        )
+    }
+    Invoke-Step 'User Access Logging (Windows Server only)' { Save-Patterns -Locked -Patterns @('Windows\System32\LogFiles\Sum\*.mdb') }
+    Invoke-Step 'Remote tool logs' {
+        Save-Patterns -Locked -Patterns @(
+            'ProgramData\AnyDesk\ad_svc.trace',
+            'ProgramData\AnyDesk\connection_trace.txt',
+            'Users\*\AppData\Roaming\AnyDesk\ad.trace',
+            'Users\*\AppData\Roaming\AnyDesk\connection_trace.txt',
+            'Program Files\TeamViewer\Connections_incoming.txt',
+            'Program Files (x86)\TeamViewer\Connections_incoming.txt',
+            'Users\*\AppData\Roaming\TeamViewer\Connections.txt'
+        )
+    }
+    Invoke-Step 'Device log and hosts file' {
+        Save-Patterns -Locked -Patterns @('Windows\INF\setupapi.dev.log', 'Windows\INF\setupapi.dev.*.log')
+        Save-Patterns -Patterns @('Windows\System32\drivers\etc\hosts')
+    }
+    # Named one by one: a private key in the same folder must never match.
+    Invoke-Step 'SSH known hosts and authorised keys (never private keys)' {
+        Save-Patterns -Patterns @('Users\*\.ssh\known_hosts', 'Users\*\.ssh\authorized_keys', 'ProgramData\ssh\administrators_authorized_keys')
+    }
+    Invoke-Step 'Tool settings' {
+        $settings = @(
+            'Users\*\AppData\Roaming\rclone\rclone.conf',
+            'Users\*\.config\rclone\rclone.conf',
+            'Users\*\AppData\Roaming\WinSCP.ini',
+            'Users\*\AppData\Roaming\FileZilla\sitemanager.xml',
+            'Users\*\AppData\Roaming\FileZilla\recentservers.xml',
+            'Users\*\Documents\*.rdp',
+            'Users\*\Desktop\*.rdp'
+        )
+        if ($script:IncludeToolSettings) { Save-Patterns -Patterns $settings; return }
+        # Not asked for: only say which are there, so somebody can go back for them.
+        $there = @(foreach ($p in $settings) { Find-Paths $p -MustExist })
+        if ($there.Count -eq 0) { return }
+        Write-Host ('    {0} found and NOT collected; they can hold saved passwords. Use -IncludeToolSettings to take them:' -f $there.Count)
+        foreach ($rel in $there) {
+            $path = $script:Root + $rel
+            Write-Host ('    ' + $path)
+            [void]$script:NotCollected.Add(@{ Source = $path; Reason = 'tool settings, which can hold saved passwords or tokens; use -IncludeToolSettings to collect' })
+        }
+        [void]$script:Notes.Add(('{0} tool settings files are on this machine and were NOT collected, because they can hold saved passwords or tokens. notCollected lists them. Use -IncludeToolSettings to collect them.' -f $there.Count))
+    }
+
     Write-Host ('  {0} files copied' -f ($script:Files.Count - $before))
     if ($script:Quiet -gt 0) { Write-Host ('  {0} files could not be read; each is listed in collection.json' -f $script:Quiet) }
 }
@@ -1402,7 +1510,9 @@ function Write-Manifest([string]$Path, [hashtable]$Info) {
         if ($i -lt $script:Errors.Count) { $line += ',' }
         [void]$sb.Append($line + $nl)
     }
-    [void]$sb.Append('  ]' + $nl + '}' + $nl)
+    [void]$sb.Append('  ],' + $nl)
+    $left = foreach ($x in $script:NotCollected) { '    {"source": ' + (ConvertTo-JsonText $x.Source) + ', "reason": ' + (ConvertTo-JsonText $x.Reason) + '}' }
+    [void]$sb.Append('  "notCollected": [' + $nl + (@($left) -join (',' + $nl)) + $nl + '  ]' + $nl + '}' + $nl)
     [System.IO.File]::WriteAllText($Path, $sb.ToString(), $script:Utf8)
 }
 
@@ -1485,6 +1595,7 @@ function Invoke-Main {
     # On any other drive, reg save would save this system's hives, not that drive's.
     $script:IsLiveRoot = [string]::Equals($script:Root, ([string]$env:SystemDrive + '\'), [System.StringComparison]::OrdinalIgnoreCase)
     $script:IncludeSecrets = [bool]$IncludeSecrets
+    $script:IncludeToolSettings = [bool]$IncludeToolSettings
     $script:Elevated = Test-Elevated
 
     $hostName = [string]$env:COMPUTERNAME
@@ -1552,7 +1663,7 @@ function Invoke-Main {
         EndedUtc = [System.DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv)
         Elevated = $script:Elevated
         Parameters = @{
-            out = $outDir; drive = $script:DriveLetter; includeSecrets = [bool]$IncludeSecrets
+            out = $outDir; drive = $script:DriveLetter; includeSecrets = [bool]$IncludeSecrets; includeToolSettings = [bool]$IncludeToolSettings
             liveOnly = [bool]$LiveOnly; noZip = [bool]$NoZip; noListing = [bool]$NoListing; noCloud = [bool]$NoCloud
         }
     }
