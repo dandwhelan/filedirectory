@@ -379,7 +379,7 @@ _SCORING_LIMITS = {
 }
 
 
-def _setting(conn: sqlite3.Connection, key: str) -> object:
+def get_setting(conn: sqlite3.Connection, key: str) -> object:
     row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
     if not row:
         return None
@@ -389,7 +389,7 @@ def _setting(conn: sqlite3.Connection, key: str) -> object:
         return None
 
 
-def _save_setting(conn: sqlite3.Connection, key: str, value: object) -> None:
+def save_setting(conn: sqlite3.Connection, key: str, value: object) -> None:
     conn.execute(
         """INSERT INTO app_settings (key, value) VALUES (?, ?)
            ON CONFLICT(key) DO UPDATE SET value = excluded.value""",
@@ -400,13 +400,13 @@ def _save_setting(conn: sqlite3.Connection, key: str, value: object) -> None:
 
 def get_regions(conn: sqlite3.Connection) -> list[str]:
     """Country codes whose rules take part in matching."""
-    saved = _setting(conn, "regions")
+    saved = get_setting(conn, "regions")
     return regions.clean_codes(saved if isinstance(saved, list) else regions.DEFAULT_REGIONS)
 
 
 def set_regions(conn: sqlite3.Connection, codes: object) -> list[str]:
     clean = regions.clean_codes(codes)
-    _save_setting(conn, "regions", clean)
+    save_setting(conn, "regions", clean)
     invalidate_cache()
     return clean
 
@@ -438,12 +438,12 @@ def validate_scoring(data: object) -> tuple[dict | None, str | None]:
 
 def get_scoring(conn: sqlite3.Connection) -> dict:
     """The weights in use: the saved ones if they are still valid, else the defaults."""
-    clean, _ = validate_scoring(_setting(conn, "scoring"))
+    clean, _ = validate_scoring(get_setting(conn, "scoring"))
     return clean or dict(DEFAULT_SCORING)
 
 
 def set_scoring(conn: sqlite3.Connection, scoring: dict) -> None:
-    _save_setting(conn, "scoring", scoring)
+    save_setting(conn, "scoring", scoring)
 
 
 # ---------------------------------------------------------------------------
