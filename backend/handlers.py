@@ -1245,6 +1245,7 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
         finally:
             conn.close()
 
+
     def _handle_label_index(self):
         conn = get_db()
         try:

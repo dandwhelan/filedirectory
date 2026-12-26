@@ -381,6 +381,8 @@ export function Settings() {
         </div>
       </div>
 
+      {}
+
       {weights && (
         <div className="mb-6 rounded-xl border border-border bg-card p-4">
           <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-foreground">

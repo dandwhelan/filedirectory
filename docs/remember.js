@@ -102,6 +102,7 @@ window.Remember = (() => {
     drop: (id) => store("readwrite", (s) => { s.delete(id); }, false, LIST),
     clear: () => store("readwrite", (s) => { s.clear(); }, false, LIST),
   };
+
   // A place as the list keeps it: the last step only, and nothing that was typed, which may be somebody's name.
   function trim(place) {
     if (!place || !Array.isArray(place.stack)) return null;

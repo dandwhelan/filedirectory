@@ -25,9 +25,12 @@
   };
 
   // A blob: worker takes on this page's security policy. See worker.js.
-  function startWorker(job) {
+  function workerUrl() {
     const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
-    const w = new Worker(url);
+    return url;
+  }
+  function startWorker(job) {
+    const url = workerUrl(), w = new Worker(url);
     let started = false;
     w.onmessage = ({ data }) => {
       if (!started) { started = true; URL.revokeObjectURL(url); }  // some browsers load it late
@@ -287,6 +290,7 @@
     box.showModal();
   }
 
+
   // How it works, in three steps: shown the first time somebody comes here, and from the link at the top after that.
   // It says where to go, and can start the tour on made-up files. Closing it in any way counts as an answer.
   const STEPS = [
@@ -474,6 +478,7 @@
     $("countries").append(group);
   }
   showCountries();
+
 
   // What reading takes, when it is a lot. No browser says how much memory is free, and only some say about how much there is.
   function roomFor(bytes) {

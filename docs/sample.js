@@ -41,7 +41,9 @@ window.JEB_SAMPLE = (() => {
       let path = base + name.slice(dot);
       for (let copy = 2; used.has(path); copy++) path = `${base} (${copy})${name.slice(dot)}`;
       used.add(path);
-      rows.push([path, bytes, `${year}-${String(between(1, 12)).padStart(2, "0")}-${between(10, 28)} ${between(10, 17)}:${between(10, 59)}:00`]);
+      // Nothing is newer than February 2026: a list cannot have files from after the day it was made.
+      const month = between(1, 12);
+      rows.push([path, bytes, `${year}-${String(year === 2026 ? 1 + (month % 2) : month).padStart(2, "0")}-${between(10, 28)} ${between(10, 17)}:${between(10, 59)}:00`]);
       const key = year + rule + severity, cell = cells.get(key) || [String(year), severity, rule, 0, 0, 0];
       cell[3]++; cell[4] += bytes;
       cells.set(key, cell);
